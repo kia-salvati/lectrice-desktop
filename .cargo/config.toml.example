@@ -1,0 +1,11 @@
+# Copy to .cargo/config.toml (gitignored) to build against a local checkout of the main repo instead of the pinned tag.
+# The frontend build follows the same idea through LECTRICE_MAIN_DIR (docs/2026-10-24-desktop-spec.md §6).
+[patch."https://github.com/kia-salvati/lectrice"]
+lectrice-domain = { path = "../lectrice/backend/crates/lectrice-domain" }
+lectrice-app = { path = "../lectrice/backend/crates/lectrice-app" }
+lectrice-infra = { path = "../lectrice/backend/crates/lectrice-infra" }
+lectrice-api = { path = "../lectrice/backend/crates/lectrice-api" }
+
+# sherpa-onnx is linked from the archive native/fetch.sh downloaded and checked, not fetched again by its build script.
+[env]
+SHERPA_ONNX_ARCHIVE_DIR = { value = "native/downloads", relative = true }
