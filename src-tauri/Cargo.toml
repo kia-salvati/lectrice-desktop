@@ -1,0 +1,39 @@
+[package]
+name = "lectrice-desktop"
+description = "The desktop app: the composition root, the bridge to the web UI, desktop commands and the window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lectrice-domain.workspace = true
+lectrice-app.workspace = true
+lectrice-infra.workspace = true
+lectrice-api.workspace = true
+lectrice-desktop-infra.workspace = true
+tracing.workspace = true
+tauri = { version = "=2.12.4", features = [] }
+tauri-plugin-single-instance = "=2.5.4"
+tauri-plugin-window-state = "=2.5.0"
+tauri-plugin-dialog = "=2.8.3"
+# Only its Rust functions (open a URL, show a file in the file manager); the plugin isn't registered, so the page
+# gets none of its commands.
+tauri-plugin-opener = "=2.7.2"
+axum = "=0.8.9"
+tower = { version = "=0.5.3", features = ["util"] }
+http-body-util = "=0.1.5"
+tokio = { workspace = true, features = ["sync"] }
+serde.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "=2.7.3", features = [] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

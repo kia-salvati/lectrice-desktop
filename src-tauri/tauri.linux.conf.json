@@ -1,0 +1,21 @@
+{
+  "bundle": {
+    "resources": {
+      "../native/lib/linux-x64/libpdfium.so": "native/libpdfium.so",
+      "../native/lib/linux-x64/pdfium-licenses/": "licenses/pdfium/"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["gstreamer1.0-plugins-good"],
+        "recommends": ["ffmpeg"]
+      },
+      "rpm": {
+        "depends": ["gstreamer1-plugins-good"],
+        "recommends": ["/usr/bin/ffmpeg"]
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
+  }
+}

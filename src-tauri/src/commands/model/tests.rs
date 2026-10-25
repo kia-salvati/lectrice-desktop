@@ -1,0 +1,105 @@
+//! The JSON the page receives: the contract in `docs/2026-10-24-desktop-model-contract.md`.
+
+use lectrice_desktop_infra::models::Manifest;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::commands::CommandError;
+
+fn overview(download: InstallState, engine: EngineStatus) -> ModelOverview {
+    let bundle = Manifest::builtin().unwrap().bundles[1].clone();
+    let exports = vec![ExportUse { export_id: "e1".into(), title: "Quarterly Notes".into() }];
+    let bundles = vec![BundleOverview { bundle, installed: true, active: true, partial_bytes: 0, needed_bytes: 505, exports }];
+    ModelOverview { bundles, active_bundle: Some("kokoro-en-v1_0-int8".into()), engine, download, free_bytes: Some(1000), setup_dismissed: false }
+}
+
+fn to_json(overview: ModelOverview) -> Value {
+    serde_json::to_value(ModelStatusDto::from(overview)).unwrap()
+}
+
+#[test]
+fn the_status_has_bundles_engine_and_download() {
+    let downloading = InstallState::Downloading {
+        bundle_id: "kokoro-en-v1_0-int8".into(),
+        bytes_done: 10,
+        bytes_total: 100,
+        bytes_per_second: Some(5),
+        seconds_left: Some(18),
+        retrying: false,
+    };
+
+    let status = to_json(overview(downloading, EngineStatus::Ready { bundle_id: Some("kokoro-en-v1_0-int8".into()) }));
+
+    assert_eq!(
+        status,
+        json!({
+            "bundles": [{
+                "id": "kokoro-en-v1_0-int8",
+                "variant": "int8",
+                "name": "Smaller",
+                "archiveName": "kokoro-int8-multi-lang-v1_0.tar.bz2",
+                "downloadBytes": 132_303_094,
+                "installedBytes": 172_732_662,
+                "installed": true,
+                "active": true,
+                "partialBytes": 0,
+                "neededBytes": 505,
+                "usedByExports": [{ "exportId": "e1", "title": "Quarterly Notes" }]
+            }],
+            "activeBundleId": "kokoro-en-v1_0-int8",
+            "engine": { "state": "ready", "bundleId": "kokoro-en-v1_0-int8" },
+            "download": {
+                "state": "downloading",
+                "bundleId": "kokoro-en-v1_0-int8",
+                "bytesDone": 10,
+                "bytesTotal": 100,
+                "bytesPerSecond": 5,
+                "secondsLeft": 18,
+                "retrying": false
+            },
+            "freeBytes": 1000,
+            "setupDismissed": false
+        })
+    );
+}
+
+#[test]
+fn failures_carry_the_registry_error() {
+    let failed = InstallState::Failed { bundle_id: None, source: InstallSource::Import, error: ErrorName::ModelChecksumMismatch };
+    let engine = EngineStatus::Failed { bundle_id: None, error: ErrorName::SpeechEngineUnavailable };
+
+    let status = to_json(overview(failed, engine));
+
+    assert_eq!(
+        status["download"],
+        json!({ "state": "failed", "bundleId": null, "source": "import", "error": { "name": "ModelChecksumMismatch", "code": 4003, "message": "The downloaded voice model is damaged." } })
+    );
+    assert_eq!(status["engine"]["state"], "failed");
+    assert_eq!(status["engine"]["error"]["name"], "SpeechEngineUnavailable");
+}
+
+#[test]
+fn every_download_state_has_its_name() {
+    let id = || "b".to_string();
+    let states = [
+        (InstallState::Idle, "idle"),
+        (InstallState::Starting { bundle_id: id(), bytes_done: 0, bytes_total: 1 }, "starting"),
+        (InstallState::Paused { bundle_id: id(), bytes_done: 0, bytes_total: 1 }, "paused"),
+        (InstallState::WaitingForNetwork { bundle_id: id(), bytes_done: 0, bytes_total: 1, retry_in_seconds: 30 }, "waitingForNetwork"),
+        (InstallState::Checking { bundle_id: None, source: InstallSource::Import }, "checking"),
+        (InstallState::Unpacking { bundle_id: id(), source: InstallSource::Download }, "unpacking"),
+        (InstallState::NoSpace { bundle_id: id(), source: InstallSource::Download, needed_bytes: 2, free_bytes: 1 }, "noSpace"),
+    ];
+
+    for (state, name) in states {
+        assert_eq!(to_json(overview(state, EngineStatus::Missing))["download"]["state"], name);
+    }
+    assert_eq!(to_json(overview(InstallState::Idle, EngineStatus::Missing))["engine"], json!({ "state": "missing" }));
+}
+
+#[test]
+fn a_command_error_has_the_registry_shape() {
+    let error = CommandError::from(AppError::new(ErrorName::RequestInvalid).with_detail("internal detail"));
+
+    assert_eq!(serde_json::to_value(error).unwrap(), json!({ "error": { "name": "RequestInvalid", "code": 1000, "message": "This request isn't valid." } }));
+}

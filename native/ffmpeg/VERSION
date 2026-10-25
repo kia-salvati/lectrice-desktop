@@ -1,0 +1,7 @@
+# Sourced by the build scripts. Hashes of the downloads are pinned in native/SHA256SUMS.
+FFMPEG_VERSION=8.0.3
+FFMPEG_URL=https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz
+FFMPEG_SIGNATURE_URL=https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz.asc
+FFMPEG_KEY_URL=https://ffmpeg.org/ffmpeg-devel.asc
+# "FFmpeg release signing key <ffmpeg-devel@ffmpeg.org>"
+FFMPEG_KEY_FINGERPRINT=FCF986EA15E6E293A5644F10B4322F04D67658D8

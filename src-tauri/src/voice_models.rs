@@ -1,0 +1,268 @@
+//! The voice-model use cases behind the model commands: the installer, which bundle is active, the engine reload,
+//! and the overview the first-run and settings screens show.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+
+use lectrice_app::{RequestContext, UseCase};
+use lectrice_desktop_infra::models::{
+    Bundle, BundleStore, FreeSpace, InstallObserver, InstallState, InstallerDeps, InstallerSettings, Manifest, ModelInstaller, ModelSource, PrefsStore,
+};
+use lectrice_domain::{AppError, AppResult, ErrorName};
+use tracing::{info, warn};
+
+use crate::composition;
+use crate::engine_host::{EngineHost, EngineStatus, EngineTarget};
+
+const SERVICE: &str = "voice_models";
+const REQUEST_ID: &str = "voice-models";
+
+/// Where the overview goes whenever it changes (the window, as the `model-status` event).
+pub trait StatusSink: Send + Sync {
+    fn publish(&self, overview: &ModelOverview);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportUse {
+    pub export_id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct BundleOverview {
+    pub bundle: Bundle,
+    pub installed: bool,
+    pub active: bool,
+    pub partial_bytes: u64,
+    /// Free space a download of it needs now.
+    pub needed_bytes: u64,
+    /// Unfinished exports made with this bundle's engine.
+    pub exports: Vec<ExportUse>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ModelOverview {
+    pub bundles: Vec<BundleOverview>,
+    pub active_bundle: Option<String>,
+    pub engine: EngineStatus,
+    pub download: InstallState,
+    pub free_bytes: Option<u64>,
+    pub setup_dismissed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum DeleteOutcome {
+    Deleted,
+    /// Refused: these unfinished exports use the bundle.
+    InUse(Vec<ExportUse>),
+}
+
+pub struct VoiceModelsDeps {
+    pub manifest: Manifest,
+    pub store: Arc<BundleStore>,
+    pub prefs: PrefsStore,
+    pub source: Arc<dyn ModelSource>,
+    pub space: Arc<dyn FreeSpace>,
+    pub engine: Arc<EngineHost>,
+    pub sink: Arc<dyn StatusSink>,
+    pub settings: InstallerSettings,
+}
+
+pub struct VoiceModels {
+    installer: ModelInstaller,
+    store: Arc<BundleStore>,
+    prefs: PrefsStore,
+    space: Arc<dyn FreeSpace>,
+    engine: Arc<EngineHost>,
+    sink: Arc<dyn StatusSink>,
+    /// One activate or delete at a time (a click and a finished install can race), so the saved active bundle is
+    /// always the one whose engine loads last, and a bundle being activated isn't deleted.
+    switching: Mutex<()>,
+}
+
+/// The bundle to load at start: the active one if it is installed, else the first installed one (which becomes
+/// active). `None` when nothing is installed.
+pub fn startup_target(manifest: &Manifest, store: &BundleStore, prefs: &PrefsStore) -> Option<EngineTarget> {
+    let active = prefs.get().active_bundle;
+    let installed = |bundle: &&Bundle| store.installed(bundle).is_some();
+    let bundle = manifest
+        .bundles
+        .iter()
+        .filter(installed)
+        .find(|bundle| active.as_deref() == Some(bundle.id.as_str()))
+        .or_else(|| manifest.bundles.iter().find(installed))?;
+    if active.as_deref() != Some(bundle.id.as_str())
+        && let Err(error) = prefs.update(|prefs| prefs.active_bundle = Some(bundle.id.clone()))
+    {
+        warn!(service = SERVICE, bundle_id = %bundle.id, error = %error, "Cannot save the active model");
+    }
+    Some(target(store, bundle))
+}
+
+fn target(store: &BundleStore, bundle: &Bundle) -> EngineTarget {
+    EngineTarget { bundle_id: bundle.id.clone(), choice: composition::engine_choice(store.bundle_dir(&bundle.id), bundle.variant) }
+}
+
+impl VoiceModels {
+    pub fn start(deps: VoiceModelsDeps) -> AppResult<Arc<Self>> {
+        let VoiceModelsDeps { manifest, store, prefs, source, space, engine, sink, settings } = deps;
+        let events = Arc::new(InstallerEvents { models: OnceLock::new() });
+        let installer =
+            ModelInstaller::new(InstallerDeps { manifest, store: store.clone(), source, space: space.clone(), observer: events.clone(), settings })?;
+        let models = Arc::new(Self { installer, store, prefs, space, engine, sink, switching: Mutex::new(()) });
+        // Set before any job can run: none starts until a command arrives.
+        let _ = events.models.set(Arc::downgrade(&models));
+        Ok(models)
+    }
+
+    pub fn overview(&self) -> ModelOverview {
+        self.overview_with(self.installer.state())
+    }
+
+    fn overview_with(&self, download: InstallState) -> ModelOverview {
+        let prefs = self.prefs.get();
+        let exports = self.unfinished_exports();
+        let manifest = self.installer.manifest();
+        let active_bundle = prefs.active_bundle.filter(|id| manifest.bundle(id).is_ok_and(|bundle| self.store.installed(bundle).is_some()));
+        let bundles = manifest
+            .bundles
+            .iter()
+            .map(|bundle| BundleOverview {
+                installed: self.store.installed(bundle).is_some(),
+                active: active_bundle.as_deref() == Some(bundle.id.as_str()),
+                partial_bytes: self.store.partial_bytes(&bundle.id),
+                needed_bytes: self.installer.space_needed(bundle),
+                exports: exports.iter().filter(|(engine_id, _)| *engine_id == composition::engine_id(bundle.variant)).map(|(_, used)| used.clone()).collect(),
+                bundle: bundle.clone(),
+            })
+            .collect();
+        let free_bytes = self.space.available_bytes(self.store.root()).inspect_err(|error| warn!(service = SERVICE, error = %error, "Free space unknown")).ok();
+        ModelOverview { bundles, active_bundle, engine: self.engine.status(), download, free_bytes, setup_dismissed: prefs.setup_dismissed }
+    }
+
+    /// (engine id, export) of every unfinished export; none while the engine reloads.
+    fn unfinished_exports(&self) -> Vec<(String, ExportUse)> {
+        let Some(services) = self.engine.services() else { return Vec::new() };
+        match services.library.list_all_exports.run(&RequestContext::new(REQUEST_ID), ()) {
+            Ok(exports) => exports
+                .into_iter()
+                .filter(|export| export.status.is_unfinished())
+                .map(|export| (export.engine_id, ExportUse { export_id: export.id.to_string(), title: export.title }))
+                .collect(),
+            Err(error) => {
+                warn!(service = SERVICE, error = %error, "Cannot list the exports");
+                Vec::new()
+            }
+        }
+    }
+
+    fn publish(&self) {
+        self.sink.publish(&self.overview());
+    }
+
+    /// Starts, resumes or retries a download. The bundle in use can't be downloaded again while its engine works.
+    pub fn download(&self, bundle_id: &str) -> AppResult<()> {
+        if self.engine.status() == (EngineStatus::Ready { bundle_id: Some(bundle_id.to_string()) }) {
+            return Err(AppError::new(ErrorName::RequestInvalid).with_detail(format!("bundle {bundle_id} is installed and in use")));
+        }
+        self.installer.download(bundle_id)
+    }
+
+    pub fn pause(&self) {
+        self.installer.pause();
+    }
+
+    pub fn cancel(&self) -> AppResult<()> {
+        self.installer.cancel()
+    }
+
+    pub fn import(&self, path: PathBuf) -> AppResult<()> {
+        self.installer.import(path)
+    }
+
+    /// Makes `bundle_id` the active bundle and loads its engine (blocking, seconds). Also "try again" after the
+    /// engine failed. `ModelMissing` when it isn't installed.
+    pub fn activate(&self, bundle_id: &str) -> AppResult<EngineStatus> {
+        let _one_at_a_time = self.switching.lock().unwrap_or_else(PoisonError::into_inner);
+        let bundle = self.installer.manifest().bundle(bundle_id)?;
+        if self.store.installed(bundle).is_none() {
+            return Err(AppError::new(ErrorName::ModelMissing).with_detail(format!("bundle {bundle_id} is not installed")));
+        }
+        let ready = EngineStatus::Ready { bundle_id: Some(bundle_id.to_string()) };
+        if self.engine.status() == ready {
+            return Ok(ready);
+        }
+        self.prefs.update(|prefs| prefs.active_bundle = Some(bundle_id.to_string()))?;
+        info!(service = SERVICE, bundle_id, "Model activated");
+        Ok(self.engine.reload(&target(&self.store, bundle), &|| self.publish()))
+    }
+
+    /// The active bundle can't be deleted (`RequestInvalid`); one that unfinished exports use is refused.
+    pub fn delete(&self, bundle_id: &str) -> AppResult<DeleteOutcome> {
+        let _one_at_a_time = self.switching.lock().unwrap_or_else(PoisonError::into_inner);
+        let bundle = self.installer.manifest().bundle(bundle_id)?;
+        if self.prefs.get().active_bundle.as_deref() == Some(bundle_id) {
+            return Err(AppError::new(ErrorName::RequestInvalid).with_detail(format!("bundle {bundle_id} is the active one")));
+        }
+        let engine_id = composition::engine_id(bundle.variant);
+        let in_use: Vec<ExportUse> = self.unfinished_exports().into_iter().filter(|(id, _)| id == engine_id).map(|(_, used)| used).collect();
+        if !in_use.is_empty() {
+            info!(service = SERVICE, bundle_id, exports = in_use.len(), "Model delete refused: exports use it");
+            return Ok(DeleteOutcome::InUse(in_use));
+        }
+        self.store.delete(bundle_id)?;
+        info!(service = SERVICE, bundle_id, "Model deleted");
+        self.publish();
+        Ok(DeleteOutcome::Deleted)
+    }
+
+    /// "Not now, just read": the first-run screen isn't shown again.
+    pub fn dismiss_setup(&self) -> AppResult<()> {
+        self.prefs.update(|prefs| prefs.setup_dismissed = true)?;
+        info!(service = SERVICE, "Model setup dismissed");
+        self.publish();
+        Ok(())
+    }
+
+    /// A new bundle becomes active when none is usable; reinstalling the active one loads it again.
+    fn on_installed(&self, bundle_id: &str) {
+        let active = self.prefs.get().active_bundle;
+        let active_usable =
+            active.as_deref().and_then(|id| self.installer.manifest().bundle(id).ok()).is_some_and(|bundle| self.store.installed(bundle).is_some());
+        if active_usable && active.as_deref() != Some(bundle_id) {
+            self.publish();
+            return;
+        }
+        if let Err(error) = self.activate(bundle_id) {
+            warn!(service = SERVICE, bundle_id, error = %error, "Cannot activate the installed model");
+        }
+    }
+}
+
+/// The installer's observer; it holds the models weakly, since they own the installer.
+struct InstallerEvents {
+    models: OnceLock<Weak<VoiceModels>>,
+}
+
+impl InstallerEvents {
+    fn models(&self) -> Option<Arc<VoiceModels>> {
+        self.models.get().and_then(Weak::upgrade)
+    }
+}
+
+impl InstallObserver for InstallerEvents {
+    fn state_changed(&self, state: &InstallState) {
+        if let Some(models) = self.models() {
+            models.sink.publish(&models.overview_with(state.clone()));
+        }
+    }
+
+    fn installed(&self, bundle_id: &str) {
+        if let Some(models) = self.models() {
+            models.on_installed(bundle_id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

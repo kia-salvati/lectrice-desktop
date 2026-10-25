@@ -1,0 +1,23 @@
+# FFmpeg configure flags shared by every build: LGPL only, and only what FfmpegExporter's M4B export uses
+# (WAV parts joined by the concat demuxer, tags and chapters from an ffmetadata file, AAC in an ipod/mp4 file).
+# Platform flags are added by build-linux-test.sh and build-windows.sh. One flag per line; '#' starts a comment.
+--disable-everything
+--disable-autodetect
+--disable-network
+--disable-doc
+--disable-debug
+--disable-ffplay
+--disable-ffprobe
+--disable-gpl
+--disable-nonfree
+--disable-avdevice
+--disable-swscale
+# No nasm needed; the AAC encoder's C code is fast enough for export.
+--disable-x86asm
+--enable-protocol=file,pipe
+--enable-demuxer=concat,wav,ffmetadata
+--enable-decoder=pcm_s16le
+--enable-encoder=aac
+--enable-muxer=ipod,mp4
+--enable-filter=aresample,aformat,anull
+--enable-swresample

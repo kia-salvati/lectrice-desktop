@@ -1,0 +1,94 @@
+//! What differs per OS. Each OS has its own module; only the composition root picks one.
+
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "windows")]
+pub mod windows;
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// What `FfmpegExporter` needs to make an M4B: the AAC encoder and the `ipod` (M4B) muxer.
+const REQUIRED_ENCODERS: &[&str] = &["aac"];
+const REQUIRED_MUXERS: &[&str] = &["ipod"];
+const HIDE_BANNER: &str = "-hide_banner";
+const ENCODERS_FLAG: &str = "-encoders";
+const MUXERS_FLAG: &str = "-muxers";
+
+/// Finds the ffmpeg program the exporter runs and checks that it can make M4B files.
+pub trait FfmpegLocator: Send + Sync {
+    fn locate(&self) -> Result<PathBuf, FfmpegUnavailable>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FfmpegProblem {
+    NotFound,
+    NotRunnable { program: PathBuf },
+    MissingComponents { program: PathBuf, missing: Vec<&'static str> },
+}
+
+/// Why exports can't run, and what the user can do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FfmpegUnavailable {
+    pub problem: FfmpegProblem,
+    pub fix: &'static str,
+}
+
+impl fmt::Display for FfmpegUnavailable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.problem {
+            FfmpegProblem::NotFound => write!(f, "ffmpeg is missing")?,
+            FfmpegProblem::NotRunnable { program } => write!(f, "{} doesn't run", program.display())?,
+            FfmpegProblem::MissingComponents { program, missing } => write!(f, "{} lacks {}", program.display(), missing.join(", "))?,
+        }
+        write!(f, ". {}", self.fix)
+    }
+}
+
+/// `command` builds the process the OS way (on Windows: without a console window).
+fn probe(program: &Path, command: fn(&Path) -> Command) -> Result<(), FfmpegProblem> {
+    let encoders = listing(program, command, ENCODERS_FLAG)?;
+    let muxers = listing(program, command, MUXERS_FLAG)?;
+    let missing: Vec<&'static str> =
+        REQUIRED_ENCODERS.iter().filter(|name| !lists(&encoders, name)).chain(REQUIRED_MUXERS.iter().filter(|name| !lists(&muxers, name))).copied().collect();
+    if missing.is_empty() { Ok(()) } else { Err(FfmpegProblem::MissingComponents { program: program.to_path_buf(), missing }) }
+}
+
+fn listing(program: &Path, command: fn(&Path) -> Command, flag: &str) -> Result<String, FfmpegProblem> {
+    let not_runnable = || FfmpegProblem::NotRunnable { program: program.to_path_buf() };
+    let output = command(program).args([HIDE_BANNER, flag]).stdin(Stdio::null()).stderr(Stdio::null()).output().map_err(|_| not_runnable())?;
+    if !output.status.success() {
+        return Err(not_runnable());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// ffmpeg's lists have one entry per line: flags, then the name (` A....D aac   AAC (Advanced Audio Coding)`).
+fn lists(listing: &str, name: &str) -> bool {
+    listing.lines().any(|line| line.split_whitespace().nth(1) == Some(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_is_matched_by_its_name_column_only() {
+        let listing = " A..... = Audio\n ------\n A....D aac                  AAC (Advanced Audio Coding)\n A....D libfdk_aac   Fraunhofer\n";
+
+        assert!(lists(listing, "aac"));
+        assert!(!lists(listing, "Audio"));
+        assert!(!lists(listing, "fdk"));
+    }
+
+    #[test]
+    fn the_message_names_the_problem_and_the_fix() {
+        let unavailable = FfmpegUnavailable {
+            problem: FfmpegProblem::MissingComponents { program: "/usr/bin/ffmpeg".into(), missing: vec!["aac", "ipod"] },
+            fix: "Install it.",
+        };
+
+        assert_eq!(unavailable.to_string(), "/usr/bin/ffmpeg lacks aac, ipod. Install it.");
+    }
+}

@@ -1,0 +1,251 @@
+//! The models folder: `<id>/` installed bundles (with `installed.json`, written last: the "installed" marker),
+//! `<id>.download/archive.part` partial downloads, `<id>.unpack/` and `<id>.old/` while an install swaps folders.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use lectrice_domain::{AppError, AppResult, ErrorName};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use super::manifest::{Bundle, Manifest, ModelVariant};
+
+const INSTALLED_FILE: &str = "installed.json";
+const DOWNLOAD_SUFFIX: &str = ".download";
+const UNPACK_SUFFIX: &str = ".unpack";
+const OLD_SUFFIX: &str = ".old";
+const PART_FILE: &str = "archive.part";
+const TEMP_EXTENSION: &str = "tmp";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InstallSource {
+    Download,
+    Import,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledRecord {
+    pub bundle_id: String,
+    pub variant: ModelVariant,
+    pub source: InstallSource,
+    pub installed_at_unix: u64,
+}
+
+pub struct BundleStore {
+    root: PathBuf,
+}
+
+impl BundleStore {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The folder the engine loads.
+    pub fn bundle_dir(&self, id: &str) -> PathBuf {
+        self.root.join(id)
+    }
+
+    pub fn part_path(&self, id: &str) -> PathBuf {
+        self.download_dir(id).join(PART_FILE)
+    }
+
+    fn download_dir(&self, id: &str) -> PathBuf {
+        self.root.join(format!("{id}{DOWNLOAD_SUFFIX}"))
+    }
+
+    fn unpack_dir(&self, id: &str) -> PathBuf {
+        self.root.join(format!("{id}{UNPACK_SUFFIX}"))
+    }
+
+    fn old_dir(&self, id: &str) -> PathBuf {
+        self.root.join(format!("{id}{OLD_SUFFIX}"))
+    }
+
+    pub fn installed(&self, bundle: &Bundle) -> Option<InstalledRecord> {
+        read_json::<InstalledRecord>(&self.bundle_dir(&bundle.id).join(INSTALLED_FILE)).ok().filter(|record| record.bundle_id == bundle.id)
+    }
+
+    pub fn partial_bytes(&self, id: &str) -> u64 {
+        fs::metadata(self.part_path(id)).map_or(0, |metadata| metadata.len())
+    }
+
+    /// What a crash during an install or a delete left behind; partial downloads are kept, so they can resume.
+    /// Returns how many folders were removed.
+    pub fn clean_up(&self, manifest: &Manifest) -> AppResult<usize> {
+        let mut removed = 0;
+        for bundle in &manifest.bundles {
+            for leftover in [self.unpack_dir(&bundle.id), self.old_dir(&bundle.id)] {
+                removed += usize::from(remove_dir_if_present(&leftover)?);
+            }
+            if self.installed(bundle).is_none() {
+                removed += usize::from(remove_dir_if_present(&self.bundle_dir(&bundle.id))?);
+            }
+        }
+        Ok(removed)
+    }
+
+    /// An empty folder to unpack into.
+    pub fn begin_unpack(&self, id: &str) -> AppResult<PathBuf> {
+        let dir = self.unpack_dir(id);
+        remove_dir_if_present(&dir)?;
+        fs::create_dir_all(&dir).map_err(|error| io_error(error, format!("cannot create {}", dir.display())))?;
+        Ok(dir)
+    }
+
+    pub fn discard_unpack(&self, id: &str) -> AppResult<()> {
+        remove_dir_if_present(&self.unpack_dir(id)).map(drop)
+    }
+
+    /// Moves the unpacked folder into place (an older copy of the bundle is replaced), then writes `installed.json`.
+    pub fn commit(&self, bundle: &Bundle, source: InstallSource) -> AppResult<InstalledRecord> {
+        let target = self.bundle_dir(&bundle.id);
+        let old = self.old_dir(&bundle.id);
+        remove_dir_if_present(&old)?;
+        if target.exists() {
+            rename(&target, &old)?;
+        }
+        rename(&self.unpack_dir(&bundle.id), &target)?;
+        let record = InstalledRecord { bundle_id: bundle.id.clone(), variant: bundle.variant, source, installed_at_unix: unix_now() };
+        write_json(&target.join(INSTALLED_FILE), &record)?;
+        remove_dir_if_present(&old)?;
+        Ok(record)
+    }
+
+    pub fn delete_download(&self, id: &str) -> AppResult<()> {
+        remove_dir_if_present(&self.download_dir(id)).map(drop)
+    }
+
+    /// The marker goes first, so a half-deleted folder is never taken for an installed bundle.
+    pub fn delete(&self, id: &str) -> AppResult<()> {
+        let dir = self.bundle_dir(id);
+        remove_file_if_present(&dir.join(INSTALLED_FILE))?;
+        remove_dir_if_present(&dir).map(drop)
+    }
+}
+
+/// `StorageFull` when the disk (or the user's disk quota) is full, `StorageFailed` otherwise.
+pub fn io_error(error: io::Error, detail: String) -> AppError {
+    let name = if is_out_of_space(&error) { ErrorName::StorageFull } else { ErrorName::StorageFailed };
+    AppError::new(name).with_detail(detail).with_source(error)
+}
+
+pub fn is_out_of_space(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded)
+}
+
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> AppResult<T> {
+    let bytes = fs::read(path).map_err(|error| io_error(error, format!("cannot read {}", path.display())))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|error| AppError::new(ErrorName::StorageFailed).with_detail(format!("{} is not valid", path.display())).with_source(error))
+}
+
+/// Written to a temporary file first and renamed, so a crash never leaves half a file.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot encode JSON").with_source(error))?;
+    let temp = path.with_extension(TEMP_EXTENSION);
+    fs::write(&temp, bytes).map_err(|error| io_error(error, format!("cannot write {}", temp.display())))?;
+    rename(&temp, path)
+}
+
+fn rename(from: &Path, to: &Path) -> AppResult<()> {
+    fs::rename(from, to).map_err(|error| io_error(error, format!("cannot move {} to {}", from.display(), to.display())))
+}
+
+fn remove_dir_if_present(dir: &Path) -> AppResult<bool> {
+    match fs::remove_dir_all(dir) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(io_error(error, format!("cannot remove {}", dir.display()))),
+    }
+}
+
+fn remove_file_if_present(file: &Path) -> AppResult<()> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_error(error, format!("cannot remove {}", file.display()))),
+        _ => Ok(()),
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::test_fixtures::fake_manifest;
+
+    #[test]
+    fn a_full_disk_or_quota_is_storage_full() {
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded] {
+            assert_eq!(io_error(io::Error::from(kind), "x".into()).primary(), ErrorName::StorageFull, "{kind:?}");
+        }
+        assert_eq!(io_error(io::Error::from(io::ErrorKind::PermissionDenied), "x".into()).primary(), ErrorName::StorageFailed);
+    }
+
+    fn store(root: &tempfile::TempDir) -> BundleStore {
+        BundleStore::new(root.path())
+    }
+
+    fn unpacked(store: &BundleStore, id: &str, marker: &str) {
+        let dir = store.begin_unpack(id).unwrap();
+        fs::write(dir.join("marker"), marker).unwrap();
+    }
+
+    #[test]
+    fn a_committed_bundle_is_installed_and_replaces_the_older_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(&root);
+        let manifest = fake_manifest();
+        let bundle = &manifest.bundles[0];
+
+        unpacked(&store, &bundle.id, "first");
+        store.commit(bundle, InstallSource::Download).unwrap();
+        unpacked(&store, &bundle.id, "second");
+        let record = store.commit(bundle, InstallSource::Import).unwrap();
+
+        assert_eq!(store.installed(bundle), Some(record));
+        assert_eq!(fs::read_to_string(store.bundle_dir(&bundle.id).join("marker")).unwrap(), "second");
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1, "no .unpack or .old left");
+    }
+
+    #[test]
+    fn clean_up_removes_unfinished_installs_and_keeps_partial_downloads() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(&root);
+        let manifest = fake_manifest();
+        let bundle = &manifest.bundles[0];
+        unpacked(&store, &bundle.id, "half");
+        fs::create_dir_all(store.bundle_dir(&bundle.id)).unwrap();
+        fs::create_dir_all(store.download_dir(&bundle.id)).unwrap();
+        fs::write(store.part_path(&bundle.id), b"12345").unwrap();
+
+        assert_eq!(store.clean_up(&manifest).unwrap(), 2);
+
+        assert!(!store.bundle_dir(&bundle.id).exists() && !store.unpack_dir(&bundle.id).exists());
+        assert_eq!(store.partial_bytes(&bundle.id), 5);
+    }
+
+    #[test]
+    fn delete_removes_the_marker_and_the_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let store = store(&root);
+        let manifest = fake_manifest();
+        let bundle = &manifest.bundles[0];
+        unpacked(&store, &bundle.id, "x");
+        store.commit(bundle, InstallSource::Download).unwrap();
+
+        store.delete(&bundle.id).unwrap();
+
+        assert!(store.installed(bundle).is_none());
+        assert!(!store.bundle_dir(&bundle.id).exists());
+    }
+}

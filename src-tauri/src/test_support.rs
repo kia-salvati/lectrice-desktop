@@ -1,0 +1,67 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use axum::http::HeaderValue;
+use lectrice_desktop_infra::models::ModelVariant;
+use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
+use lectrice_domain::AppResult;
+use lectrice_infra::PdfiumTextSource;
+use tempfile::TempDir;
+
+use crate::composition::{self, Core, EngineChoice};
+use crate::engine_host::EngineHost;
+
+#[cfg(target_os = "linux")]
+const NATIVE_TARGET: &str = "linux-x64";
+#[cfg(target_os = "windows")]
+const NATIVE_TARGET: &str = "win-x64";
+
+/// pdfium binds once per process, so every test shares one reader.
+static PDF_READER: OnceLock<Arc<PdfiumTextSource>> = OnceLock::new();
+
+pub struct NoFfmpeg;
+
+impl FfmpegLocator for NoFfmpeg {
+    fn locate(&self) -> Result<PathBuf, FfmpegUnavailable> {
+        Err(FfmpegUnavailable { problem: FfmpegProblem::NotFound, fix: "Install ffmpeg." })
+    }
+}
+
+/// `native/fetch.sh` puts it there.
+pub fn pdf_reader() -> Arc<PdfiumTextSource> {
+    PDF_READER
+        .get_or_init(|| {
+            let library =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/lib").join(NATIVE_TARGET).join(lectrice_desktop_infra::native::pdfium_file_name());
+            assert!(library.is_file(), "{} is missing: run native/fetch.sh", library.display());
+            composition::open_pdf_reader(&library).unwrap()
+        })
+        .clone()
+}
+
+pub fn folders(root: &TempDir) -> DesktopFolders {
+    let local_data = root.path().join("data");
+    DesktopFolders::layout(&BaseDirs { logs: local_data.join("logs"), local_data, cache: root.path().join("cache") })
+}
+
+pub fn start(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, engine: Option<&EngineChoice>) -> AppResult<Core> {
+    composition::start(&folders(root), pdf_reader(), Arc::new(ffmpeg), engine)
+}
+
+pub const ORIGIN: &str = "tauri://localhost";
+
+/// The core over the library in `root`, without ffmpeg.
+pub fn host(root: &TempDir, engine: Option<&EngineChoice>, bundle_id: Option<&str>) -> Arc<EngineHost> {
+    let core = start(root, NoFfmpeg, engine).unwrap();
+    Arc::new(EngineHost::new(core, bundle_id.map(str::to_string), HeaderValue::from_static(ORIGIN)))
+}
+
+/// A real bundle in the main repo checkout next to this one (`../lectrice/models/<folder>`), if it is there.
+pub fn sibling_model(folder: &str, variant: ModelVariant) -> Option<EngineChoice> {
+    let model_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lectrice/models").join(folder);
+    if model_dir.is_dir() {
+        return Some(composition::engine_choice(model_dir, variant));
+    }
+    eprintln!("skipped: no model folder at {}", model_dir.display());
+    None
+}

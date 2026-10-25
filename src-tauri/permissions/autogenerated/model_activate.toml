@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-activate"
+description = "Enables the model_activate command without any pre-configured scope."
+commands.allow = ["model_activate"]
+
+[[permission]]
+identifier = "deny-model-activate"
+description = "Denies the model_activate command without any pre-configured scope."
+commands.deny = ["model_activate"]

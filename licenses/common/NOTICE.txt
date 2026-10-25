@@ -1,0 +1,82 @@
+Lectrice for desktop: licenses and notices
+==========================================
+
+Lectrice's own source code (https://github.com/kia-salvati/lectrice-desktop and
+https://github.com/kia-salvati/lectrice) is licensed under either of the Apache License, Version 2.0
+(LICENSE-APACHE.txt) or the MIT license (LICENSE-MIT.txt), at your option.
+
+The app as shipped also contains the third-party parts listed below. Their license texts are in this folder.
+
+
+GNU GPL version 3: espeak-ng
+----------------------------
+
+The speech engine, sherpa-onnx 1.13.8, is linked into the app together with espeak-ng (text to phonemes) and
+ucd-tools, which are licensed under the GNU General Public License, version 3 or later (GPL-3.0.txt). Because of
+this, the app as a whole is distributed under the terms of the GPL-3.0. You may copy, change and share it under
+those terms. The complete source code of each release is public:
+
+- Lectrice for desktop and the Lectrice core: the two repositories above, at the tag of this version.
+- espeak-ng, as built into sherpa-onnx 1.13.8:
+  https://github.com/csukuangfj/espeak-ng/archive/ed530aa113046142eb5115cf2fc9157854d0ffe1.zip
+- sherpa-onnx 1.13.8: https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
+  (its cmake/ folder names the exact source archive and SHA-256 of every part below).
+
+The app comes with no warranty, to the extent permitted by law (GPL-3.0 sections 15 and 16).
+
+
+Linked into the app (from sherpa-onnx 1.13.8, static libraries)
+----------------------------------------------------------------
+
+Component                Version / commit                      License               Text
+sherpa-onnx              1.13.8                                Apache-2.0            native/sherpa-onnx.txt
+espeak-ng, ucd-tools     csukuangfj/espeak-ng ed530aa          GPL-3.0-or-later      GPL-3.0.txt; other notices
+                                                                                     in native/espeak-ng-COPYING.*
+piper-phonemize          csukuangfj/piper-phonemize f3ff95a    MIT                   native/piper-phonemize.txt
+  uni-algo (inside it)                                         Unlicense OR MIT      native/uni-algo.txt
+onnxruntime              1.28.2 (static)                       MIT                   native/onnxruntime.txt;
+                                                                                     its own third parties in
+                                                                                     native/onnxruntime-ThirdPartyNotices.txt
+kaldi-native-fbank       1.22.3                                Apache-2.0            native/kaldi-native-fbank.txt
+kissfft                  mborgerding/kissfft febd4ca           BSD-3-Clause          native/kissfft.txt,
+                                                                                     native/kissfft-BSD-3-Clause.txt
+kaldi-decoder            0.3.0                                 Apache-2.0            native/kaldi-decoder.txt
+kaldifst                 1.8.0                                 Apache-2.0            native/kaldifst.txt
+OpenFst                  csukuangfj/openfst 1.8.5-2026-07-09   Apache-2.0            native/openfst.txt
+simple-sentencepiece     0.7                                   Apache-2.0            native/simple-sentencepiece.txt
+nlohmann/json            3.12.0                                MIT                   native/nlohmann-json.txt
+hclust-cpp               csukuangfj/hclust-cpp 2026-02-25      BSD-2-Clause          native/hclust-cpp.txt
+
+
+Shipped next to the app
+-----------------------
+
+PDFium (chromium/7881, prebuilt by bblanchon/pdfium-binaries): BSD-3-Clause and the licenses of its own parts,
+in pdfium/ (LICENSE and pdfium/licenses/).
+
+Windows only: FFmpeg 8.0.3, built by us as a separate program with only the parts needed for M4B files
+(--disable-gpl --disable-nonfree, no external libraries). License: GNU LGPL version 2.1 or later
+(FFmpeg-COPYING.LGPLv2.1.txt). Its exact source tarball and our build script are attached to each GitHub release.
+On Linux, Lectrice uses the FFmpeg installed on your system and ships none.
+
+
+Rust crates and npm packages
+----------------------------
+
+Tauri (tauri.txt), React (react.txt) and every other Rust crate and npm package compiled into the app, with their
+license texts: THIRD-PARTY-LICENSES.html (generated from Cargo.lock and the web UI's package-lock.json at build
+time).
+
+
+The voice
+---------
+
+See kokoro.txt. The voice model is not part of the app; it is downloaded (or imported) on first use.
+
+
+AppImage only
+-------------
+
+The AppImage also carries libraries from the system it was built on (WebKitGTK, GTK, GLib, GStreamer and their
+dependencies), each under its own license, mostly the GNU LGPL. Their source code is that of the distribution's
+packages of the same versions (release AppImages are built on Ubuntu 22.04).

@@ -1,0 +1,111 @@
+//! The desktop shell: builds the core in the composition root, serves the web UI's API through the in-process bridge,
+//! and handles the window and the app's lifecycle.
+
+pub mod bridge;
+mod commands;
+pub mod composition;
+pub mod engine_host;
+pub mod export_files;
+mod lifecycle;
+#[cfg(test)]
+mod test_support;
+pub mod voice_models;
+
+use std::sync::Arc;
+
+use axum::http::HeaderValue;
+use lectrice_desktop_infra::{BaseDirs, DesktopFolders, LicenseBundle, logging};
+use lectrice_domain::{AppError, AppResult, ErrorName};
+use tauri::{App, Manager, WebviewWindowBuilder};
+use tracing::info;
+
+use crate::bridge::Bridge;
+use crate::commands::model::EventSink;
+use crate::composition::platform;
+use crate::engine_host::EngineHost;
+use crate::export_files::ExportFiles;
+
+const SERVICE: &str = "shell";
+const MAIN_WINDOW: &str = "main";
+
+/// The app without its context: plugins, the bridge, the commands, setup and the window events.
+pub fn builder() -> tauri::Builder<tauri::Wry> {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| lifecycle::focus_main_window(app)))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(bridge::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let bridge = app.state::<Arc<Bridge>>();
+                responder.respond(bridge.handle(request).await);
+            });
+        })
+        .invoke_handler(commands::handler())
+        .setup(|app| Ok(setup(app)?))
+        .on_window_event(lifecycle::on_window_event)
+}
+
+pub fn run() {
+    builder().run(tauri::generate_context!()).expect("the Lectrice window failed to start");
+}
+
+/// The core is built before the window opens, so the bridge has a router for the page's first request.
+fn setup(app: &mut App) -> AppResult<()> {
+    let folders = DesktopFolders::layout(&base_dirs(app)?);
+    folders.create_all()?;
+    app.manage(logging::init(&folders.logs)?);
+    let version = app.package_info().version.to_string();
+    info!(service = SERVICE, version, "Lectrice starting");
+
+    let resource_dir = app.path().resource_dir().map_err(path_error)?;
+    let pdfium = lectrice_desktop_infra::native::pdfium_library(&resource_dir);
+    let pdf_source = composition::open_pdf_reader(&pdfium)?;
+    app.manage(LicenseBundle::new(&resource_dir));
+    let model_folder = composition::open_model_folder(&folders)?;
+    let dev_choice = composition::dev_engine_choice();
+    let target = match dev_choice {
+        Some(_) => None,
+        None => voice_models::startup_target(&model_folder.manifest, &model_folder.store, &model_folder.prefs),
+    };
+    let choice = dev_choice.or_else(|| target.as_ref().map(|target| target.choice.clone()));
+    let core = composition::start(&folders, pdf_source, Arc::new(platform::ffmpeg_locator(&resource_dir)), choice.as_ref())?;
+    let origin = page_origin(app);
+    let cors_origin = HeaderValue::from_str(&origin).map_err(|error| internal("the page origin is not a header value").with_source(error))?;
+    let engine = Arc::new(EngineHost::new(core, target.map(|target| target.bundle_id), cors_origin));
+    app.manage(engine.bridge());
+    app.manage(Arc::new(ExportFiles::new(engine.clone())));
+    let sink = Arc::new(EventSink { app: app.handle().clone() });
+    app.manage(composition::voice_models(model_folder, engine.clone(), sink, &version)?);
+    app.manage(engine);
+
+    let window = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW).ok_or_else(|| internal("no main window in the config"))?;
+    WebviewWindowBuilder::from_config(app.handle(), window)
+        .and_then(|builder| builder.on_navigation(move |url| lifecycle::may_navigate(url, &origin)).build())
+        .map_err(|error| internal("cannot open the window").with_source(error))?;
+    Ok(())
+}
+
+fn base_dirs(app: &App) -> AppResult<BaseDirs> {
+    let path = app.path();
+    Ok(BaseDirs {
+        local_data: path.app_local_data_dir().map_err(path_error)?,
+        cache: path.app_cache_dir().map_err(path_error)?,
+        logs: path.app_log_dir().map_err(path_error)?,
+    })
+}
+
+/// The page's own origin: the router's CORS layer allows it and the window loads nothing else. The dev server's in
+/// `cargo tauri dev`.
+fn page_origin(app: &App) -> String {
+    let dev_origin = app.config().build.dev_url.as_ref().filter(|_| tauri::is_dev()).map(|url| url.origin().ascii_serialization());
+    dev_origin.unwrap_or_else(|| platform::APP_ORIGIN.to_string())
+}
+
+fn path_error(error: tauri::Error) -> AppError {
+    internal("the OS has no folder for the app").with_source(error)
+}
+
+fn internal(detail: &'static str) -> AppError {
+    AppError::new(ErrorName::Internal).with_detail(detail)
+}

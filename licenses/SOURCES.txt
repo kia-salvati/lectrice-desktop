@@ -1,0 +1,23 @@
+# Where each license text in this folder came from (fetched 2026-10-25), with its SHA-256.
+# Refs are those sherpa-onnx v1.13.8's cmake/ files pin; FFmpeg's text is from the checked tarball in native/SHA256SUMS.
+8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  common/GPL-3.0.txt  https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  common/native/espeak-ng-COPYING.APACHE.txt  https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING.APACHE
+a8b0c1c7d7af6c0415c068be8cf373799d1a42b0707b79dc4ccfcaf593cd902d  common/native/espeak-ng-COPYING.BSD2.txt  https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING.BSD2
+be029c50df83105a810e391778b6edcb522d6cb4b4e142332aca54437a499bf7  common/native/espeak-ng-COPYING.UCD.txt  https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING.UCD
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  common/native/sherpa-onnx.txt  https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE
+13746d509d74e55ea2265fbef204bb7cdbf84a8315b0207e988326cb54387028  common/native/piper-phonemize.txt  https://raw.githubusercontent.com/csukuangfj/piper-phonemize/f3ff95afc03640bc1399e113e83361192a2fafb4/LICENSE.md
+c55648b02873556d6ab2de14938998101fda3a0f293337542af9196435def318  common/native/uni-algo.txt  https://raw.githubusercontent.com/csukuangfj/piper-phonemize/f3ff95afc03640bc1399e113e83361192a2fafb4/licenses/uni-algo/LICENSE.md
+2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c  common/native/onnxruntime.txt  https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE
+0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2  common/native/onnxruntime-ThirdPartyNotices.txt  https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  common/native/kaldi-native-fbank.txt  https://raw.githubusercontent.com/csukuangfj/kaldi-native-fbank/v1.22.3/LICENSE
+a2840585f8411be8e6826a31ef15ae65c950bd74a2437a73b013398a934ad0c6  common/native/kissfft.txt  https://raw.githubusercontent.com/mborgerding/kissfft/febd4caeed32e33ad8b2e0bb5ea77542c40f18ec/COPYING
+4d6bcab46f27d6d0c878e8305d4bdcfe040d52bf6656b9771f04c9fb9902c0ed  common/native/kissfft-BSD-3-Clause.txt  https://raw.githubusercontent.com/mborgerding/kissfft/febd4caeed32e33ad8b2e0bb5ea77542c40f18ec/LICENSES/BSD-3-Clause
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  common/native/kaldi-decoder.txt  https://raw.githubusercontent.com/k2-fsa/kaldi-decoder/v0.3.0/LICENSE
+a682d6efd1ee5dee08a8e405c233c2c198ea70ae0718129daa83ab58cfe31c5d  common/native/kaldifst.txt  https://raw.githubusercontent.com/k2-fsa/kaldifst/v1.8.0/LICENSE
+4300529197035fd3452350718a0b8cee984e9412c9932d7f35fcde849fc97a4b  common/native/openfst.txt  https://raw.githubusercontent.com/csukuangfj/openfst/v1.8.5-2026-07-09/COPYING
+c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  common/native/simple-sentencepiece.txt  https://raw.githubusercontent.com/pkufool/simple-sentencepiece/v0.7/LICENSE
+46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603  common/native/nlohmann-json.txt  https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT
+e361d842da1d290351860ad6dcce2673a1e42e4f873a3ae1ff4eb92c6adaa882  common/native/hclust-cpp.txt  https://raw.githubusercontent.com/csukuangfj/hclust-cpp/2026-02-25/LICENSE
+9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d  common/tauri.txt  https://crates.io/crates/tauri/2.12.4 (LICENSE-MIT)
+da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93  common/react.txt  https://www.npmjs.com/package/react/v/19.3.1 (LICENSE)
+246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30  windows/FFmpeg-COPYING.LGPLv2.1.txt  https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz (COPYING.LGPLv2.1)

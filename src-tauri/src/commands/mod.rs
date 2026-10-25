@@ -1,0 +1,76 @@
+//! The desktop-only Tauri commands (spec §4.4): thin controllers that call the shell's services and answer the
+//! registry's error shape `{ error: { name, code, message } }`, like the HTTP routes.
+
+pub mod app_info;
+pub mod export;
+pub mod model;
+
+use lectrice_domain::{AppError, ErrorName};
+use serde::Serialize;
+use tracing::{error, warn};
+
+const SERVICE: &str = "command";
+
+/// Every command a page may call; `build.rs` lists the same names for the capability file.
+pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        app_info::app_info,
+        app_info::open_link,
+        app_info::licenses,
+        export::export_list,
+        export::export_save_as,
+        export::export_reveal,
+        export::export_availability,
+        model::model_status,
+        model::model_download_start,
+        model::model_download_pause,
+        model::model_download_cancel,
+        model::model_import,
+        model::model_activate,
+        model::model_delete,
+        model::model_setup_dismiss,
+    ]
+}
+
+/// What a failed command answers. The detail and cause go to the log only.
+#[derive(Debug, Serialize)]
+pub struct CommandError {
+    error: ErrorBody,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ErrorBody {
+    name: &'static str,
+    code: u32,
+    message: &'static str,
+}
+
+impl From<ErrorName> for ErrorBody {
+    fn from(name: ErrorName) -> Self {
+        let spec = name.spec();
+        Self { name: name.as_str(), code: spec.code, message: spec.description }
+    }
+}
+
+impl From<AppError> for CommandError {
+    fn from(failure: AppError) -> Self {
+        let name = failure.primary();
+        let detail = failure.detail().unwrap_or_default();
+        if name.spec().operational {
+            warn!(service = SERVICE, error.name = name.as_str(), detail, "Command failed");
+        } else {
+            error!(service = SERVICE, error.name = name.as_str(), detail, "Command failed unexpectedly");
+        }
+        Self { error: name.into() }
+    }
+}
+
+pub type CommandResult<T> = Result<T, CommandError>;
+
+/// Runs blocking work (an engine load, a file dialog) off the async runtime.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, AppError> + Send + 'static) -> CommandResult<T> {
+    match tauri::async_runtime::spawn_blocking(work).await {
+        Ok(result) => result.map_err(CommandError::from),
+        Err(join) => Err(AppError::new(ErrorName::Internal).with_detail("a command's worker stopped").with_source(join).into()),
+    }
+}

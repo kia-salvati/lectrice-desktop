@@ -1,0 +1,22 @@
+{
+  "build": {
+    "windows": {
+      "staticVCRuntime": true
+    }
+  },
+  "bundle": {
+    "targets": ["nsis"],
+    "resources": {
+      "../native/lib/win-x64/pdfium.dll": "native/pdfium.dll",
+      "../native/bin/win-x64/ffmpeg.exe": "native/ffmpeg.exe",
+      "../native/lib/win-x64/pdfium-licenses/": "licenses/pdfium/",
+      "../licenses/windows/FFmpeg-COPYING.LGPLv2.1.txt": "licenses/FFmpeg-COPYING.LGPLv2.1.txt"
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

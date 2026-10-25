@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-model-download-pause"
+description = "Enables the model_download_pause command without any pre-configured scope."
+commands.allow = ["model_download_pause"]
+
+[[permission]]
+identifier = "deny-model-download-pause"
+description = "Denies the model_download_pause command without any pre-configured scope."
+commands.deny = ["model_download_pause"]

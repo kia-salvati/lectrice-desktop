@@ -1,0 +1,16 @@
+//! Desktop adapters that don't need Tauri, so their tests run anywhere. Per-OS code lives only in [`platform`].
+
+pub mod exporter;
+pub mod file_move;
+pub mod folders;
+pub mod licenses;
+pub mod logging;
+pub mod models;
+pub mod native;
+pub mod platform;
+
+pub use exporter::{SwappableExporter, UnavailableExporter};
+pub use file_move::{Moved, move_file};
+pub use folders::{BaseDirs, DesktopFolders};
+pub use licenses::{LicenseBundle, LicenseText};
+pub use platform::{FfmpegLocator, FfmpegProblem, FfmpegUnavailable};

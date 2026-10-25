@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-list"
+description = "Enables the export_list command without any pre-configured scope."
+commands.allow = ["export_list"]
+
+[[permission]]
+identifier = "deny-export-list"
+description = "Denies the export_list command without any pre-configured scope."
+commands.deny = ["export_list"]

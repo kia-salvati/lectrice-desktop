@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/lectrice-desktop-infra", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+lectrice-desktop-infra = { path = "crates/lectrice-desktop-infra" }
+# The shared core and its web layer, pinned to a main-repo release. Local builds use the .cargo/config.toml override.
+lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
+lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
+lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
+lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
+
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["json", "env-filter"] }
+tracing-appender = "=0.2.5"
+tempfile = "=3.27.0"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+tokio = { version = "=1.53.3", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Smaller installers: the release binary carries no symbol tables (about 18 MB on Linux).
+[profile.release]
+strip = true

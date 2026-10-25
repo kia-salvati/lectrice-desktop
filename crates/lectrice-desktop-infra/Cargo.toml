@@ -1,0 +1,31 @@
+[package]
+name = "lectrice-desktop-infra"
+description = "Desktop adapters without Tauri: app folders, native library and ffmpeg location, logging, the voice-model installer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lectrice-domain.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "=0.11.1"
+tar = { version = "=0.4.46", default-features = false }
+bzip2 = "=0.6.1"
+fs4 = "=1.1.0"
+# Async only for the per-read timeout; the installer drives it from its own thread. rustls with ring (no C build tools
+# beyond a C compiler, also for the Windows cross-build) and the OS certificate store.
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { workspace = true, features = ["rt"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

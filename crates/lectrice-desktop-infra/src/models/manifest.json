@@ -1,0 +1,32 @@
+{
+  "bundles": [
+    {
+      "id": "kokoro-en-v1_0-fp32",
+      "variant": "fp32",
+      "name": "Full quality",
+      "archiveName": "kokoro-multi-lang-v1_0.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
+      "archiveBytes": 349906910,
+      "archiveSha256": "c5f7e2d2caf082bc1d20fb70334a61d99d20b484500aad32e7cf84c128ea3298",
+      "archiveRoot": "kokoro-multi-lang-v1_0",
+      "installedBytes": 384089462,
+      "filesSha256": "83afa59a643f5acf46068bcc364a8f4bd1c30c834a7d9b9f3b294bfc607dbe40",
+      "modelFile": "model.onnx"
+    },
+    {
+      "id": "kokoro-en-v1_0-int8",
+      "variant": "int8",
+      "name": "Smaller",
+      "archiveName": "kokoro-int8-multi-lang-v1_0.tar.bz2",
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2",
+      "archiveBytes": 132303094,
+      "archiveSha256": "4c3052abaa60943a341f193888cf6abd68787dae6ab8ae5c925a706caa247e4e",
+      "archiveRoot": "kokoro-int8-multi-lang-v1_0",
+      "installedBytes": 172732662,
+      "filesSha256": "29de7b1e0e8574a6e6252393ebb2f5614ede34a016e1f6df46a0680b6ba1d6f8",
+      "modelFile": "model.int8.onnx"
+    }
+  ],
+  "sharedFiles": ["voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt", "LICENSE", "README.md"],
+  "sharedFolders": ["espeak-ng-data"]
+}

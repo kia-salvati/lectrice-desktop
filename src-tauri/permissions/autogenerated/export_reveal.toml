@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-reveal"
+description = "Enables the export_reveal command without any pre-configured scope."
+commands.allow = ["export_reveal"]
+
+[[permission]]
+identifier = "deny-export-reveal"
+description = "Denies the export_reveal command without any pre-configured scope."
+commands.deny = ["export_reveal"]
