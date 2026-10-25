@@ -1,0 +1,169 @@
+# Lectrice Desktop: voice-model commands and events (D4 contract, 2026-10-24)
+
+The contract between the desktop shell (Rust, `src-tauri/src/commands/`) and the page (main repo `frontend/`,
+`src/platform/desktop`). The UI for it comes from the user-picked designs UX1 (first run) and UX2 (voice model
+settings); this file only fixes the data. Spec: `2026-10-24-desktop-spec.md` §4.4, §9. Logic mirrored from the main
+repo's `docs/android-logic/01-first-run-and-model-download.md`.
+
+Calls use `invoke` from `@tauri-apps/api/core`; arguments are camelCase (`{ bundleId }`). Every command is granted to
+the main window in `src-tauri/capabilities/main.json`; the page can't open dialogs or touch files itself.
+
+## 1. Types (TypeScript)
+
+```ts
+type BundleId = 'kokoro-en-v1_0-fp32' | 'kokoro-en-v1_0-int8';
+
+/** The registry's error, same as the HTTP API's `{ error: … }` body. */
+interface AppErrorBody { name: string; code: number; message: string }
+
+interface ExportUse { exportId: string; title: string }
+
+interface BundleStatus {
+  id: BundleId;
+  variant: 'fp32' | 'int8';
+  name: string;                 // "Full quality" | "Smaller"
+  archiveName: string;          // the file to pick for "Import from file…"
+  downloadBytes: number;        // 349 906 910 | 132 303 094
+  installedBytes: number;       // 384 089 462 | 172 732 662 (on disk once installed)
+  installed: boolean;
+  active: boolean;              // the bundle the app reads with
+  partialBytes: number;         // already downloaded (a paused download), else 0
+  neededBytes: number;          // free space a download needs now: left to fetch + installed + 200 MB
+  usedByExports: ExportUse[];   // unfinished exports made with this bundle's engine
+}
+
+type EngineStatus =
+  | { state: 'missing' }                                         // nothing installed / chosen
+  | { state: 'loading'; bundleId: BundleId | null }
+  | { state: 'ready'; bundleId: BundleId | null }                // null: debug-only LECTRICE_DEV_MODEL_DIR
+  | { state: 'failed'; bundleId: BundleId | null; error: AppErrorBody };
+
+type InstallSource = 'download' | 'import';
+
+type DownloadState =
+  | { state: 'idle' }
+  | { state: 'starting'; bundleId: BundleId; bytesDone: number; bytesTotal: number }
+  | { state: 'downloading'; bundleId: BundleId; bytesDone: number; bytesTotal: number;
+      bytesPerSecond: number | null; secondsLeft: number | null;  // null for the first 3 s
+      retrying: boolean }                                         // true after the first damaged copy
+  | { state: 'paused'; bundleId: BundleId; bytesDone: number; bytesTotal: number }
+  | { state: 'waitingForNetwork'; bundleId: BundleId; bytesDone: number; bytesTotal: number;
+      retryInSeconds: number }                                    // 30, 60, 120, 240, 300, 300 …
+  | { state: 'checking'; bundleId: BundleId | null; source: InstallSource }  // hashing / identifying an import
+  | { state: 'unpacking'; bundleId: BundleId; source: InstallSource }
+  | { state: 'failed'; bundleId: BundleId | null; source: InstallSource; error: AppErrorBody }
+  | { state: 'noSpace'; bundleId: BundleId; source: InstallSource; neededBytes: number; freeBytes: number };
+
+interface ModelStatus {
+  bundles: BundleStatus[];      // manifest order: fp32, then int8
+  activeBundleId: BundleId | null;
+  engine: EngineStatus;
+  download: DownloadState;      // one job at a time (download or import)
+  freeBytes: number | null;     // on the drive of the models folder; null if unknown
+  setupDismissed: boolean;      // "Not now, just read" was chosen
+}
+
+interface ModelDeleteResult {
+  deleted: boolean;
+  blockingExports: ExportUse[]; // when not deleted: the exports that use it
+  status: ModelStatus;
+}
+
+interface AppInfo {
+  version: string;              // the desktop app, "0.1.0"
+  coreVersion: string;          // core + UI, "0.3.0"
+  os: 'linux' | 'windows';
+  arch: string;                 // "x64", "arm64" (D5e)
+}
+
+// D6: export availability moved out of AppInfo into its own command, so "Check again" can look again.
+interface ExportAvailability {
+  available: boolean;
+  problem: 'notFound' | 'notRunnable' | 'missingComponents' | null;
+}
+
+type SaveAsResult = { outcome: 'saved'; path: string } | { outcome: 'cancelled' };
+
+type LinkId = 'releases' | 'source' | 'modelDownloads' | 'thirdPartyLicenses';
+
+// D7: the license texts the app ships, for About's rows. A text whose files aren't in this bundle is missing
+// (ffmpeg on Linux).
+type LicenseTextId = 'lectrice' | 'kokoro' | 'sherpaOnnx' | 'espeakNg' | 'onnxruntime' | 'pdfium' | 'ffmpeg' | 'tauri' | 'react';
+interface Licenses {
+  texts: Partial<Record<LicenseTextId, string>>;
+  otherPackages: number | null; // Rust crates + npm packages in THIRD-PARTY-LICENSES.html; null when not generated
+}
+```
+
+## 2. Commands
+
+All are async; a failure rejects with `{ error: AppErrorBody }` (same names and codes as the HTTP API).
+
+| Command | Args | Returns | Notes |
+|---|---|---|---|
+| `model_status` | – | `ModelStatus` | the first-run gate: on start, show UX1 unless `engine.state` is `ready`/`loading` or `setupDismissed` |
+| `model_download_start` | `{ bundleId }` | `ModelStatus` | starts, **resumes** (paused), **tries now** (waiting for network) or **tries again** (failed / no space). `RequestInvalid` while another job runs, or for the bundle that is in use with a ready engine |
+| `model_download_pause` | – | `ModelStatus` | keeps the bytes; no-op unless downloading |
+| `model_download_cancel` | – | `ModelStatus` | stops and deletes the partial file; no-op unless the state is about a download |
+| `model_import` | `{ kind: 'archive' \| 'folder' }` | `ModelStatus \| null` | opens the native dialog (filter `*.tar.bz2`, or a folder: an unpacked bundle like `kokoro-multi-lang-v1_0/`); `null` = cancelled. Then runs like a download (`checking` → `unpacking` → idle). `RequestInvalid` while a job runs |
+| `model_activate` | `{ bundleId }` | `ModelStatus` | switch, or "Try again" after `engine.state = failed`; resolves after the engine load (seconds). `ModelMissing` if not installed |
+| `model_delete` | `{ bundleId }` | `ModelDeleteResult` | refused (`deleted: false`) while unfinished exports use it; the active bundle → `RequestInvalid` (UX2 never offers it) |
+| `model_setup_dismiss` | – | `ModelStatus` | "Not now, just read" (kept across restarts) |
+| `app_info` | – | `AppInfo` | About page |
+| `open_link` | `{ linkId: LinkId }` | – | opens one of the fixed pages in the browser (D5e); never a free-form URL. `thirdPartyLicenses` opens the bundled `licenses/THIRD-PARTY-LICENSES.html` (D7); `Internal` when it isn't bundled |
+| `licenses` | – | `Licenses` | About's license rows and the package count (D7) |
+| `export_list` | – | `AudioExport[]` | every book's exports, newest first, in the HTTP API's export shape (D6; the "ready" toast) |
+| `export_save_as` | `{ exportId }` | `SaveAsResult` | native save dialog in the Music folder with `{Title} - {Voice}.m4b`, then **moves** the file (rename, or copy + delete across disks) and marks the export saved (`location: { kind: 'shared', uri: <path> }`). `ExportNotReady` / `ExportNotFound` (not done, or already saved), `StorageFull` / `StorageFailed` (the move; the file stays in Lectrice) |
+| `export_reveal` | `{ exportId }` | – | shows the file in the file manager, in Lectrice or where it was saved; `ExportNotFound` when the file was moved or deleted |
+| `export_availability` | – | `ExportAvailability` | while ffmpeg is missing or unfit, each call looks for it again and, once found, puts a working exporter in place without a restart ("Check again") |
+
+## 3. Event
+
+`model-status`, payload `ModelStatus` (always the whole status, never a diff), from `@tauri-apps/api/event`
+`listen('model-status', …)`. Sent on every change: download progress at most every 250 ms, every state change, the
+engine going `loading` → `ready`/`failed`, deletes, "Not now". The page can drive all model UI from this event plus
+one `model_status` call at start.
+
+## 4. How the UX states map (UX brief §3–§4)
+
+| UX state | From the status |
+|---|---|
+| Choosing / Selected | `download.state = idle`, no bundle `installed` (the selection itself is page state) |
+| Starting… | `starting` |
+| Downloading "142 MB of 350 MB · 41 %" · "2.1 MB/s · about 2 min left" | `downloading` (`bytesDone`, `bytesTotal`, `bytesPerSecond`, `secondsLeft`) |
+| Paused | `paused` (also after a restart: a partial download found on disk shows as paused; it never resumes by itself) |
+| No internet + "Trying again in 30 s" + "Try now" | `waitingForNetwork` (`retryInSeconds`, counted down by the page); "Try now" = `model_download_start` |
+| Retrying (1st damaged part) | `downloading` with `retrying: true` (the archive is fetched again from 0) |
+| Failed checksum (damaged twice) | `failed`, `error.name = ModelChecksumMismatch`, `source = download` |
+| Failed (HTTP) | `failed`, `error.name = ModelDownloadFailed` (a 4xx, or a 5xx three times) |
+| Disk full / no space | `noSpace` (`neededBytes`, `freeBytes`); "Smaller needs … and fits" = the other bundle's `neededBytes` ≤ `freeBytes` |
+| Verifying: "Checking the download…" / "Unpacking…" | `checking` (imports) / `unpacking` |
+| Engine loading "Starting the voice…" | `engine.state = loading` |
+| Engine failed + "Try again" / "Download again" | `engine.state = failed`; Try again = `model_activate`, Download again = `model_download_start` (allowed because the engine isn't ready) |
+| Ready | `engine.state = ready` and `download.state = idle` |
+| Import: checking / unpacking | `checking` / `unpacking` with `source = import` |
+| Import: wrong file | `failed`, `source = import`, `ModelChecksumMismatch` |
+| Import: unreadable | `failed`, `source = import`, `FileUnreadable` |
+| Import during a download | disable the button while `download.state` is not `idle`/`paused`/`failed`/`noSpace` |
+| UX2 "In use · 384 MB on disk" | `active` |
+| UX2 "Installed · 173 MB" + Use this / Delete… | `installed && !active` |
+| UX2 "Switch to Smaller?" dialog | the active bundle's `usedByExports` is not empty (those exports wait until it is active again) |
+| UX2 "An export uses this model" | `model_delete` → `deleted: false`, `blockingExports` |
+| UX2 Switching… | `engine.state = loading` after `model_activate` |
+
+## 5. Rules behind it
+
+- **Bundles:** the official sherpa-onnx `tts-models` archives, pinned by size and SHA-256 in
+  `crates/lectrice-desktop-infra/src/models/manifest.json`. Only `model(.int8).onnx`, `voices.bin`, `tokens.txt`,
+  `lexicon-us-en.txt`, `lexicon-gb-en.txt`, `LICENSE`, `README.md` and `espeak-ng-data/` are kept.
+- **Download:** `<models>/<id>.download/archive.part`, `Range: bytes=<size>-` on resume (206 → append, 200 → start
+  over), SHA-256 while streaming (the bytes already on disk are hashed first), 15 s connect / 30 s read timeout,
+  network errors → `waitingForNetwork` with backoff 30 s → 5 min. Free space is checked before each attempt.
+  Headers sent: `User-Agent: Lectrice/<version>` and nothing about the user.
+- **Install:** unpack into `<id>.unpack/` (an entry that is a link or leaves the folder refuses the archive), rename
+  to `<id>/`, write `installed.json` last. Leftovers of a crash are removed at the next start.
+- **Import:** an archive must have a manifest size and SHA-256; a folder must have a model file and kept files whose
+  digest equals the manifest's `filesSha256`.
+- **Engine:** the first installed bundle becomes active and loads; installing the other one doesn't switch. A switch
+  pauses all exports (`EngineSwitch`), drops the old services and engine, loads the new one, rebuilds the router and
+  resumes the exports that can run. The page's HTTP requests wait during the swap (a few seconds) instead of failing.

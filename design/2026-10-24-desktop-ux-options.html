@@ -1,0 +1,1730 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lectrice Desktop — UX options</title>
+<style>
+:root{
+  --bg:#ffffff; --bg2:#f3f3ef; --fg:#1c1f24; --fg2:#5b636d; --line:#d3d3cd;
+  --accent:#1d5fae; --on-accent:#ffffff;
+  --hl:#ffe58f; --hl-fg:#1c1f24;
+  --err-bg:#fbe7e5; --err-fg:#8b1a12;
+  --serif: Charter, "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --gutter:4.5rem;
+  --rail-width:17rem;
+  color-scheme: light;
+  /* prototype-only: the fake OS title bars and the dialog backdrop (not app tokens) */
+  --backdrop:rgba(0,0,0,.35);
+  --win-tb:#f3f3f3; --win-fg:#1b1b1b; --win-border:#d0d0d0;
+  --gn-tb:#ebebeb; --gn-fg:#2e2e2e; --gn-btn:rgba(0,0,0,.08); --gn-border:rgba(0,0,0,.15);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121417; --bg2:#1c1f24; --fg:#e8e6e1; --fg2:#a8adb5; --line:#363a41;
+    --accent:#8ab8ff; --on-accent:#0b1a33;
+    --hl:#4d4214; --hl-fg:#fff6d8;
+    --err-bg:#44181a; --err-fg:#f4b1ad;
+    color-scheme: dark;
+    --backdrop:rgba(0,0,0,.55);
+    --win-tb:#202020; --win-fg:#ffffff; --win-border:#3a3a3a;
+    --gn-tb:#303030; --gn-fg:#ffffff; --gn-btn:rgba(255,255,255,.1); --gn-border:rgba(255,255,255,.1);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121417; --bg2:#1c1f24; --fg:#e8e6e1; --fg2:#a8adb5; --line:#363a41;
+  --accent:#8ab8ff; --on-accent:#0b1a33;
+  --hl:#4d4214; --hl-fg:#fff6d8;
+  --err-bg:#44181a; --err-fg:#f4b1ad;
+  color-scheme: dark;
+  --backdrop:rgba(0,0,0,.55);
+  --win-tb:#202020; --win-fg:#ffffff; --win-border:#3a3a3a;
+  --gn-tb:#303030; --gn-fg:#ffffff; --gn-btn:rgba(255,255,255,.1); --gn-border:rgba(255,255,255,.1);
+}
+
+*{box-sizing:border-box; scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+html,body{height:100%}
+body{margin:0; background:var(--bg); color:var(--fg); font-family:var(--sans); display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden}
+[hidden]{display:none !important}
+button,select,input{font:inherit; color:inherit}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+p{margin:0}
+@media (prefers-reduced-motion: reduce){ *{animation:none !important; transition:none !important} }
+
+/* ---------- prototype chrome ---------- */
+.top{border-bottom:1px solid var(--line); background:var(--bg2); padding:.5rem 1rem; display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; font-size:.875rem; flex:none}
+.top .brand{font-weight:600}
+.tabs{display:flex; gap:.25rem; flex-wrap:wrap; align-items:center}
+.tabs button{border:1px solid var(--line); background:var(--bg); padding:.3rem .7rem; border-radius:999px; cursor:pointer; display:inline-flex; gap:.4rem; align-items:center}
+.tabs button[aria-selected="true"]{background:var(--accent); color:var(--on-accent); border-color:transparent}
+.tabs .gap{width:.5rem}
+.tabs .tag{font-size:.7rem; color:var(--fg2); font-weight:400}
+.tabs button[aria-selected="true"] .tag{color:inherit}
+.tools{display:flex; gap:.5rem .9rem; align-items:center; flex-wrap:wrap; margin-left:auto}
+.tools label{display:inline-flex; gap:.35rem; align-items:center}
+.tools select{padding:.25rem .35rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); max-width:14rem}
+.note,.sim{flex-basis:100%; font-size:.85rem; line-height:1.45}
+.note summary,.sim summary{cursor:pointer; font-weight:600}
+.note p{margin:.3rem 0 0; max-width:72rem}
+.note .why{color:var(--fg2)}
+.sim .btns{display:flex; gap:.4rem; flex-wrap:wrap; margin-top:.4rem}
+.btn{padding:.3rem .65rem; border:1px solid var(--line); background:var(--bg); border-radius:6px; cursor:pointer; font-size:.8125rem; white-space:nowrap}
+
+/* ---------- stage + window frame ---------- */
+.stage{flex:1; min-height:0; overflow:auto; display:grid; place-items:center; padding:1rem; background:var(--bg2)}
+.winbox{position:relative; flex:none}
+.win{position:absolute; top:0; left:0; transform-origin:0 0; display:flex; flex-direction:column; overflow:hidden; background:var(--bg); color:var(--fg)}
+.win[data-size="1280"]{width:1280px; height:800px}
+.win[data-size="1200"]{width:1200px; height:800px}
+.win[data-size="900"]{width:900px; height:700px}
+.win[data-os="win"]{border-radius:8px; border:1px solid var(--win-border)}
+.win[data-os="linux"]{border-radius:12px 12px 0 0; border:1px solid var(--gn-border)}
+body.shot .top{display:none}
+body.shot .stage{padding:0; display:block; place-items:start; overflow:hidden; background:var(--bg)}
+
+.tb{flex:none; display:flex; align-items:center; position:relative; user-select:none}
+.tb .tbt{white-space:nowrap}
+.tb .tbb{display:grid; place-items:center; border:0; background:none; color:inherit; cursor:default; padding:0}
+[data-os="win"] .tb{height:32px; background:var(--win-tb); color:var(--win-fg); font:12px "Segoe UI", var(--sans); padding-left:12px}
+[data-os="win"] .tb .tbt{flex:1}
+[data-os="win"] .tbb{width:46px; height:32px; font-size:10px}
+[data-os="win"] .tbb.close:hover{background:#c42b1c; color:#ffffff}
+[data-os="linux"] .tb{height:36px; background:var(--gn-tb); color:var(--gn-fg); font:600 14px var(--sans); justify-content:center}
+[data-os="linux"] .tbb{position:absolute; right:6px; top:6px; width:24px; height:24px; border-radius:50%; background:var(--gn-btn); font-size:10px}
+[data-os="linux"] .tbb.min,[data-os="linux"] .tbb.max{display:none}
+
+.app{flex:1; min-height:0; position:relative; background:var(--bg); container:app / size; overflow:clip; font-size:.875rem; line-height:1.5}
+.screen{position:absolute; inset:0; overflow-y:auto; overflow-x:hidden}
+
+/* ---------- controls (controls.module.css) ---------- */
+.button{display:inline-block; padding:.4rem .75rem; border:1px solid var(--line); background:var(--bg); border-radius:6px; cursor:pointer; font-size:.875rem; white-space:nowrap; text-decoration:none; color:inherit; line-height:1.5}
+.primary{background:var(--accent); color:var(--on-accent); border-color:transparent}
+.button:disabled{opacity:.45; cursor:default}
+.iconButton{width:40px; height:40px; display:inline-grid; place-items:center; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--bg); cursor:pointer; flex:none}
+.iconButton:disabled{opacity:.45; cursor:default}
+.iconButton[aria-busy="true"]{background:var(--bg2); color:var(--fg2); border-color:var(--line)}
+.play{width:48px; height:48px; background:var(--accent); color:var(--on-accent); border-color:transparent}
+.iconButton.x{width:32px; height:32px}
+.select{padding:.3rem .4rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); max-width:100%; min-width:0}
+.tbtn{display:inline-flex; align-items:center; gap:.35rem; padding:.4rem .5rem; border:0; background:none; color:var(--accent); cursor:pointer; font-size:.875rem; white-space:nowrap; border-radius:6px; line-height:1.5}
+.tbtn:hover{text-decoration:underline}
+.tbtn:disabled{opacity:.45; cursor:default; text-decoration:none}
+.tbtn.danger{color:var(--err-fg)}
+.button.danger{background:var(--err-fg); color:var(--bg); border-color:transparent}
+.button.spin svg,.iconButton[aria-busy="true"] svg,.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.actions{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+.actions.center{justify-content:center}
+.inline-note{color:var(--fg2); font-size:.8125rem}
+.muted{color:var(--fg2)}
+.meta{color:var(--fg2); font-size:.8125rem}
+.ok{color:var(--accent); display:inline-flex; align-items:center; gap:.3rem}
+.ok svg{flex:none}
+
+/* ---------- library (LibraryPage, DropZone, RecentDocumentList, StatusBanner) ---------- */
+.lhead{position:relative; padding:.6rem 1rem; border-bottom:1px solid var(--line); display:flex; gap:.75rem; align-items:baseline; font-size:.875rem}
+.lhead .brand{margin:0; font-size:1rem; font-weight:600}
+.lhead .tagline{color:var(--fg2)}
+.lhead .right{margin-left:auto; display:flex; gap:.25rem; align-items:center; align-self:center}
+.lhead .back{color:var(--accent); text-decoration:none}
+.lhead .back:hover{text-decoration:underline}
+.drop{margin:3rem auto 2rem; width:min(28rem, calc(100% - 2rem)); border:2px dashed var(--line); border-radius:12px; padding:2rem 1.5rem; text-align:center; display:grid; gap:.75rem; justify-items:center; line-height:1.5; font-size:1rem}
+.drop .title{margin:0; font-size:1.25rem}
+.drop .text{margin:0}
+.drop .muted{margin:0; color:var(--fg2); font-size:.85rem}
+.recent{max-width:40rem; margin:0 auto; padding:0 1rem 3rem; font-size:1rem}
+.recent h2{font-size:1rem; margin:0 0 .5rem}
+.recent ul{list-style:none; padding:0; margin:0}
+.rrow{display:grid; grid-template-columns:1fr auto; gap:.25rem 1rem; align-items:center; padding:.75rem .25rem; border-bottom:1px solid var(--line); color:inherit; text-decoration:none}
+.rrow:hover .rtitle{text-decoration:underline}
+.rmain{display:grid; gap:.25rem; min-width:0}
+.rtitle{font-weight:600; min-width:0; overflow-wrap:anywhere}
+.rmeta{color:var(--fg2); font-size:.875rem}
+.rside{display:grid; gap:.35rem; justify-items:end}
+.raction{color:var(--accent); font-size:.875rem; white-space:nowrap}
+.track{display:block; width:6rem; height:4px; background:var(--line); border-radius:2px; overflow:hidden}
+.fill{display:block; height:100%; background:var(--accent)}
+.strip{display:flex; gap:.5rem 1rem; align-items:center; justify-content:space-between; flex-wrap:wrap; background:var(--bg2); border-bottom:1px solid var(--line); padding:.5rem 1rem; font-size:.875rem}
+.strip .left{display:flex; gap:.75rem; align-items:center; flex-wrap:wrap}
+.strip.err{background:var(--err-bg); color:var(--err-fg); border-bottom-color:transparent}
+.strip.err .button{color:currentColor; border-color:currentColor; background:transparent}
+.strip .bar{width:120px}
+
+/* ---------- setup column (UX1-A), wizard (UX1-B), setup card (UX1-C) ---------- */
+.setup{width:min(34rem, calc(100% - 2rem)); margin:3rem auto 2rem; border:1px solid var(--line); border-radius:12px; padding:2rem 1.5rem; display:grid; gap:1rem; container:setup / inline-size}
+.h1{margin:0; font-size:1.25rem; font-weight:600; line-height:1.3}
+.name{font-size:1rem; font-weight:600}
+.stack{display:grid; gap:.5rem}
+.stack.c{justify-items:center; text-align:center}
+.cards{display:grid; grid-template-columns:1fr 1fr; gap:.75rem}
+@container setup (max-width:30rem){ .cards{grid-template-columns:1fr} }
+.rcard{display:grid; grid-template-columns:auto 1fr; gap:.2rem .65rem; align-items:start; padding:1rem; border:1px solid var(--line); border-radius:12px; background:var(--bg); cursor:pointer}
+.rcard:hover{border-color:var(--fg2)}
+.rcard:has(input:checked){border-color:var(--accent); outline:1px solid var(--accent); background:var(--bg2)}
+.rcard input{accent-color:var(--accent); width:1rem; height:1rem; margin:.2rem 0 0; grid-row:1 / span 3}
+.rcard .name{grid-column:2}
+.rcard .sizes{grid-column:2; font-size:.8125rem; color:var(--fg2)}
+.rcard .note{grid-column:2; font-size:.875rem}
+.rcard.row{grid-template-columns:auto auto auto 1fr; align-items:center; padding:.65rem .85rem; gap:.65rem}
+.rcard.row input{grid-row:auto; margin:0}
+.rcard.row .name,.rcard.row .sizes,.rcard.row .note{grid-column:auto}
+.rcard.row .note{color:var(--fg2)}
+.cards.rows{grid-template-columns:1fr}
+.wizard{position:absolute; inset:0; display:grid; place-items:center; padding:1rem; overflow-y:auto}
+.wpanel{width:min(36rem, 100%); border:1px solid var(--line); border-radius:12px; padding:2rem 1.5rem; display:grid; gap:1rem; container:setup / inline-size}
+.steps{display:flex; gap:.5rem; color:var(--fg2); font-size:.8125rem; flex-wrap:wrap}
+.steps .cur{color:var(--fg); font-weight:600}
+.wfoot{display:flex; justify-content:space-between; align-items:center; gap:.5rem; border-top:1px solid var(--line); padding-top:1rem}
+.wfoot .actions{margin-left:auto}
+.points{display:grid; gap:.65rem; margin:0; padding:0; list-style:none}
+.points li{display:flex; gap:.65rem; align-items:flex-start}
+.points svg{flex:none; color:var(--fg2); margin-top:.1rem}
+.scard{width:min(40rem, calc(100% - 2rem)); margin:2rem auto 0; background:var(--bg2); border-radius:12px; padding:1rem 1.25rem; display:grid; gap:.75rem; container:setup / inline-size}
+.scard + .drop{margin-top:1.5rem}
+
+/* ---------- progress, sample, boxes ---------- */
+.bar{height:6px; background:var(--line); border-radius:3px; overflow:hidden; width:100%}
+.bar>i{display:block; height:100%; background:var(--accent); width:var(--p, 0%)}
+.bar.sm{height:4px; border-radius:2px}
+.bar.ind>i{width:30%; animation:slide 1.2s linear infinite}
+@keyframes slide{from{transform:translateX(-100%)} to{transform:translateX(334%)}}
+.progress{display:grid; gap:.5rem}
+.progress .lines{display:grid; gap:.15rem}
+.sample{display:flex; gap:1rem; align-items:center; background:var(--bg2); border-radius:12px; padding:1rem; text-align:left}
+.sample .voice{font-weight:600}
+.sample .line{font:italic 1.125rem/1.5 var(--serif)}
+.box{display:flex; gap:.65rem; align-items:flex-start; border-radius:8px; padding:.75rem 1rem; font-size:.875rem; line-height:1.5; text-align:left}
+.box svg{flex:none; margin-top:.15rem}
+.box .body{display:grid; gap:.5rem; min-width:0; flex:1}
+.info{background:var(--bg2); border:1px solid var(--line)}
+.info>svg{color:var(--fg2)}
+.errbox{background:var(--err-bg); color:var(--err-fg)}
+.cmd{display:grid; gap:.25rem; min-width:0}
+.cmd .row,.box{min-width:0}
+.cmd .lbl{font-size:.8125rem; color:var(--fg2)}
+.cmd .row{display:flex; gap:.5rem; align-items:center}
+.cmd code{flex:1; min-width:0; font:.8125rem/1.5 var(--mono); background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:.35rem .5rem; user-select:all; white-space:nowrap; overflow-x:auto}
+.path{display:flex; font:.8125rem/1.5 var(--mono); min-width:0; max-width:100%}
+.path .head{flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.path .tail{flex:none; white-space:nowrap}
+
+/* ---------- reader (ReadingView, Sentence, PageMarker) ---------- */
+.doc{position:relative; max-width:calc(40rem + 2 * var(--gutter)); margin:0 auto; padding:2rem 1rem 9rem; font-family:var(--serif); font-size:1.1875rem; line-height:1.7; overflow-wrap:anywhere}
+.block{position:relative; padding-inline:var(--gutter)}
+.dh1{font-size:1.65rem; line-height:1.25; margin:0 0 1rem; font-weight:600}
+.dh2{font-size:1.25rem; margin:1.6em 0 .5em; font-weight:600}
+.dp{margin:0 0 1em}
+.s{cursor:pointer; border-radius:2px; padding:.05em 0; -webkit-box-decoration-break:clone; box-decoration-break:clone}
+.s:hover{text-decoration:underline dotted; text-underline-offset:.15em}
+.s.read{color:var(--fg2)}
+.s.active{background:var(--hl); color:var(--hl-fg)}
+.pm{font:.75rem/1.2 var(--sans); color:var(--fg2); user-select:none; white-space:nowrap; position:absolute; left:0; width:calc(var(--gutter) - .75rem); text-align:right; padding-top:.45em}
+
+/* ---------- pill (MiniPlayer) + popover (PlayerPopover) ---------- */
+.pill{position:fixed; left:50%; transform:translateX(-50%); bottom:1rem; display:flex; align-items:center; gap:.3rem; padding:.3rem .4rem; border:1px solid var(--line); background:var(--bg2); border-radius:999px; font-size:.85rem; max-width:calc(100% - 2rem); z-index:10}
+.pill .pillButton{width:36px; height:36px}
+.pill .pillPlay{width:44px; height:44px}
+.status{color:var(--fg2); padding:0 .4rem; max-width:22rem; min-width:0; display:flex; align-items:baseline; white-space:nowrap}
+.status .sep{padding:0 .3em; flex:none}
+.status .fx{flex:none}
+@container app (max-width:720px){ .pill{left:1rem; right:1rem; transform:none; max-width:none; justify-content:center} }
+.pop{position:absolute; bottom:calc(100% + .5rem); right:0; width:min(21rem, calc(100cqw - 2rem)); max-height:calc(100cqh - 6rem); overflow-y:auto; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:.85rem; display:grid; gap:.65rem; font-size:.875rem; text-align:left; white-space:normal}
+.prow{display:flex; align-items:center; gap:.5rem; flex-wrap:wrap}
+.prow.between{justify-content:space-between}
+.pop input[type="range"]{flex:1 1 8rem; min-width:6rem; margin:0; accent-color:var(--accent)}
+.position{display:grid; gap:.5rem}
+.chline{display:grid; gap:.15rem}
+.chpath{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-align:left; background:none; border:0; padding:0; color:var(--fg); cursor:pointer; line-height:1.35; font-size:.875rem}
+.chprog,.loc{color:var(--fg2); font-size:.8125rem}
+.psettings{display:grid; gap:.6rem}
+.psettings label{display:grid; grid-template-columns:4rem 1fr; align-items:center}
+.psettings label.check{display:flex; gap:.5rem}
+.psettings input[type="checkbox"]{margin:0; justify-self:start}
+.navrow{display:flex; align-items:center; justify-content:space-between; gap:.5rem; width:100%; background:none; border:0; padding:.4rem 0; cursor:pointer; text-align:left; font-size:.875rem; color:inherit}
+.navrow .val{color:var(--fg2); display:inline-flex; align-items:center; gap:.25rem}
+.subhead{display:flex; align-items:center; gap:.5rem; font-weight:600}
+.gearpanel{position:absolute; top:calc(100% + .25rem); right:1rem; width:21rem; z-index:12; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:.85rem; display:grid; gap:.65rem; font-size:.875rem}
+.rule{border-top:1px solid var(--line)}
+
+/* ---------- export panel (ExportPanel) ---------- */
+.xp{display:grid; gap:.5rem; border-top:1px solid var(--line); padding-top:.65rem}
+.xp h3,.xp .xtitle{margin:0; font-size:.875rem; font-weight:600}
+.xp .help{color:var(--fg2); margin:0}
+
+/* ---------- dialogs ---------- */
+.backdrop{position:absolute; inset:0; background:var(--backdrop); z-index:30}
+dialog{position:absolute; inset:0; margin:auto; z-index:31; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:12px; padding:1.25rem; width:min(26rem, calc(100% - 2rem)); max-height:calc(100% - 2rem); display:none; flex-direction:column; gap:1rem; font-size:.875rem; line-height:1.5; overflow:hidden}
+dialog[open]{display:flex}
+dialog.settings{width:min(44rem, calc(100% - 2rem)); max-height:min(34rem, calc(100% - 4rem))}
+dialog.export{width:min(32rem, calc(100% - 2rem))}
+dialog.about{width:min(28rem, calc(100% - 2rem))}
+dialog.licenses{width:min(40rem, calc(100% - 2rem)); max-height:min(34rem, calc(100% - 4rem))}
+dialog.sys{width:min(34rem, calc(100% - 2rem)); padding:0; gap:0; border-radius:8px}
+.dh{display:flex; align-items:center; justify-content:space-between; gap:1rem}
+.dh h2{margin:0; font-size:1.25rem; font-weight:600}
+.db{flex:1; min-height:0; overflow-y:auto; display:grid; gap:1rem; align-content:start}
+.df{display:flex; justify-content:flex-end; gap:.5rem; flex-wrap:wrap; align-items:center}
+.sbody{display:grid; grid-template-columns:11rem 1fr; gap:1rem; flex:1; min-height:0}
+.slist{display:grid; align-content:start; gap:.25rem}
+.slist button{text-align:left; padding:.4rem .75rem; border:0; background:none; border-radius:6px; cursor:pointer; font-size:.875rem; line-height:1.5}
+.slist button[aria-selected="true"]{background:var(--bg2); font-weight:600}
+.scontent{min-width:0; overflow-y:auto; display:grid; gap:1rem; align-content:start}
+@container app (max-width:1000px){
+  .sbody{grid-template-columns:1fr; grid-template-rows:auto 1fr}
+  .slist{display:flex; gap:.25rem; align-content:unset}
+  .slist button{border:1px solid var(--line); border-radius:999px; background:var(--bg); padding:.3rem .7rem}
+  .slist button[aria-selected="true"]{background:var(--accent); color:var(--on-accent); border-color:transparent; font-weight:400}
+}
+.mcard{border:1px solid var(--line); border-radius:12px; padding:1rem; display:grid; gap:.5rem}
+.mcard .top-row{display:flex; gap:.75rem; align-items:baseline; flex-wrap:wrap}
+.mcard .sizes{font-size:.8125rem; color:var(--fg2)}
+.mcard .state{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+.mcard .bar{max-width:16rem}
+
+/* fake system file dialog */
+.sys .tb{border-radius:8px 8px 0 0}
+.sys .sysbody{padding:1rem; display:grid; gap:.75rem}
+.sys .files{display:grid; gap:.15rem; border:1px solid var(--line); border-radius:6px; padding:.25rem; background:var(--bg)}
+.sys .frow{display:flex; gap:.5rem; align-items:center; padding:.35rem .5rem; border:0; background:none; border-radius:4px; cursor:pointer; text-align:left; font-size:.875rem}
+.sys .frow[aria-selected="true"]{background:var(--accent); color:var(--on-accent)}
+.sys .frow svg{flex:none}
+.sys .field{display:grid; grid-template-columns:auto 1fr; gap:.5rem; align-items:center; font-size:.8125rem; color:var(--fg2)}
+.sys .field input{padding:.3rem .4rem; border:1px solid var(--line); border-radius:4px; background:var(--bg); color:var(--fg); font-size:.875rem; min-width:0}
+.sys .mocklbl{font-size:.75rem; color:var(--fg2); text-align:center}
+[data-os="linux"].sys .tb{justify-content:space-between; padding:0 6px}
+[data-os="linux"].sys .tb .tbb{position:static; width:auto; height:28px; border-radius:6px; padding:0 .75rem; font:.875rem var(--sans); background:var(--gn-btn)}
+[data-os="linux"].sys .tb .tbb.go{background:var(--accent); color:var(--on-accent)}
+
+/* ---------- toast ---------- */
+.toast{position:fixed; left:1rem; bottom:1rem; width:22rem; max-width:calc(100% - 2rem); background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:.75rem 1rem; display:grid; gap:.5rem; font-size:.875rem; z-index:20; animation:toastin .15s ease-out}
+@keyframes toastin{from{opacity:0; translate:0 .5rem}}
+.toast .thead{display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem}
+.toast .ttitle{font-weight:600; display:inline-flex; gap:.35rem; align-items:center}
+.toast .ttitle.err{color:var(--err-fg)}
+.toast .x{width:28px; height:28px; border:0; background:none}
+@container app (max-width:1100px){ .toast{left:50%; transform:translateX(-50%); bottom:5rem} }
+/* S2: the err box inside the toast */
+.toast .box{padding:.5rem .75rem}
+.toast.still{animation:none}
+/* S3: where the toast sits while the chapters rail is open */
+.toast.rail-a{left:50%; transform:translateX(-50%); bottom:5rem}
+.toast.rail-b{left:.75rem; bottom:.75rem; width:calc(var(--rail-width) - 1.5rem)}
+
+/* ---------- S1: menu button (brief §5.2) and the quiet folder link ---------- */
+.mbtn{gap:0}
+.mbtn .chev{display:inline-grid; margin-left:.25rem; transform:rotate(90deg)}
+.menu{position:fixed; z-index:40; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:.35rem; min-width:15rem; display:grid}
+.menu [role="menuitem"]{display:flex; align-items:center; height:2.25rem; padding:.4rem .65rem; border:0; background:none; border-radius:6px; font-size:.875rem; color:var(--fg); cursor:pointer; text-align:left; white-space:nowrap}
+.menu [role="menuitem"]:hover,.menu [role="menuitem"]:focus{background:var(--bg2)}
+.quiet{font-size:.8125rem; color:var(--fg2); text-align:center}
+.quiet .tbtn{padding:0; font-size:inherit}
+.errline{color:var(--err-fg)}
+
+/* ---------- S3: chapters rail (ChaptersRail.module.css + ChaptersPanel.module.css) ---------- */
+.rail{position:fixed; left:0; top:0; bottom:0; width:var(--rail-width); display:flex; flex-direction:column; border-right:1px solid var(--line); background:var(--bg); font-size:.8125rem; z-index:5}
+.rail .rhead{display:flex; align-items:center; gap:.15rem; padding:.5rem .4rem .5rem .75rem; border-bottom:1px solid var(--line); flex:none}
+.rail .rbook{font-size:.875rem; margin:0; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rail .hbtn{width:32px; height:32px; border-color:transparent; background:none; color:var(--fg2)}
+.rail .hbtn:hover{background:var(--bg2)}
+.rail .rtools{display:flex; gap:.4rem; align-items:center; padding:.5rem .6rem; border-bottom:1px solid var(--line); flex:none}
+.rail .filter{flex:1 1 auto; min-width:0; padding:.3rem .5rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); font-size:inherit}
+.rail .toggleAll{padding:.3rem .55rem; font-size:.78rem}
+.rail .rbody{flex:1; min-height:0; overflow-y:auto; padding:.4rem .5rem 6rem .35rem}
+.railhandle{position:fixed; left:0; top:1rem; z-index:5; display:inline-flex; align-items:center; gap:.4rem; padding:.4rem .7rem .4rem .6rem; border:1px solid var(--line); border-left:0; border-radius:0 999px 999px 0; background:var(--bg2); color:var(--fg2); font-size:.8rem; cursor:pointer}
+.toc{list-style:none; margin:0; padding:0}
+.toc .toc{padding-left:1rem}
+.trow{position:relative; display:grid; align-items:start; gap:0 .25rem; padding:.15rem .4rem .15rem .3rem; border-radius:4px; grid-template-columns:1.5rem minmax(0, 1fr) auto}
+.trow.plain{grid-template-columns:minmax(0, 1fr) auto}
+.trow::before{content:""; position:absolute; left:0; top:.3rem; bottom:.3rem; width:3px; border-radius:2px}
+.trow.current::before{background:var(--accent)}
+.trow.current .ttl{font-weight:600}
+.trow.read .ttl{color:var(--fg2)}
+.disc{width:1.5rem; height:1.75rem; display:inline-grid; place-items:center; padding:0; border:0; background:none; color:var(--fg2); cursor:pointer; border-radius:4px}
+.disc[aria-expanded="true"] svg{transform:rotate(90deg)}
+.ttl{display:block; min-width:0; width:100%; text-align:left; background:none; border:0; padding:.3rem .25rem; color:var(--fg); cursor:pointer; border-radius:4px; line-height:1.3; font-size:inherit}
+.ttl:hover{background:var(--bg2)}
+.ttl .tt{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.ttl .sz{display:block; color:var(--fg2); font-size:.8rem; font-weight:400; margin-top:.1rem}
+.ttl .tbar{display:block; height:3px; margin-top:.35rem; background:var(--line); border-radius:2px; overflow:hidden}
+.ttl .tfill{display:block; height:100%; background:var(--accent)}
+.tmeta{display:flex; align-items:center; gap:.3rem; padding-top:.4rem; color:var(--fg2); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap}
+.tmeta svg{flex:none}
+.trow.part{margin:.6rem 0 .1rem}
+.trow.part .ttl{font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--fg2); padding:.2rem .25rem}
+.trow.part.current .ttl{color:var(--fg)}
+.nomatch{margin:0; padding:1rem; color:var(--fg2)}
+.besideRail{padding-left:var(--rail-width)}
+/* The web shows the rail only from 1200 px: narrower windows get no rail, and the toast falls back to the narrow placement. */
+@container app (max-width:1150px){
+  .rail,.railhandle{display:none}
+  .besideRail{padding-left:0}
+  .toast.rail-b{left:50%; transform:translateX(-50%); bottom:5rem; width:22rem}
+}
+
+/* ---------- settings page (UX2-A), about page (UX4-C), about content ---------- */
+.spage{display:grid; grid-template-columns:12rem minmax(0, 40rem); gap:2rem; padding:2rem 1rem 3rem; max-width:58rem; margin:0 auto}
+.spage .scontent{overflow:visible}
+@container app (max-width:1000px){ .spage{grid-template-columns:minmax(0, 40rem); justify-content:center} .spage .slist{display:flex} }
+.about{display:grid; gap:1rem}
+.about .appname{font-size:1.25rem; font-weight:600}
+.about .links{display:flex; gap:1rem; flex-wrap:wrap}
+.about a{color:var(--accent)}
+.credits{display:grid; gap:.25rem}
+.lic{border-top:1px solid var(--line)}
+.licrow{display:grid; grid-template-columns:1fr auto auto; gap:.75rem; align-items:center; padding:.5rem 0; border-bottom:1px solid var(--line)}
+.licrow .l{color:var(--fg2); font-size:.8125rem}
+.lictext{max-height:10rem; overflow-y:auto; font:.8125rem/1.5 var(--mono); white-space:pre-wrap; background:var(--bg2); border-radius:8px; padding:.75rem 1rem; margin:0 0 .5rem}
+.apage{max-width:40rem; margin:0 auto; padding:2rem 1rem 4rem; font-family:var(--serif); font-size:1.0625rem; line-height:1.6; display:grid; gap:1rem}
+.apage .big{font-size:2rem; font-weight:600; line-height:1.2}
+.apage .about{font-family:var(--sans); font-size:.875rem}
+.apage details{border-bottom:1px solid var(--line)}
+.apage summary{cursor:pointer; padding:.5rem 0; display:flex; justify-content:space-between; gap:1rem; font-family:var(--sans); font-size:.875rem}
+.apage summary .l{color:var(--fg2)}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Lectrice Desktop · UX options</span>
+  <div class="tabs" id="uxTabs" role="tablist" aria-label="Item"></div>
+  <div class="tabs" id="optTabs" role="tablist" aria-label="Option"></div>
+  <div class="tools">
+    <label>State <select id="stateSel"></select></label>
+    <label>Size <select id="sizeSel"><option value="1280">1280×800</option><option value="1200">1200×800</option><option value="900">900×700</option></select></label>
+    <label>Theme <select id="themeSel"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>System <select id="osSel"><option value="linux">Linux (GNOME)</option><option value="win">Windows 11</option></select></label>
+    <label><input type="checkbox" id="fitChk" checked> Fit to screen</label>
+  </div>
+  <details class="note" id="note" open></details>
+  <details class="sim" id="sim"><summary>Simulate</summary><div class="btns" id="simBtns"></div></details>
+</header>
+<main class="stage" id="stage">
+  <div class="winbox" id="winbox">
+    <div class="win" id="win">
+      <div class="tb" id="tb"></div>
+      <div class="app" id="app"></div>
+    </div>
+  </div>
+</main>
+<div class="sr" aria-live="polite" id="live"></div>
+<script>
+'use strict';
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------- facts (brief §2) ---------- */
+const MODELS = {
+  fp32: { id: 'fp32', name: 'Full quality', dl: 350, disk: 384, need: 934, note: 'Sounds the most natural.' },
+  int8: { id: 'int8', name: 'Smaller', dl: 132, disk: 173, need: 505, note: 'Saves space. A little less natural.' },
+};
+const OTHER = { fp32: 'int8', int8: 'fp32' };
+const BOOKS = [
+  { title: 'Designing Calm Software', pages: 412, opened: '2 hours ago', pct: 34 },
+  { title: 'A Field Guide to Small Gardens', pages: 188, opened: 'yesterday', pct: 12 },
+  { title: 'Quarterly Notes', pages: 36, opened: '3 days ago', pct: null },
+];
+const BOOK = BOOKS[0].title;
+const FILES = { fp32: 'kokoro-multi-lang-v1_0.tar.bz2', int8: 'kokoro-int8-multi-lang-v1_0.tar.bz2' };
+const SAMPLE_LINE = 'This is how I sound when I read your books aloud.';
+const INTRO = "Lectrice reads with a natural voice that runs on this computer. It's a one-time download. After that everything works offline, and your books never leave this computer.";
+const EXPORT_TOTAL = 6940;
+const EXPORT_SECONDS_PER_SENTENCE = 3900 / (EXPORT_TOTAL - 2914);
+const DL_REAL_SPEED = 25;      // MB/s in the mock
+const DL_SHOWN_SPEED = 2.1;    // MB/s shown
+const EXPORT_RATE = EXPORT_TOTAL / 15;
+const SAVED_PATH = { linux: '~/Music/Designing Calm Software - Heart.m4b', win: 'C:\\Users\\Sam\\Music\\Designing Calm Software - Heart.m4b' };
+const VERSION_LINE = { linux: 'Version 0.1.0 · core and UI 0.3.0 · Linux x64', win: 'Version 0.1.0 · core and UI 0.3.0 · Windows x64' };
+const MIT_TEXT = `MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`;
+const PLACEHOLDER_TEXT = 'The full license text is shown here.';
+const LICENSES = [
+  { name: 'Lectrice', lic: 'MIT OR Apache-2.0', text: MIT_TEXT },
+  { name: 'Kokoro 82M model and voices', lic: 'Apache-2.0' },
+  { name: 'sherpa-onnx', lic: 'Apache-2.0' },
+  { name: 'espeak-ng and espeak-ng-data', lic: 'GPL-3.0' },
+  { name: 'onnxruntime', lic: 'MIT', text: MIT_TEXT },
+  { name: 'PDFium', lic: 'BSD-3-Clause and others' },
+  { name: 'FFmpeg', lic: 'LGPL-2.1-or-later', winOnly: true },
+  { name: 'Tauri and its plugins', lic: 'MIT OR Apache-2.0' },
+  { name: 'React', lic: 'MIT', text: MIT_TEXT },
+];
+
+/* ---------- items, options, notes (brief §3–§6) ---------- */
+const UX = {
+  1: { title: 'First run', rec: 'a', opts: {
+    a: { name: 'One calm screen', desc: 'The library header stays (brand + tagline). Below it, one centred column (34rem wide, like the drop-zone card but solid border) holds everything; the same card changes in place through the states.', why: 'Why: a desktop window has room for the whole decision on one screen; no Next/Back to learn; the user sees size, choice and action together. Same flow as Android S1–S4, minus the welcome step (the intro sentence does that job).', rec: 'Recommended: one screen, no Next/Back, still says everything; reading is never blocked ("Not now, just read").' },
+    b: { name: 'Three-step wizard', desc: 'Like a Windows installer: a centred panel (36rem) with a step line "1 Welcome · 2 Choose · 3 Get the voice" at the top and a footer bar with "Back" (left) and the primary action (right). Step 1: what Lectrice does (three short points) + "Not now, just read". Step 2: the two radio cards stacked as rows + "Import from file…". Step 3: progress, then the sample and "Open a PDF…".', why: 'Why you might like it: very familiar on Windows; each step has one job. Against: three screens and a Back button for one real decision.' },
+    c: { name: 'Library first', desc: 'No setup screen. The normal library opens (drop zone + recent list); above the drop zone a setup card (same width as the recent list, 40rem) says "Lectrice needs a voice to read aloud" with two compact radio rows (name · size · one line) and "Download". After Download the card shrinks to a slim strip under the header ("Downloading the voice · 41 %" + bar + Pause + Details). Ready → the strip turns into "The voice is ready. ▶ Hear it" with a close ✕.', why: 'Why you might like it: nothing in the way; you can open a PDF from second one. Against: the most important choice of the first run sits next to everything else and is easy to skip or misread.' },
+  } },
+  2: { title: 'Voice model settings', rec: 'c', opts: {
+    a: { name: 'Settings page', desc: 'A gear button "Settings" at the right of the library header opens a full page (#/settings): the library header with a "← Library" link, a left list ("Voice model", "About") at 1280 wide, tabs on top at 900 wide, content 40rem.', why: 'Leaving the reader for it stops playback (the reader page unmounts), which is the main reason it\'s not my pick.' },
+    b: { name: 'In the pill popover', desc: 'The popover gets a row "Model · Full quality ›". Clicking swaps the popover\'s content to a "Voice model" sub-view (← back header) inside the same 21rem panel. From the library, the header gear opens the same panel as a popover under the gear.', why: 'Tight: two model cards with progress fit, but there\'s no room for About.' },
+    c: { name: 'Settings dialog', desc: 'A modal dialog (44rem × up to 34rem, centred) with a left list "Voice model" / "About" and the content on the right (at 900 wide the list becomes two tabs on top). Opens from: the library header\'s gear "Settings", a new "Settings…" button in the pill popover (next to "Open another PDF…"), and Ctrl+, (the usual desktop shortcut for preferences). Escape or ✕ closes it. The book keeps playing behind it.', why: '', rec: 'Recommended: opens over whatever you\'re doing, so playback and the book stay put; also holds About.' },
+  } },
+  3: { title: 'Export, on desktop', rec: 'c', opts: {
+    a: { name: 'Popover section', desc: 'Today\'s "Export audio" section of the pill popover, renamed "Export audiobook", the Format menu removed (M4B only), the "Download" link replaced by Save as… and Show in folder. Everything happens in the 21rem popover.', why: '' },
+    b: { name: 'Export dialog', desc: 'The popover shows one row "Export audiobook…" (with "Exporting · 42 %" or "Ready" on its right when relevant). Clicking opens a modal dialog (32rem) with the whole export: what you\'ll get, progress, done actions, the ffmpeg help with room to breathe. Closing it while it runs is fine; the row keeps the status.', why: '' },
+    c: { name: 'Popover section + ready toast', desc: 'Option A\'s section, plus a toast that appears on any screen (library or any book) when an export finishes or stops: "Audiobook ready" · title · "Save as…" · "Show in folder" · ✕. Position: bottom-left, 22rem, 1rem from the edges; when the window content is narrower than 1100 px it sits centred above the pill (bottom 5rem) so they don\'t overlap. It stays until dismissed or acted on; one toast per export.', why: 'Why: an 8-hour book takes ~2 h to export; when it finishes the user is listening to another book or in the library, and v1 has no OS notifications. Needs a way to see exports of all books (today only per book): Opus adds it in D6 (e.g. a list of unfinished/just-finished exports); if that\'s not wanted, C falls back to A.', rec: 'Recommended: an export takes ~2 h; when it\'s done you\'re usually somewhere else, and v1 has no OS notifications.' },
+  } },
+  4: { title: 'About & licenses', rec: 'a', opts: {
+    a: { name: 'About tab in the settings dialog', desc: 'The dialog\'s second tab. Top to bottom: name + tagline · version line + "Copy details" · two links · credits · the GPL note · the license list with "Show text" per row (expands inline, its own scroll area, no visible scrollbar).', why: '', rec: 'Recommended: one place for app settings and app facts; follows UX2\'s choice.' },
+    b: { name: 'Classic About box', desc: 'A small modal (28rem) like most desktop apps\' "About": name, tagline, version, credits in three lines, and buttons "Licenses…", "GitHub", "Close". "Licenses…" opens a second, larger modal (40rem) with the list and texts. Opened from "About Lectrice" in the settings dialog/page and from a small "About" text button in the library header.', why: '' },
+    c: { name: 'About page', desc: 'A full page (#/about) in the reading look: big name, version, a few paragraphs of credits in the serif, then the license list as an accordion. Reached from the settings page. Pairs with UX2-A.', why: '' },
+  } },
+  /* the three small gaps (small brief §2–§4) */
+  s1: { title: 'Import a folder', rec: 'a', opts: {
+    a: { name: 'Import… menu', desc: 'The import text button becomes a menu button with a down chevron. Clicking opens a 2-item menu: “Model file (.tar.bz2)…” · “Unpacked model folder…”. Each opens the matching native dialog. UX1 (first run, choosing): the row reads “Import… ▾” · “Not now, just read”. The same menu replaces “Import from file…” in the “damaged twice” state. UX2 (Voice model tab): “Import a model… ▾” under the cards, then the muted “Both models have the same 28 English voices.” as today.', why: 'Why: no new visible text; the screen stays as approved. Against: the common case (file) is one click more.', rec: 'Recommended: adds no text to the calm first-run screen; importing is rare, so one extra click is fine.' },
+    b: { name: 'Quiet folder link', desc: 'Both entries visible, the folder one quieter. UX1: the row stays “Import from file…” · “Not now, just read”; under it one centred muted line (.8125rem fg2): “Already unpacked it? ” + inline text button “Import a folder…”. UX2: one row of two text buttons, “Import a model from file…” · “Import a model folder…”, then the muted line.', why: 'Why: no menu to learn, each choice is one click. Against: one more line on the first-run screen, for a rare case.' },
+  } },
+  s2: { title: 'Toast errors', rec: 'b', opts: {
+    a: { name: 'Error box inside the toast', desc: 'Title and book line stay; an err box (the panel\'s exact copy) appears under the book line; buttons stay.', why: '' },
+    b: { name: 'Error title', desc: 'Like the existing “Export stopped” toast: warning icon + err-fg title, one plain line, the next step.', why: '', rec: 'Recommended: same pattern as the toast\'s existing “Export stopped”; smaller, no box inside a box.' },
+  } },
+  s3: { title: 'Toast vs rail', rec: 'a', opts: {
+    a: { name: 'Above the pill', desc: 'While the rail is open, the toast uses the narrow-window placement: centred on the window (the pill\'s axis), bottom: 5rem, 22rem wide. Rail closed → back to bottom-left. Toggling the rail moves the toast at once (no animation); its state stays.', why: 'Why: one rule we already have; clear of the rail and the pill at every width. Against: covers a few lines of the reading text just above the pill (as in narrow windows today); it\'s dismissible.', rec: 'Recommended: one placement already built and tested; never touches the rail or the pill at any width.' },
+    b: { name: 'In the rail\'s foot', desc: 'While the rail is open, the toast docks at the bottom of the rail: left: .75rem, bottom: .75rem, width calc(var(--rail-width) - 1.5rem) (15.5rem); the rail\'s list gets extra bottom padding equal to the toast\'s height so its last rows can scroll clear.', why: 'Why: never covers the reading text or the pill. Against: narrow (titles wrap, the two buttons barely fit); it looks like part of this book\'s chapter list although it may be about another book.' },
+  } },
+};
+const ITEMS = [1, 2, 3, 4, 's1', 's2', 's3'];
+const itemLabel = (ux) => typeof ux === 'number' ? `UX${ux}` : ux.toUpperCase();
+const parseUx = (v) => { if (/^s[1-3]$/.test(v || '')) return v; const n = Number(v); return UX[n] ? n : 1; };
+
+/* ---------- states (brief §12; "extra" = added for the mock's own flows) ---------- */
+const LABELS = {
+  welcome: 'Welcome (step 1)', choose: 'Choosing', selected: 'Selected', starting: 'Starting', downloading: 'Downloading', paused: 'Paused', offline: 'No internet', retrying: 'Retrying (1st damaged part)', 'failed-checksum': 'Failed: damaged twice', 'failed-http': 'Failed (HTTP)', 'no-space': 'Disk full / no space', verifying: 'Verifying', 'engine-loading': 'Engine loading', 'engine-failed': 'Engine failed', ready: 'Ready', 'sample-playing': 'Sample playing', 'import-checking': 'Import: checking', 'import-wrong': 'Import: wrong file', 'import-unreadable': 'Import: unreadable', 'library-no-voice': 'Library: no voice', 'library-downloading': 'Library: downloading', 'library-paused': 'Library: paused', 'library-failed': 'Library: failed', 'library-ready': 'Library: voice ready (extra)', library: 'Library, plain (extra)', 'reader-no-voice': 'Reader without a voice', 'reader-downloading': 'Reader while downloading (extra)',
+  normal: 'Normal (Full in use, Smaller not downloaded)', 'both-installed': 'Both installed', switching: 'Switching', 'confirm-switch': 'Confirm switch', 'confirm-delete': 'Confirm delete', 'delete-refused': 'Delete refused', 'library-panel': 'Library: panel under the gear',
+  idle: 'Idle', queued: 'Queued', 'waiting-model': 'Waiting for the other model', running: 'Running', 'confirm-cancel': 'Cancel confirm', 'disk-full': 'Paused: disk full', failed: 'Failed', done: 'Done', moving: 'Moving', saved: 'Saved', 'save-failed': 'Save failed', 'file-gone': 'File gone', cancelled: 'Cancelled', 'ffmpeg-missing': 'ffmpeg missing (Linux)', 'ffmpeg-no-aac': 'ffmpeg can\'t make M4B (Linux)', 'export-broken': 'Export broken (Windows)', 'toast-ready': 'Toast: ready (library)', 'toast-saved': 'Toast: saved', 'toast-stopped': 'Toast: stopped', 'toast-narrow': 'Toast over a reader (narrow: above the pill)', 'popover-row': 'Popover row only',
+  about: 'About', 'license-open': 'One license text open', copied: 'Details copied', 'licenses-modal': 'Licenses modal',
+  'menu-open': 'Import menu open', settings: 'Settings dialog (Full in use, Smaller not downloaded)', 'settings-menu-open': 'Settings: import menu open', 'folder-checking': 'Folder: checking', 'folder-copying': 'Folder: copying', 'folder-wrong': 'Folder: wrong folder', 'folder-unreadable': 'Folder: unreadable', busy: 'During a download (import disabled)', 'settings-folder-wrong': 'Settings: wrong folder',
+  'save-no-space': 'Save failed: no space', 'saved-file-gone': 'File gone (from saved)', 'reveal-failed': 'File manager didn\'t open', 'narrow-save-failed': 'Save failed over a reader (narrow: above the pill)', 'open-book': 'Reader after “Open book” (extra)',
+  'rail-ready': 'Rail open · toast ready', 'rail-stopped': 'Rail open · toast stopped', 'rail-saved': 'Rail open · toast saved', 'rail-scrolled': 'Rail scrolled to the end', 'rail-closed': 'Rail closed (reference)',
+};
+const UX1_STATES = ['choose', 'selected', 'starting', 'downloading', 'paused', 'offline', 'retrying', 'failed-checksum', 'failed-http', 'no-space', 'verifying', 'engine-loading', 'engine-failed', 'ready', 'sample-playing', 'import-checking', 'import-wrong', 'import-unreadable', 'library-no-voice', 'library-downloading', 'library-paused', 'library-failed', 'library-ready', 'library', 'reader-no-voice', 'reader-downloading'];
+const UX2_STATES = ['normal', 'both-installed', 'downloading', 'paused', 'no-space', 'switching', 'confirm-switch', 'confirm-delete', 'delete-refused'];
+const UX3_STATES = ['idle', 'queued', 'waiting-model', 'running', 'confirm-cancel', 'disk-full', 'failed', 'done', 'moving', 'saved', 'save-failed', 'file-gone', 'cancelled', 'ffmpeg-missing', 'ffmpeg-no-aac', 'export-broken'];
+const UX4_STATES = ['about', 'license-open', 'copied'];
+const LINUX_ONLY = new Set(['ffmpeg-missing', 'ffmpeg-no-aac']);
+const WIN_ONLY = new Set(['export-broken']);
+const S1_SHARED = ['folder-checking', 'folder-copying', 'folder-wrong', 'folder-unreadable', 'busy', 'settings-folder-wrong'];
+const S2_STATES = ['ready', 'moving', 'save-failed', 'save-no-space', 'saved', 'file-gone', 'saved-file-gone', 'reveal-failed', 'narrow-save-failed', 'open-book'];
+const S3_STATES = ['rail-ready', 'rail-stopped', 'rail-saved', 'rail-closed'];
+
+function statesFor(ux, opt, os) {
+  let list;
+  if (ux === 's1') list = opt === 'a' ? ['choose', 'menu-open', 'settings', 'settings-menu-open', ...S1_SHARED] : ['choose', 'settings', ...S1_SHARED];
+  else if (ux === 's2') list = S2_STATES;
+  else if (ux === 's3') list = opt === 'b' ? [...S3_STATES.slice(0, 3), 'rail-scrolled', 'rail-closed'] : S3_STATES;
+  else if (ux === 1) list = opt === 'b' ? ['welcome', ...UX1_STATES] : UX1_STATES;
+  else if (ux === 2) list = opt === 'b' ? [...UX2_STATES, 'library-panel', 'library'] : [...UX2_STATES, 'library'];
+  else if (ux === 3) list = opt === 'c' ? [...UX3_STATES, 'toast-ready', 'toast-saved', 'toast-stopped', 'toast-narrow'] : opt === 'b' ? [...UX3_STATES, 'popover-row'] : UX3_STATES;
+  else list = opt === 'b' ? [...UX4_STATES, 'licenses-modal'] : UX4_STATES;
+  return list.filter((s) => (os === 'linux' ? !WIN_ONLY.has(s) : !LINUX_ONLY.has(s)));
+}
+
+/* ---------- icons (icons.tsx style) ---------- */
+const svg = (size, inner) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>`;
+const I = {
+  play: svg(22, '<path fill="currentColor" d="M7 4v16l14-8z"/>'),
+  pause: svg(22, '<path fill="currentColor" d="M6 4h4v16H6zM14 4h4v16h-4z"/>'),
+  wait: svg(22, '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="14 8"/>'),
+  prev: svg(20, '<path fill="currentColor" d="M6 5h2v14H6zM20 5v14L9 12z"/>'),
+  next: svg(20, '<path fill="currentColor" d="M16 5h2v14h-2zM4 5v14l11-7z"/>'),
+  more: svg(20, '<circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/>'),
+  list: svg(20, '<path fill="currentColor" d="M4 6h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zM4 16h2v2H4zm4 0h12v2H8z"/>'),
+  chevron: svg(16, '<path fill="none" stroke="currentColor" stroke-width="2" d="M9 6l6 6-6 6"/>'),
+  back: svg(18, '<path fill="none" stroke="currentColor" stroke-width="2" d="M15 6l-6 6 6 6"/>'),
+  check: svg(14, '<path fill="none" stroke="currentColor" stroke-width="2.2" d="M5 12l5 5 9-10"/>'),
+  close: svg(18, '<path stroke="currentColor" stroke-width="2" d="M6 6l12 12M18 6L6 18"/>'),
+  gear: svg(18, '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+  folder: svg(18, '<path fill="none" stroke="currentColor" stroke-width="2" d="M3 6h6l2 2h10v11H3z"/>'),
+  ext: svg(14, '<path fill="none" stroke="currentColor" stroke-width="2" d="M14 4h6v6M20 4l-9 9M19 14v6H4V5h6"/>'),
+  info: svg(20, '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" d="M12 11v6"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor"/>'),
+  warn: svg(20, '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l10 18H2z"/><path stroke="currentColor" stroke-width="2" d="M12 10v5"/><circle cx="12" cy="18" r="1.2" fill="currentColor"/>'),
+  file: svg(18, '<path fill="none" stroke="currentColor" stroke-width="2" d="M6 2h8l4 4v16H6z"/>'),
+  broom: svg(20, '<path fill="none" stroke="currentColor" stroke-width="2" d="M4 7h16M6 12h12M8 17h8"/>'),
+  voice: svg(20, '<path fill="none" stroke="currentColor" stroke-width="2" d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/>'),
+  lock: svg(20, '<rect x="5" y="10" width="14" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M8 10V7a4 4 0 0 1 8 0v3"/>'),
+};
+
+/* ---------- view (the hash) and the simulation ---------- */
+const V = { ux: 1, opt: 'a', state: 'choose', size: 1280, theme: 'system', os: 'linux', fit: 1, shot: 0 };
+let S;
+
+function freshSim() {
+  return {
+    dl: { model: null, phase: 'idle', mb: 0, t: 0, retryIn: 0, sub: 0, details: false },
+    freeMb: 23400,
+    sample: 'idle', sampleT: 0,
+    imp: null,
+    sys: null,
+    step: 1,
+    pop: { open: true, sub: null },
+    gearPanel: false,
+    playing: false,
+    settings: { open: false, tab: 'model', dialog: null, inUse: 'fp32', installed: ['fp32'], switching: false, switchTo: null, deleteTarget: null, t: 0, exportUsesCurrent: true },
+    ex: { phase: 'idle', done: 0, t: 0, fileGone: false, confirm: false, dialog: false, saveError: null, revealError: false },
+    ffmpeg: 'ok',
+    toast: null,
+    copied: null, copiedT: 0,
+    note: null, noteT: 0, noteText: '',
+    lic: null,
+    about: { box: false, licenses: false },
+    /* S1–S3 */
+    menu: false,
+    tsaved: false, narrow: false,
+    rail: true, railFilter: '', railFilterFocus: false, railScroll: null, tocOpen: new Set([TOC_CURRENT_CHAPTER]),
+  };
+}
+/** The flows that end in the settings cards (UX2) rather than the first-run column. */
+const settingsFlow = () => V.ux === 2 || (V.ux === 's1' && V.state.startsWith('settings'));
+const inS23 = () => V.ux === 's2' || V.ux === 's3';
+
+const pct = (mb, total) => Math.min(100, Math.round((mb / total) * 100));
+
+function applyPreset() {
+  S = freshSim();
+  const st = V.state;
+  const dl = S.dl;
+  if (V.ux === 1) {
+    const setDl = (model, phase, mb) => { dl.model = model; dl.phase = phase; dl.mb = mb; };
+    const base = st.replace(/^library-/, '').replace(/^reader-/, '');
+    if (st === 'selected') dl.model = 'fp32';
+    else if (['starting', 'downloading', 'paused', 'offline', 'retrying', 'failed-checksum', 'failed-http', 'verifying', 'engine-loading', 'engine-failed', 'ready', 'sample-playing'].includes(base)) {
+      setDl('fp32', base === 'sample-playing' ? 'ready' : base, ['starting', 'verifying', 'engine-loading', 'ready', 'sample-playing'].includes(base) ? 0 : 142);
+      if (base === 'offline') dl.retryIn = 30;
+      if (base === 'sample-playing') { S.sample = 'playing'; S.sampleT = 4; }
+    } else if (base === 'no-space') { setDl('fp32', 'no-space', 0); S.freeMb = 610; }
+    else if (base === 'failed') setDl('fp32', 'failed-checksum', 142);
+    else if (st.startsWith('import-')) { dl.model = 'int8'; S.imp = { phase: st === 'import-checking' ? 'checking' : st.slice(7), t: 0 }; }
+    if (V.opt === 'b') S.step = st === 'welcome' ? 1 : ['choose', 'selected', 'import-wrong', 'import-unreadable'].includes(st) ? 2 : 3;
+    if (V.opt === 'c') dl.details = st.startsWith('import-');
+  } else if (V.ux === 2) {
+    const g = S.settings;
+    g.open = V.opt === 'c' && st !== 'library';
+    if (V.opt === 'b' && st === 'library-panel') S.gearPanel = true;
+    if (V.opt === 'b') S.pop.sub = 'model';
+    if (V.opt === 'c') { S.pop.open = false; S.playing = true; }
+    if (['both-installed', 'switching', 'confirm-switch', 'confirm-delete', 'delete-refused'].includes(st)) g.installed = ['fp32', 'int8'];
+    if (st === 'downloading' || st === 'paused') { dl.model = 'int8'; dl.phase = st; dl.mb = 41; }
+    if (st === 'no-space') { dl.model = 'int8'; dl.phase = 'no-space'; S.freeMb = 300; }
+    if (st === 'switching') { g.switching = true; g.switchTo = 'int8'; }
+    if (st === 'confirm-switch') { g.dialog = 'switch'; g.switchTo = 'int8'; }
+    if (st === 'confirm-delete') { g.dialog = 'delete'; g.deleteTarget = 'int8'; }
+    if (st === 'delete-refused') g.dialog = 'refused';
+  } else if (typeof V.ux === 'string') applyPresetSmall();
+  else if (V.ux === 3) {
+    const ex = S.ex;
+    const phase = st.startsWith('toast-') ? { 'toast-ready': 'done', 'toast-saved': 'saved', 'toast-stopped': 'disk-full', 'toast-narrow': 'done' }[st] : st === 'confirm-cancel' || st === 'popover-row' ? 'running' : st.startsWith('ffmpeg') || st === 'export-broken' ? 'idle' : st;
+    ex.phase = phase;
+    if (['running', 'disk-full'].includes(phase)) ex.done = 2914;
+    if (['done', 'saved', 'moving', 'save-failed', 'file-gone'].includes(phase)) ex.done = EXPORT_TOTAL;
+    if (st === 'confirm-cancel') ex.confirm = true;
+    if (st === 'ffmpeg-missing') S.ffmpeg = 'missing';
+    if (st === 'ffmpeg-no-aac') S.ffmpeg = 'noaac';
+    if (st === 'export-broken') S.ffmpeg = 'broken';
+    if (st.startsWith('toast-')) { S.toast = st === 'toast-stopped' ? 'stopped' : st === 'toast-saved' ? 'saved' : 'ready'; S.pop.open = false; }
+    if (V.opt === 'b') ex.dialog = st !== 'popover-row';
+  } else {
+    S.settings.open = V.opt === 'a';
+    S.settings.tab = V.opt === 'b' ? 'model' : 'about';
+    S.about.box = V.opt === 'b';
+    S.about.licenses = st === 'licenses-modal';
+    if (st === 'license-open') S.lic = 0;
+    if (st === 'copied') S.copied = 'about';
+  }
+}
+/* S1–S3 presets (the UX1–UX4 branch above falls through to these for the string items) */
+function applyPresetSmall() {
+  const st = V.state, dl = S.dl, ex = S.ex;
+  if (V.ux === 's1') {
+    if (st.startsWith('settings')) { S.settings.open = true; S.pop.open = false; S.playing = true; }
+    if (st === 'menu-open' || st === 'settings-menu-open') S.menu = true;
+    if (st.startsWith('folder-')) { dl.model = 'int8'; S.imp = { kind: 'folder', phase: st.slice(7), t: 0 }; }
+    if (st === 'settings-folder-wrong') S.imp = { kind: 'folder', phase: 'wrong', t: 0 };
+    if (st === 'busy') { dl.model = 'fp32'; dl.phase = 'downloading'; dl.mb = 142; }
+  } else if (V.ux === 's2') {
+    S.pop.open = false;
+    ex.done = EXPORT_TOTAL;
+    if (st === 'open-book') { ex.phase = 'file-gone'; S.pop.open = true; S.playing = true; }
+    else {
+      S.toast = st === 'narrow-save-failed' ? 'save-failed' : st === 'saved-file-gone' ? 'file-gone' : st;
+      S.tsaved = st === 'saved' || st === 'saved-file-gone';
+      S.narrow = st === 'narrow-save-failed';
+      S.playing = S.narrow;
+      ex.phase = S.tsaved ? 'saved' : st === 'moving' ? 'moving' : 'done';
+    }
+  } else if (V.ux === 's3') {
+    S.pop.open = false;
+    S.playing = true;
+    S.rail = st !== 'rail-closed';
+    S.toast = st === 'rail-stopped' ? 'stopped' : st === 'rail-saved' ? 'saved' : 'ready';
+    S.tsaved = st === 'rail-saved';
+    ex.phase = S.tsaved ? 'saved' : S.toast === 'stopped' ? 'disk-full' : 'done';
+    ex.done = S.toast === 'stopped' ? 2914 : EXPORT_TOTAL;
+    S.railScroll = st === 'rail-scrolled' ? 'end' : null;
+  }
+}
+
+/* ---------- formatting ---------- */
+function fmtLeft(sec) {
+  if (sec < 60) return 'under a minute left';
+  const min = Math.ceil(sec / 60);
+  if (min < 60) return `about ${min} min left`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `about ${h} h ${m} min left` : `about ${h} h left`;
+}
+const fmtGb = (mb) => mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`;
+const fmtRetry = (sec) => sec >= 60 ? `${Math.ceil(sec / 60)} min` : `${Math.ceil(sec)} s`;
+const num = (n) => n.toLocaleString('en');
+const dlModel = () => MODELS[S.dl.model || 'fp32'];
+const dlMbText = () => `${Math.floor(S.dl.mb)} MB of ${dlModel().dl} MB`;
+const dlPct = () => pct(S.dl.mb, dlModel().dl);
+const dlLeft = () => fmtLeft((dlModel().dl - S.dl.mb) / DL_SHOWN_SPEED);
+const exDone = () => Math.floor(S.ex.done);
+const exPct = () => pct(exDone(), EXPORT_TOTAL);
+const exLeft = () => fmtLeft((EXPORT_TOTAL - S.ex.done) * EXPORT_SECONDS_PER_SENTENCE);
+
+/* ---------- small building blocks ---------- */
+const button = (label, act, { cls = '', arg = '', disabled = false, title = '', focus = false } = {}) =>
+  `<button type="button" class="button ${cls}" data-act="${act}"${arg ? ` data-arg="${esc(arg)}"` : ''}${disabled ? ' disabled' : ''}${title ? ` title="${esc(title)}"` : ''}${focus ? ' data-focus' : ''}>${label}</button>`;
+const tbtn = (label, act, { cls = '', arg = '', disabled = false, title = '' } = {}) =>
+  `<button type="button" class="tbtn ${cls}" data-act="${act}"${arg ? ` data-arg="${esc(arg)}"` : ''}${disabled ? ' disabled' : ''}${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
+const iconButton = (icon, label, act, { cls = '', arg = '', disabled = false, busy = false, expanded = null, focus = false } = {}) =>
+  `<button type="button" class="iconButton ${cls}" aria-label="${esc(label)}" data-act="${act}"${arg ? ` data-arg="${esc(arg)}"` : ''}${disabled ? ' disabled' : ''}${busy ? ' aria-busy="true"' : ''}${expanded !== null ? ` aria-expanded="${expanded}"` : ''}${focus ? ' data-focus' : ''}>${icon}</button>`;
+const bar = (value, { ind = false, sm = false, bind = '', valueText = '' } = {}) =>
+  `<div class="bar${ind ? ' ind' : ''}${sm ? ' sm' : ''}" role="progressbar"${ind ? '' : ` aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}" aria-valuetext="${esc(valueText)}"`}${bind ? ` data-bind="${bind}"` : ''} style="--p:${value}%"><i></i></div>`;
+const box = (kind, inner) => `<div class="box ${kind}" role="${kind === 'errbox' ? 'alert' : 'note'}">${kind === 'errbox' ? I.warn : I.info}<div class="body">${inner}</div></div>`;
+const noteText = (key) => S.note === key ? ` <span class="inline-note">${esc(S.noteText)}</span>` : '';
+const okLine = (text) => `<span class="ok">${I.check}<span>${text}</span></span>`;
+const midPath = (path) => { const cut = Math.max(0, path.length - 16); return `<span class="path" title="${esc(path)}"><span class="head">${esc(path.slice(0, cut))}</span><span class="tail">${esc(path.slice(cut))}</span></span>`; };
+const cmdRow = (label, cmd, key) => `<div class="cmd"><span class="lbl">${label}</span><div class="row"><code>${esc(cmd)}</code>${button(S.copied === key ? 'Copied' : 'Copy', 'copy', { arg: key })}</div></div>`;
+
+const recommendedTag = (ux, opt) => UX[ux].rec === opt ? '<span class="tag">Recommended</span>' : '';
+
+/* ---------- title bar ---------- */
+const titleBar = () => `<span class="tbt">Lectrice</span><button type="button" class="tbb min" tabindex="-1" aria-hidden="true">—</button><button type="button" class="tbb max" tabindex="-1" aria-hidden="true">☐</button><button type="button" class="tbb close" tabindex="-1" aria-hidden="true">✕</button>`;
+
+/* ---------- library ---------- */
+function libraryHeader({ gear = false, about = false, back = null } = {}) {
+  const right = [];
+  if (about) right.push(tbtn('About', 'about-open'));
+  if (gear) right.push(tbtn(`${I.gear}Settings`, 'settings-open', {}));
+  return `<header class="lhead"><h1 class="brand">Lectrice</h1><span class="tagline">Reads PDFs aloud, locally</span>${back ? `<a class="back" href="#" data-act="${back.act}">← ${back.label}</a>` : ''}${right.length ? `<div class="right">${right.join('')}</div>` : ''}${S.gearPanel ? gearPanel() : ''}</header>`;
+}
+const dropZone = () => `<div class="drop"><h2 class="title">Open a PDF to start listening</h2><p class="text">Lectrice extracts the text, removes running headers, page numbers, footnotes, citation markers and reference lists, and reads what is left aloud with a local voice. Nothing leaves this computer.</p>${button('Open PDF…', 'open-pdf', { cls: 'primary' })}<p class="muted">or drop a file anywhere in this window · PDFs with a text layer, up to 200 MB</p></div>`;
+const recentList = () => `<div class="recent"><section aria-labelledby="recent-h"><h2 id="recent-h">Recent documents</h2><ul>${BOOKS.map((b) => `<li><a class="rrow" href="#" data-act="open-book"><span class="rmain"><span class="rtitle">${esc(b.title)}</span><span class="rmeta">${b.pages} pages · opened ${b.opened}</span></span><span class="rside"><span class="raction">${b.pct === null ? 'Start' : `Continue · ${b.pct}%`}</span>${b.pct === null ? '' : `<span class="track" aria-hidden="true"><span class="fill" style="width:${b.pct}%"></span></span>`}</span></a></li>`).join('')}</ul></section></div>`;
+
+function libraryScreen({ header = {}, strip = '', above = '', extra = '' } = {}) {
+  return `<div class="screen" id="screen">${libraryHeader(header)}${strip}${above}${dropZone()}${recentList()}${extra}</div>`;
+}
+
+/* ---------- the download strip (brief §3 "Elsewhere") ---------- */
+function stripHTML(withPause) {
+  const { phase } = S.dl;
+  const details = tbtn(S.dl.details ? 'Hide details' : 'Details', 'details');
+  if (phase === 'idle') return `<div class="strip"><span>No voice yet: Lectrice can show your PDFs but can't read them aloud.</span><span class="actions">${button('Get the voice', 'get-voice')}</span></div>`;
+  if (phase === 'paused') return `<div class="strip"><span>Voice download paused · ${dlPct()} %</span><span class="actions">${button('Resume', 'dl-resume')}${details}</span></div>`;
+  if (phase === 'offline') return `<div class="strip"><span class="left"><span>No internet connection. The download continues by itself when you're back online.</span><span class="muted" data-bind="retry">Trying again in ${fmtRetry(S.dl.retryIn)}</span></span><span class="actions">${button('Try now', 'dl-trynow')}${details}</span></div>`;
+  if (['failed-checksum', 'failed-http', 'no-space', 'engine-failed'].includes(phase)) return `<div class="strip err" role="alert"><span>The voice download stopped.</span><span class="actions">${details}</span></div>`;
+  if (phase === 'verifying') return `<div class="strip"><span class="left"><span data-bind="verify">${S.dl.sub ? 'Unpacking…' : 'Checking the download…'}</span>${bar(0, { ind: true, sm: true })}</span></div>`;
+  if (phase === 'engine-loading') return `<div class="strip"><span class="left"><span>Starting the voice…</span>${bar(0, { ind: true, sm: true })}</span></div>`;
+  if (phase === 'ready') {
+    const playing = S.sample !== 'idle';
+    return `<div class="strip"><span>The voice is ready.</span><span class="actions">${button(S.sample === 'loading' ? `<span class="spin">${I.wait}</span>` : playing ? `${I.pause} Stop sample` : '▶ Hear it', 'sample', { cls: S.sample === 'loading' ? 'spin' : '' })}${iconButton(I.close, 'Dismiss', 'strip-close', { cls: 'x' })}</span></div>`;
+  }
+  const starting = phase === 'starting';
+  return `<div class="strip"><span class="left"><span data-bind="strip-dl">Downloading the voice · ${starting ? 'Starting…' : `${dlPct()} %`}</span>${bar(dlPct(), { ind: starting, sm: true, bind: 'dl-bar', valueText: dlMbText() })}</span><span class="actions">${withPause && !starting ? button('Pause', 'dl-pause') : ''}${details}</span></div>`;
+}
+
+/* ---------- radio cards ---------- */
+function radioCard(m, rows) {
+  const checked = S.dl.model === m.id ? ' checked' : '';
+  return `<label class="rcard${rows ? ' row' : ''}"><input type="radio" name="model" value="${m.id}"${checked}><span class="name">${m.name}</span><span class="sizes">${rows ? `${m.dl} MB` : `${m.dl} MB download · ${m.disk} MB on disk`}</span><span class="note">${m.note}</span></label>`;
+}
+const cards = (rows) => `<div class="cards${rows ? ' rows' : ''}" role="radiogroup" aria-label="Model">${radioCard(MODELS.fp32, rows)}${radioCard(MODELS.int8, rows)}</div>`;
+const hint = () => `<div class="stack"><p>Not sure? Pick Full quality.</p><p>Both have the same 28 English voices. You can switch later in Settings.</p><p class="muted">Free space on this drive: ${fmtGb(S.freeMb)}</p></div>`;
+const downloadButton = (focus) => S.dl.model ? button(`Download ${MODELS[S.dl.model].dl} MB`, 'dl-start', { cls: 'primary', focus }) : button('Choose a model', 'dl-start', { cls: 'primary', disabled: true });
+const importDisabled = () => ['starting', 'downloading', 'paused', 'offline', 'retrying', 'verifying'].includes(S.dl.phase);
+const BUSY_TITLE = 'Wait for the download to finish, or cancel it.';
+const importButton = (label = 'Import from file…') => tbtn(label, 'import', { disabled: importDisabled(), title: importDisabled() ? BUSY_TITLE : '' });
+
+/* ---------- S1: the import controls (menu button for A, quiet link / second button for B) ---------- */
+const folderButton = (label) => tbtn(label, 'import-folder', { disabled: importDisabled(), title: importDisabled() ? BUSY_TITLE : '' });
+const menuItems = () => `<div class="menu" role="menu" aria-labelledby="import-menu-btn"><button type="button" role="menuitem" tabindex="-1" data-act="import">Model file (.tar.bz2)…</button><button type="button" role="menuitem" tabindex="-1" data-act="import-folder">Unpacked model folder…</button></div>`;
+function menuButton(label) {
+  const disabled = importDisabled();
+  return `<span class="mwrap"><button type="button" id="import-menu-btn" class="tbtn mbtn" data-act="menu-toggle" aria-haspopup="menu" aria-expanded="${S.menu && !disabled}"${disabled ? ` disabled title="${BUSY_TITLE}"` : ''}>${label}<span class="chev">${I.chevron}</span></button>${S.menu && !disabled ? menuItems() : ''}</span>`;
+}
+/** The first-run column's import control: UX1 as built, S1-A the menu button, S1-B the file button (+ the quiet line from s1Quiet). */
+const s1Import = (label = 'Import from file…') => V.ux === 's1' && V.opt === 'a' ? menuButton('Import…') : importButton(label);
+const s1Quiet = () => V.ux === 's1' && V.opt === 'b' ? `<p class="quiet">Already unpacked it? ${folderButton('Import a folder…')}</p>` : '';
+/** S1 only: the disabled import control inside the downloading column (the brief's `busy` state). */
+const s1BusyImport = () => V.ux === 's1' ? s1Import() : '';
+const impText = () => S.imp.phase === 'unpacking' ? 'Unpacking…' : S.imp.phase === 'copying' ? 'Copying the voice files…' : S.imp.kind === 'folder' ? 'Checking the folder…' : 'Checking the file…';
+const impErrText = () => S.imp.kind === 'folder'
+  ? (S.imp.phase === 'wrong' ? 'This folder isn\'t a Lectrice voice model. Pick the unpacked kokoro-multi-lang-v1_0 or kokoro-int8-multi-lang-v1_0 folder.' : 'This folder couldn\'t be opened.')
+  : (S.imp.phase === 'wrong' ? `This file isn't a Lectrice voice model. Pick ${FILES.fp32} or ${FILES.int8}.` : 'This file couldn\'t be opened.');
+const impBusy = () => S.imp && ['checking', 'unpacking', 'copying'].includes(S.imp.phase);
+const pickAnother = (focus) => S.imp.kind === 'folder' ? button('Pick another folder…', 'import-folder', { cls: 'primary', focus }) : button('Pick another file…', 'import', { cls: 'primary', focus });
+
+/* ---------- the setup parts: heading, main, actions (same copy in A, B, C) ---------- */
+function sampleCard(busy) {
+  const icon = busy || S.sample === 'loading' ? I.wait : S.sample === 'playing' ? I.pause : I.play;
+  const label = S.sample === 'playing' ? 'Stop sample' : busy ? 'Starting the voice' : 'Play sample';
+  return `<div class="sample">${iconButton(icon, label, 'sample', { cls: 'play', busy: busy || S.sample === 'loading', disabled: busy })}<div><div class="voice">Heart · American English</div><div class="line">${SAMPLE_LINE}</div></div></div>`;
+}
+
+function noSpaceBox() {
+  const m = dlModel();
+  const other = MODELS[OTHER[m.id]];
+  const fits = other.need <= S.freeMb;
+  return box('errbox', `<p>Not enough space. ${m.name} needs ${m.need} MB free on this drive while it installs (${m.dl} MB download, ${m.disk} MB installed, 200 MB to spare). There's ${S.freeMb} MB free now. Free up space, then try again.</p>`) + (fits && m.id === 'fp32' ? `<p>Smaller needs ${other.need} MB and fits.</p>` : '');
+}
+
+function setupParts({ inLibrary = false, rows = false } = {}) {
+  const { phase } = S.dl;
+  const m = dlModel();
+  const choosing = `<h2 class="h1">Choose a voice to get started</h2><p>${INTRO}</p>`;
+  if (S.imp) {
+    if (S.imp.phase === 'wrong') return { main: box('errbox', `<p>${impErrText()}</p>`), actions: `${pickAnother(true)}${tbtn('Where do I get it?', 'link', { arg: 'where' })}${noteText('where')}` };
+    if (S.imp.phase === 'unreadable') return { main: box('errbox', `<p>${impErrText()}</p>`), actions: pickAnother(true) };
+    return { main: `<div class="progress"><p data-bind="import">${impText()}</p>${bar(0, { ind: true })}</div>`, actions: '' };
+  }
+  if (phase === 'idle') return { head: choosing, main: `${cards(rows)}${hint()}`, actions: `${downloadButton(true)}<div class="actions center">${s1Import()}${tbtn('Not now, just read', 'not-now')}</div>${s1Quiet()}` };
+  const collapsed = `<p class="name">${m.name} · ${m.dl} MB</p>`;
+  const head = `<h2 class="h1">Downloading the voice</h2>`;
+  const progress = (lines, ind) => `<div class="progress">${collapsed}${bar(dlPct(), { ind, bind: 'dl-bar', valueText: dlMbText() })}<div class="lines">${lines}</div></div>`;
+  switch (phase) {
+    case 'starting': return { head, main: progress('<p data-bind="dl-text">Starting…</p>', true), actions: `${button('Pause', 'dl-pause', { focus: true })}${tbtn('Cancel', 'dl-cancel')}` };
+    case 'downloading': return { head, main: progress(`<p data-bind="dl-text">${dlMbText()} · ${dlPct()} %</p><p class="muted" data-bind="dl-sub">${DL_SHOWN_SPEED} MB/s · ${dlLeft()}</p><p class="muted">You can open a PDF meanwhile. The download keeps going.</p>`), actions: `${button('Pause', 'dl-pause', { focus: true })}<div class="actions center">${tbtn('Cancel', 'dl-cancel')}${s1BusyImport()}${inLibrary ? '' : tbtn('Meanwhile, open a PDF', 'meanwhile')}</div>${s1Quiet()}` };
+    case 'paused': return { head, main: progress(`<p>Paused · ${dlMbText()}</p>`), actions: `${button('Resume', 'dl-resume', { cls: 'primary', focus: true })}${tbtn('Cancel', 'dl-cancel')}` };
+    case 'offline': return { head, main: progress(`<p>No internet connection. The download continues by itself when you're back online.</p><p class="muted" data-bind="retry">Trying again in ${fmtRetry(S.dl.retryIn)}</p>`), actions: `${button('Try now', 'dl-trynow', { focus: true })}${tbtn('Cancel', 'dl-cancel')}` };
+    case 'retrying': return { head, main: progress(`<p>Part of the download was damaged. Downloading it again…</p>`), actions: `${button('Pause', 'dl-pause')}${tbtn('Cancel', 'dl-cancel')}` };
+    case 'failed-checksum': return { head, main: `${collapsed}${box('errbox', '<p>The download was damaged twice, so Lectrice stopped. Check your connection and try again.</p>')}`, actions: `${button('Try again', 'dl-retry', { cls: 'primary', focus: true })}${s1Import()}` };
+    case 'failed-http': return { head, main: `${collapsed}${box('errbox', '<p>The download failed. Try again in a moment.</p>')}`, actions: button('Try again', 'dl-retry', { cls: 'primary', focus: true }) };
+    case 'no-space': return { head, main: `${collapsed}${noSpaceBox()}`, actions: `${button('Try again', 'dl-retry', { cls: 'primary', focus: true })}${m.id === 'fp32' && MODELS.int8.need <= S.freeMb ? button('Download Smaller instead', 'dl-smaller') : ''}` };
+    case 'verifying': return { head, main: `<div class="progress">${collapsed}<p data-bind="verify">${S.dl.sub ? 'Unpacking…' : 'Checking the download…'}</p>${bar(0, { ind: true })}</div>`, actions: '' };
+    case 'engine-loading': return { head: `<h2 class="h1">Starting the voice…</h2>`, main: sampleCard(true), actions: '' };
+    case 'engine-failed': return { head, main: box('errbox', `<p>The voice couldn't start. Try again, or download it again.</p>`), actions: `${button('Try again', 'engine-retry', { cls: 'primary', focus: true })}${tbtn('Download again', 'dl-again')}` };
+    default: return { head: `<h2 class="h1">The voice is ready</h2>`, main: sampleCard(false), actions: `${button('Open a PDF…', 'open-pdf', { cls: 'primary', focus: true })}${button('Go to library', 'go-library')}` };
+  }
+}
+
+/* UX1-A: the setup column */
+function setupColumn() {
+  const p = setupParts();
+  return `<section class="setup" aria-label="Voice setup">${p.head || ''}${p.main}${p.actions ? `<div class="stack c">${p.actions}</div>` : ''}</section>`;
+}
+
+/* UX1-B: the wizard */
+function wizard() {
+  const step = S.step;
+  const steps = ['1 Welcome', '2 Choose', '3 Get the voice'].map((s, i) => `<span class="${i + 1 === step ? 'cur' : ''}">${s}</span>`).join('<span>·</span>');
+  let body, foot;
+  if (step === 1) {
+    body = `<h2 class="h1">Lectrice reads your PDFs aloud</h2><ul class="points"><li>${I.broom}<span>Cleans up the text: no running headers, page numbers or footnotes.</span></li><li>${I.voice}<span>Reads with a natural voice that runs on this computer.</span></li><li>${I.lock}<span>Works offline. Your books never leave this computer.</span></li></ul>`;
+    foot = `<div class="actions">${tbtn('Not now, just read', 'not-now')}${button('Choose a voice', 'wizard-next', { cls: 'primary', focus: true })}</div>`;
+  } else if (step === 2) {
+    const p = setupParts({ rows: true });
+    body = S.imp ? `<h2 class="h1">Choose a voice to get started</h2>${p.main}` : `${p.head}${cards(true)}${hint()}`;
+    foot = `${button('Back', 'wizard-back')}<div class="actions">${S.imp ? p.actions : `${importButton()}${downloadButton(true)}`}</div>`;
+  } else {
+    const p = setupParts();
+    body = `${p.head || ''}${p.main}`;
+    foot = `<div class="actions">${p.actions}</div>`;
+  }
+  return `<div class="wizard"><section class="wpanel" aria-label="Voice setup"><div class="steps">${steps}</div>${body}<div class="wfoot">${foot}</div></section></div>`;
+}
+
+/* UX1-C: the setup card above the drop zone */
+function setupCard() {
+  if (S.dl.phase === 'idle' && !S.imp) {
+    return `<section class="scard" aria-label="Voice setup"><div><p class="name">Lectrice needs a voice to read aloud</p><p>${INTRO}</p></div>${cards(true)}<div class="actions">${downloadButton(true)}${importButton()}${tbtn('Not now, just read', 'not-now')}</div></section>`;
+  }
+  const p = setupParts({ inLibrary: true });
+  return `<section class="scard" aria-label="Voice setup">${p.head || ''}${p.main}${p.actions ? `<div class="actions">${p.actions}</div>` : ''}</section>`;
+}
+
+/* ---------- reader ---------- */
+const DOC = [
+  ['h1', '3. Quiet Interfaces', '41'],
+  ['p', ['A quiet interface is one that waits.', 'It shows what matters now and keeps the rest a step away, so the eye lands on the text and not on the controls.', 'The best reading apps borrow this from a well-kept garden: paths are clear, the beds are full, and nothing shouts.'], null],
+  ['p', ['Most of the work is in deciding what to leave out.', 'A page number helps you find your place in the printed book, so it stays, but it is never read aloud.', 'A running header repeats the chapter title on every page; it goes.', 'Footnotes become something you can look at, not something you have to hear.'], '42'],
+  ['h2', '3.2 Fewer, better controls', null],
+  ['p', ['Three buttons cover almost everything a listener does: back a sentence, play or pause, and forward a sentence.', 'The rest lives behind one more button, where it does not compete for attention.', 'Speed, voice and export are decisions you make once per book, not once per minute.'], null],
+  ['p', ['The same rule works in a garden shed.', 'Keep the tools you reach for every day by the door, and the ones for a season on the back wall.', 'Nothing is hidden, but nothing is in the way either.', 'That is the whole idea, and it takes a surprising amount of restraint to keep it.'], '43'],
+];
+function docHTML() {
+  let sentenceAt = 0;
+  return DOC.map(([kind, content, page]) => {
+    const marker = page ? `<span class="pm" aria-hidden="true">p. ${page}</span>` : '';
+    if (kind !== 'p') return `<div class="block"><h${kind === 'h1' ? 2 : 3} class="d${kind}">${marker}${esc(content)}</h${kind === 'h1' ? 2 : 3}></div>`;
+    const spans = content.map((s) => { const cls = sentenceAt < 4 ? 'read' : sentenceAt === 4 ? 'active' : ''; sentenceAt += 1; return `<span class="s ${cls}">${esc(s)}</span>`; }).join(' ');
+    return `<div class="block"><p class="dp">${marker}${spans}</p></div>`;
+  }).join('');
+}
+
+function pill({ voice = 'ok', popover = '' } = {}) {
+  const noVoice = voice !== 'ok';
+  const status = voice === 'none' ? ['No voice installed'] : voice === 'downloading' ? [`Getting the voice · ${dlPct()} %`] : ['Ch. 3', 'p. 41'];
+  const parts = status.map((t, i) => `${i ? '<span class="sep" aria-hidden="true">·</span>' : ''}<span class="fx"${voice === 'downloading' ? ' data-bind="pill-dl"' : ''}>${t}</span>`).join('');
+  const chapters = V.ux === 's3' ? iconButton(I.list, 'Chapters', 'rail-toggle', { cls: 'pillButton', expanded: S.rail }) : iconButton(I.list, 'Chapters', 'noop', { cls: 'pillButton', expanded: false });
+  return `<div class="pill">${iconButton(I.prev, 'Previous sentence', 'noop', { cls: 'pillButton' })}${iconButton(S.playing ? I.pause : I.play, S.playing ? 'Pause' : 'Play', 'toggle-play', { cls: 'play pillPlay', disabled: noVoice })}${iconButton(I.next, 'Next sentence', 'noop', { cls: 'pillButton' })}<span role="status" class="status">${parts}</span>${chapters}${iconButton(I.more, 'More controls', 'pop-toggle', { cls: 'pillButton', expanded: S.pop.open })}${S.pop.open ? popover : ''}</div>`;
+}
+
+function popover({ voice = 'ok', exportMode = 'full', modelRow = false, settingsButton = true } = {}) {
+  if (S.pop.sub === 'model') {
+    return `<div class="pop" id="popover"><div class="subhead">${iconButton(I.back, 'Back', 'sub-back', { cls: 'x', focus: true })}<span>Voice model</span></div>${modelCards(true)}</div>`;
+  }
+  const voiceRow = voice === 'ok'
+    ? `<label><span>Voice</span><select class="select"><optgroup label="American English"><option>Heart (US, female)</option><option>Bella (US, female)</option><option>Nova (US, female)</option></optgroup><optgroup label="British English"><option>Emma (UK, female)</option></optgroup></select></label>`
+    : `<div class="prow"><span>No voice yet.</span>${button('Get the voice…', 'get-voice')}</div>`;
+  return `<div class="pop" id="popover">
+    <div class="position"><div class="prow"><input type="range" min="0" max="7938" value="2914" aria-label="Position" aria-valuetext="Sentence 2,914 of 7,939, page 41"><span class="muted">2 h 10 min left</span></div>
+    <div class="chline"><button type="button" class="chpath" title="Open the chapters" data-act="noop">3. Quiet Interfaces › 3.2 Fewer, better controls</button><div class="chprog">38% of this chapter · 9 min left in it</div></div>
+    <div class="prow between"><span class="loc">Page 41 · PDF page 53 of 412</span>${button('Chapters…', 'noop')}</div></div>
+    <div class="psettings"><label><span>Speed</span><select class="select"><option>0.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option><option>1.75×</option><option>2×</option></select></label>${voiceRow}<label class="check"><input type="checkbox" role="switch"><span>Read code &amp; tables aloud</span></label></div>
+    ${modelRow ? `<div class="rule"></div><button type="button" class="navrow" data-act="sub-open"><span>Model</span><span class="val">${MODELS[S.settings.inUse].name} ${I.chevron}</span></button>` : ''}
+    ${exportMode === 'none' ? '' : exportMode === 'row' ? exportRow() : exportPanel()}
+    <div class="prow">${button('Open another PDF…', 'open-pdf')}${settingsButton ? button('Settings…', 'settings-open') : ''}</div></div>`;
+}
+
+function readerScreen({ voice = 'ok', popoverOpts = {}, toast = '', rail = null } = {}) {
+  const doc = `<article class="doc" aria-label="Reading view">${docHTML()}</article>`;
+  const column = rail === null ? doc : rail ? `<div class="besideRail">${doc}</div>${railHTML()}` : `${doc}${railHandle()}`;
+  return `<div class="screen" id="screen">${column}${pill({ voice, popover: popover({ voice, ...popoverOpts }) })}${toast}</div>`;
+}
+
+/* ---------- S3: the chapters rail (ChaptersRail.tsx + TocRow.tsx; invented chapters) ---------- */
+const TOC_CURRENT_CHAPTER = '3. Quiet Interfaces';
+const TOC = [
+  { t: 'Part I · Ground', p: '1', part: true },
+  { t: '1. The Garden Path', p: '1', len: 55, read: true },
+  { t: '2. Beds and Borders', p: '17', len: 80, read: true },
+  { t: TOC_CURRENT_CHAPTER, p: '41', len: 60, cur: true, kids: [
+    { t: '3.1 What to leave out', p: '41', read: true },
+    { t: '3.2 Fewer, better controls', p: '43', here: true },
+    { t: '3.3 A shed by the door', p: '49' },
+  ] },
+  { t: '4. Paths and Edges', p: '57', len: 50 },
+  { t: 'Part II · Growth', p: '73', part: true },
+  { t: '5. Planting for Shade', p: '73', len: 65 },
+  { t: '6. Watering by Hand', p: '91', len: 60 },
+  { t: '7. Weeds Worth Keeping', p: '108', len: 55 },
+  { t: '8. Hedges and Fences', p: '125', len: 50 },
+  { t: '9. The Compost Heap', p: '141', len: 70 },
+  { t: 'Part III · Seasons', p: '160', part: true },
+  { t: '10. Spring Work', p: '160', len: 85 },
+  { t: '11. The Long Summer', p: '183', len: 65 },
+  { t: '12. Autumn Leaves', p: '201', len: 75 },
+  { t: '13. Winter Rest', p: '222', len: 60 },
+  { t: '14. A Year in One Afternoon', p: '240', len: 100 },
+];
+const CHAPTER_PERCENT = 38;
+const tocMatches = (n, q) => n.t.toLowerCase().includes(q) || (n.kids || []).some((k) => tocMatches(k, q));
+function tocRow(n, q) {
+  const kids = n.kids ? (q ? n.kids.filter((k) => tocMatches(k, q)) : n.kids) : [];
+  const expandable = n.kids && n.kids.length > 0;
+  const open = q !== '' || S.tocOpen.has(n.t);
+  const prog = n.read ? 'read' : n.cur || n.here ? 'current' : '';
+  const srProgress = n.read ? ', read' : prog === 'current' ? ', current' : '';
+  const title = `<button type="button" class="ttl" data-act="noop"${n.here ? ' aria-current="location"' : ''}><span class="tt" title="${esc(n.t)}">${esc(n.t)}</span>`;
+  const meta = (inner) => `<span class="tmeta">${inner}<span>p. ${n.p}</span></span>`;
+  if (n.part) return `<li><div class="trow plain part${n.cur ? ' current' : ''}">${title}<span class="sr">, page ${n.p}</span></button>${meta('')}</div></li>`;
+  const fill = n.read ? 100 : n.cur ? CHAPTER_PERCENT : 0;
+  const lead = expandable
+    ? `<button type="button" class="disc" aria-expanded="${open}" aria-label="${open ? 'Hide' : 'Show'} ${n.kids.length} sections of ${esc(n.t)}" data-act="toc-toggle" data-arg="${esc(n.t)}">${I.chevron}</button>`
+    : '<span></span>';
+  const size = expandable && !open ? `<span class="sz">${n.kids.length} sections</span>` : '';
+  const bar = n.len ? `<span class="tbar" style="width:${n.len}%"><span class="tfill" style="width:${fill}%"></span></span>` : '';
+  const row = `<div class="trow tree ${prog}">${lead}${title}${size}${bar}<span class="sr">, page ${n.p}${srProgress}</span></button>${meta(`${n.cur ? `<span>${CHAPTER_PERCENT}%</span>` : ''}${n.read ? I.check : ''}`)}</div>`;
+  return `<li>${row}${expandable && open && kids.length ? `<ul class="toc">${kids.map((k) => tocRow(k, q)).join('')}</ul>` : ''}</li>`;
+}
+function railHTML() {
+  const q = S.railFilter.trim().toLowerCase();
+  const shown = q ? TOC.filter((n) => tocMatches(n, q)) : TOC;
+  const body = shown.length ? `<ul class="toc">${shown.map((n) => tocRow(n, q)).join('')}</ul>` : '<p class="nomatch">No titles match.</p>';
+  return `<nav class="rail" aria-label="Chapters"><div class="rhead"><h2 class="rbook">${esc(BOOK)}</h2>${iconButton(I.close, 'Close the chapters rail', 'rail-close', { cls: 'hbtn' })}</div><div class="rtools"><input type="search" class="filter" placeholder="Filter titles" aria-label="Filter chapters by title" value="${esc(S.railFilter)}">${button(S.tocOpen.size ? 'Collapse all' : 'Expand all', 'toc-all', { cls: 'toggleAll' })}</div><div class="rbody">${body}</div></nav>`;
+}
+const railHandle = () => `<button type="button" class="railhandle" aria-label="Show the chapters rail" data-act="rail-open">${I.list}Chapters</button>`;
+const railClass = () => V.ux === 's3' && S.rail ? ` rail-${V.opt}` : '';
+
+/* ---------- S2 + S3: the toast with its error states (built copy: "Moving…", small bar) ---------- */
+function toastSmall() {
+  const t = S.toast;
+  if (!t) return '';
+  const A = V.opt === 'a';
+  const x = iconButton(I.close, 'Dismiss', 'toast-x', { cls: 'x' });
+  const meta = `<p class="meta">${esc(BOOK)} · 8 h 10 min</p>`;
+  const okTitle = S.tsaved ? okLine('Saved to Music') : okLine('Audiobook ready');
+  const errTitle = (text) => `<span class="ttitle err">${I.warn}${text}</span>`;
+  const errBox = (text) => `<div class="box errbox">${I.warn}<div class="body"><p>${text}</p></div></div>`;
+  const saveButtons = `<div class="actions">${button('Save as…', 'save-as', { cls: 'primary' })}${button('Show in folder', 'reveal')}${noteText('reveal')}</div>`;
+  const wrap = (inner) => `<div class="toast${railClass()}" role="status">${inner}</div>`;
+  switch (t) {
+    case 'ready': return wrap(`<div class="thead">${okLine('Audiobook ready')}${x}</div>${meta}${saveButtons}`);
+    case 'moving': return wrap(`<div class="thead">${okLine('Audiobook ready')}</div>${meta}<p>Moving…</p>${bar(0, { ind: true, sm: true })}`);
+    case 'saved': return wrap(`<div class="thead">${okLine('Saved to Music')}${x}</div>${meta}<div class="actions">${button('Show in folder', 'reveal', { cls: 'primary' })}${noteText('reveal')}</div>`);
+    case 'stopped': return wrap(`<div class="thead">${errTitle('Export stopped')}${x}</div><p>${esc(BOOK)}: the disk is full.</p><div class="actions">${button('Open book', 'toast-open-book')}</div>`);
+    case 'save-failed':
+    case 'save-no-space': {
+      const noSpace = t === 'save-no-space';
+      if (A) return wrap(`<div class="thead">${okLine('Audiobook ready')}${x}</div>${meta}${errBox(noSpace ? 'There isn\'t enough space on that drive. The file is still in Lectrice.' : 'Couldn\'t save there. The file is still in Lectrice.')}${saveButtons}`);
+      return wrap(`<div class="thead">${errTitle(noSpace ? 'Not enough space there' : 'Couldn\'t save')}${x}</div><p>${esc(BOOK)} is still in Lectrice. Try another ${noSpace ? 'drive' : 'folder'}.</p>${saveButtons}`);
+    }
+    case 'file-gone': {
+      const open = `<div class="actions">${button('Open book', 'toast-open-book')}</div>`;
+      if (A) return wrap(`<div class="thead">${errTitle('File not found')}${x}</div>${errBox('The file isn\'t there any more. It may have been moved or deleted.')}${open}`);
+      return wrap(`<div class="thead">${errTitle('File not found')}${x}</div><p>${esc(BOOK)}: the file was moved or deleted.</p>${open}`);
+    }
+    case 'reveal-failed': {
+      const show = `<div class="actions">${button('Show in folder', 'reveal')}${noteText('reveal')}</div>`;
+      if (A) return wrap(`<div class="thead">${okTitle}${x}</div>${meta}${errBox('Couldn\'t open the folder.')}${show}`);
+      return wrap(`<div class="thead">${errTitle('Couldn\'t open the folder')}${x}</div><p>${esc(BOOK)} · your file manager didn\'t start.</p>${show}`);
+    }
+    default: return '';
+  }
+}
+
+/* ---------- export (brief §5) ---------- */
+function ffmpegBox() {
+  if (S.ffmpeg === 'broken') return box('errbox', `<p>Exporting isn't available: part of Lectrice is missing. Reinstall Lectrice to fix it.</p>`);
+  const head = S.ffmpeg === 'missing'
+    ? `<p><b>Exporting needs FFmpeg</b></p><p>Lectrice uses the free FFmpeg program to make the audiobook file. Install it, then restart Lectrice.</p>`
+    : `<p><b>Your FFmpeg can't make M4B files</b></p><p>It's missing the AAC encoder or the M4B format. Install your distribution's standard ffmpeg package, then restart Lectrice.</p>`;
+  return box('info', `${head}${cmdRow('Fedora', 'sudo dnf install ffmpeg-free', 'dnf')}${cmdRow('Ubuntu, Debian, Mint', 'sudo apt install ffmpeg', 'apt')}<p class="muted">Other Linux: install “ffmpeg” with your package manager.</p>`);
+}
+const exportIdle = () => `<p>One M4B file with chapter marks. Plays in any audiobook app.</p><p class="help">Heart voice · Full quality · code and tables: cue only · about 8 h of audio</p><div class="actions">${button('Export whole book (M4B)', 'ex-start', { focus: true })}</div>`;
+const cancelExport = () => tbtn('Cancel export', 'ex-cancel');
+function exportBody() {
+  if (S.ffmpeg !== 'ok') return ffmpegBox();
+  const ex = S.ex;
+  switch (ex.phase) {
+    case 'idle': return exportIdle();
+    case 'cancelled': return `<p>Export cancelled.</p>${exportIdle()}`;
+    case 'starting': return `<div class="actions">${button('Starting export…', 'noop', { disabled: true })}</div>`;
+    case 'queued': return `<p>Waiting to start…</p>${bar(0, { ind: true })}<div class="actions">${cancelExport()}</div>`;
+    case 'waiting-model': return `<p>Waiting: this export uses the Full quality model. It continues when Full quality is in use again (Settings → Voice model).</p><div class="actions">${cancelExport()}</div>`;
+    case 'running': return `<p class="xtitle" data-bind="ex-text">Exporting · ${exPct()} %</p>${bar(exPct(), { bind: 'ex-bar', valueText: `${num(exDone())} of ${num(EXPORT_TOTAL)} sentences` })}<p data-bind="ex-sub">${num(exDone())} of ${num(EXPORT_TOTAL)} sentences · ${exLeft()}</p><p class="help">Listening comes first: the export slows down while you listen.</p><p>You can keep reading or close this. If you quit Lectrice, the export continues the next time you open it.</p><div class="actions">${cancelExport()}</div>`;
+    case 'disk-full': return `${box('errbox', '<p>The export stopped: the disk is full. The finished parts are kept. Free up space, then continue.</p>')}<div class="actions">${button('Continue', 'ex-continue', { cls: 'primary', focus: true })}${cancelExport()}</div>`;
+    case 'failed': return `${box('errbox', `<p>The export stopped and can't continue. Start it again.</p>`)}<div class="actions">${button('Start again', 'ex-start', { cls: 'primary', focus: true })}</div>`;
+    case 'done': return `${okLine('Audiobook ready')}<p>8 h 10 min · 231 MB · M4B · Heart</p><div class="actions">${button('Save as…', 'save-as', { cls: 'primary', focus: true })}${button('Show in folder', 'reveal')}${tbtn('Export again', 'ex-again')}</div><p class="help">Moves the file out of Lectrice to a folder you pick, such as Music.${noteText('reveal')}</p>`;
+    case 'moving': return `<p>Moving to Music…</p>${bar(0, { ind: true })}`;
+    case 'saved': return `${okLine('Saved to Music')}${midPath(SAVED_PATH[V.os])}<div class="actions">${button('Show in folder', 'reveal', { cls: 'primary', focus: true })}${tbtn('Export again', 'ex-again')}</div>${S.note === 'reveal' ? `<p class="help">${esc(S.noteText)}</p>` : ''}`;
+    case 'save-failed': return `${box('errbox', `<p>${S.freeMb < 1000 ? "There isn't enough space on that drive. The file is still in Lectrice." : "Couldn't save there. The file is still in Lectrice."}</p>`)}<div class="actions">${button('Save as…', 'save-as', { cls: 'primary', focus: true })}</div>`;
+    case 'file-gone': return `${box('errbox', `<p>The file isn't there any more. It may have been moved or deleted.</p>`)}<div class="actions">${tbtn('Export again', 'ex-again')}</div>`;
+    default: return '';
+  }
+}
+const exportPanel = () => `<section class="xp" aria-label="Export audiobook"><h3>Export audiobook</h3>${exportBody()}</section>`;
+function exportRow() {
+  const ex = S.ex;
+  const status = ex.phase === 'running' ? `Exporting · ${exPct()} %` : ['done', 'saved'].includes(ex.phase) ? 'Ready' : ex.phase === 'queued' || ex.phase === 'waiting-model' ? 'Waiting' : ex.phase === 'disk-full' || ex.phase === 'failed' ? 'Stopped' : '';
+  return `<div class="rule"></div><button type="button" class="navrow" data-act="ex-dialog-open"><span>Export audiobook…</span><span class="val"><span data-bind="ex-row">${status}</span>${I.chevron}</span></button>`;
+}
+function exportDialog() {
+  return dialogHTML('export', 'Export audiobook', `<div class="db">${exportBody()}</div>`, 'ex-dialog-close');
+}
+function toastHTML() {
+  if (!S.toast) return '';
+  if (S.toast === 'stopped') return `<div class="toast" role="status"><div class="thead"><span class="ttitle err">${I.warn}Export stopped</span>${iconButton(I.close, 'Dismiss', 'toast-x', { cls: 'x' })}</div><p>${esc(BOOK)}: the disk is full.</p><div class="actions">${button('Open book', 'toast-open-book')}</div></div>`;
+  if (S.toast === 'saved' || S.ex.phase === 'saved') return `<div class="toast" role="status"><div class="thead">${okLine('Saved to Music')}${iconButton(I.close, 'Dismiss', 'toast-x', { cls: 'x' })}</div><p class="meta">${esc(BOOK)} · 8 h 10 min</p><div class="actions">${button('Show in folder', 'reveal', { cls: 'primary' })}${noteText('reveal')}</div></div>`;
+  if (S.ex.phase === 'moving') return `<div class="toast" role="status"><div class="thead">${okLine('Audiobook ready')}</div><p>Moving to Music…</p>${bar(0, { ind: true })}</div>`;
+  return `<div class="toast" role="status"><div class="thead">${okLine('Audiobook ready')}${iconButton(I.close, 'Dismiss', 'toast-x', { cls: 'x' })}</div><p class="meta">${esc(BOOK)} · 8 h 10 min</p><div class="actions">${button('Save as…', 'save-as', { cls: 'primary' })}${button('Show in folder', 'reveal')}${noteText('reveal')}</div></div>`;
+}
+
+/* ---------- dialogs ---------- */
+function dialogHTML(cls, title, inner, closeAct, { footer = '', labelId = `dlg-${cls}` } = {}) {
+  return `<div class="backdrop"></div><dialog class="${cls}" open aria-labelledby="${labelId}"><div class="dh"><h2 id="${labelId}">${title}</h2>${closeAct ? iconButton(I.close, 'Close', closeAct, { cls: 'x' }) : ''}</div>${inner}${footer ? `<div class="df">${footer}</div>` : ''}</dialog>`;
+}
+const smallDialog = (key, title, text, footer) => dialogHTML(`small-${key}`, title, `<p>${text}</p>`, null, { footer, labelId: `dlg-${key}` });
+
+function sysDialog() {
+  const sys = S.sys;
+  if (!sys) return '';
+  const isOpen = sys.kind === 'open';
+  const isFolder = sys.kind === 'folder';
+  const entries = isOpen ? [FILES.int8, 'holiday-photos.zip'] : isFolder ? ['kokoro-int8-multi-lang-v1_0', 'Holiday photos'] : ['Music', 'Desktop', 'Documents'];
+  const list = entries.map((e, i) => `<button type="button" class="frow" role="option" aria-selected="${sys.sel === i}" data-act="sys-pick" data-arg="${i}">${isOpen ? I.file : I.folder}<span>${esc(e)}</span></button>`).join('');
+  const okLabel = isOpen ? 'Open' : isFolder ? 'Select' : 'Save';
+  const title = isOpen ? 'Open' : isFolder ? 'Select folder' : 'Save as';
+  const field = isOpen || isFolder ? '' : `<label class="field"><span>Name</span><input type="text" value="${esc(`${BOOK} - Heart.m4b`)}" aria-label="File name"></label>`;
+  const filter = isFolder ? '' : `<label class="field"><span>Type</span><select class="select" aria-label="File type"><option>${isOpen ? 'Voice model (*.tar.bz2)' : 'Audiobook (*.m4b)'}</option></select></label>`;
+  const tb = V.os === 'linux'
+    ? `<div class="tb"><button type="button" class="tbb" data-act="sys-cancel">Cancel</button><span class="tbt">${title}</span><button type="button" class="tbb go" data-act="sys-ok" data-focus>${okLabel}</button></div>`
+    : `<div class="tb"><span class="tbt">${title}</span><button type="button" class="tbb close" data-act="sys-cancel" aria-label="Close">✕</button></div>`;
+  const foot = V.os === 'linux' ? '' : `<div class="df">${button(okLabel, 'sys-ok', { cls: 'primary', focus: true })}${button('Cancel', 'sys-cancel')}</div>`;
+  return `<div class="backdrop"></div><dialog class="sys" open data-os="${V.os}" aria-label="${title} (system file dialog, mock)">${tb}<div class="sysbody"><p class="mocklbl">System file dialog — mock</p><div class="files" role="listbox" aria-label="Files">${list}</div>${field}${filter}${foot}</div></dialog>`;
+}
+
+/* ---------- settings content (brief §4) ---------- */
+function modelCard(m, compact) {
+  const g = S.settings;
+  const inUse = g.inUse === m.id;
+  const installed = g.installed.includes(m.id);
+  const dl = S.dl.model === m.id && S.dl.phase !== 'idle' && S.dl.phase !== 'ready' ? S.dl : null;
+  const imp = S.imp && S.dl.model === m.id ? S.imp : null;
+  let state;
+  if (imp && impBusy()) state = `<div class="stack"><span>${impText()}</span>${bar(0, { sm: true, ind: true })}</div>`;
+  else if (imp) state = `<div class="stack"><span style="color:var(--err-fg)">${impErrText()}</span><div class="actions">${imp.kind === 'folder' ? button('Pick another folder…', 'import-folder') : button('Pick another file…', 'import')}</div></div>`;
+  else if (g.switching && g.switchTo === m.id) state = `<span class="ok spin">${I.wait}</span><span>Switching… The voice restarts in a few seconds.</span>`;
+  else if (dl) {
+    const p = dl.phase;
+    const left = dlLeft();
+    const line = p === 'starting' ? 'Starting…' : p === 'downloading' ? `${dlMbText()} · ${dlPct()} % · ${left}` : p === 'paused' ? `Paused · ${dlMbText()}` : p === 'offline' ? `No internet connection. Trying again in ${fmtRetry(dl.retryIn)}` : p === 'retrying' ? 'Part of the download was damaged. Downloading it again…' : p === 'failed-checksum' ? 'The download was damaged twice, so Lectrice stopped.' : p === 'failed-http' ? 'The download failed. Try again in a moment.' : p === 'no-space' ? `Not enough space. ${m.name} needs ${m.need} MB free on this drive; there's ${S.freeMb} MB free now.` : p === 'verifying' ? (dl.sub ? 'Unpacking…' : 'Checking the download…') : 'Starting the voice…';
+    const err = ['failed-checksum', 'failed-http', 'no-space'].includes(p);
+    const buttons = p === 'paused' ? `${button('Resume', 'dl-resume')}${tbtn('Cancel', 'dl-cancel')}` : err ? `${button('Try again', 'dl-retry')}${tbtn('Cancel', 'dl-cancel')}` : p === 'offline' ? `${button('Try now', 'dl-trynow')}${tbtn('Cancel', 'dl-cancel')}` : ['verifying', 'engine-loading'].includes(p) ? '' : `${button('Pause', 'dl-pause')}${tbtn('Cancel', 'dl-cancel')}`;
+    state = `<div class="stack"><span${p === 'downloading' ? ' data-bind="card-dl"' : ''}${err ? ' style="color:var(--err-fg)"' : ''}>${line}</span>${err ? '' : bar(dlPct(), { sm: true, ind: ['starting', 'verifying', 'engine-loading'].includes(p), bind: 'dl-bar', valueText: dlMbText() })}</div><div class="actions">${buttons}</div>`;
+  } else if (inUse) state = okLine(`In use · ${m.disk} MB on disk`);
+  else if (installed) state = `<span>Installed · ${m.disk} MB on disk</span><div class="actions">${button('Use this', 'use', { arg: m.id })}${tbtn('Delete…', 'delete', { arg: m.id, cls: 'danger' })}</div>`;
+  else state = `<span>Not downloaded · ${m.dl} MB download</span><div class="actions">${button(`Download ${m.dl} MB`, 'm-dl', { arg: m.id })}</div>`;
+  return `<div class="mcard"><div class="top-row"><span class="name">${m.name}</span><span class="sizes">${m.dl} MB download · ${m.disk} MB on disk</span></div>${compact ? '' : `<p class="muted">${m.note}</p>`}<div class="state">${state}</div></div>`;
+}
+/** S1 (as the built `UnmatchedImport`): an import that matched no card yet shows its line under the cards. */
+function unmatchedImport() {
+  if (V.ux !== 's1' || !S.imp || S.dl.model) return '';
+  if (impBusy()) return `<div class="stack"><span>${impText()}</span>${bar(0, { sm: true, ind: true })}</div>`;
+  return `<span class="errline">${impErrText()}</span>`;
+}
+function importRow() {
+  if (V.ux !== 's1') return `<div class="actions">${importButton('Import a model from file…')}</div>`;
+  return V.opt === 'a' ? `<div class="actions">${menuButton('Import a model…')}</div>` : `<div class="actions">${importButton('Import a model from file…')}${folderButton('Import a model folder…')}</div>`;
+}
+const modelCards = (compact) => `<div class="stack">${modelCard(MODELS.fp32, compact)}${modelCard(MODELS.int8, compact)}${unmatchedImport()}${importRow()}<p class="muted">Both models have the same 28 English voices.</p></div>`;
+
+function aboutHTML({ compact = false } = {}) {
+  const rows = LICENSES.filter((l) => !l.winOnly || V.os === 'win');
+  const credits = `<div class="credits"><p>Voice: Kokoro 82M by hexgrad (Apache-2.0), run with sherpa-onnx by k2-fsa (Apache-2.0).</p><p>PDF text: PDFium (BSD-3-Clause).</p><p>${V.os === 'win' ? 'Audiobook files: FFmpeg (LGPL-2.1), included. Its source code and our build script are attached to each release.' : "Audiobook files: your system's FFmpeg."}</p></div>`;
+  const version = `<div class="actions"><span>${VERSION_LINE[V.os]}</span>${button(S.copied === 'about' ? 'Copied' : 'Copy details', 'copy', { arg: 'about' })}</div>`;
+  if (compact) return `<div class="about"><div><div class="appname">Lectrice</div><div class="muted">Reads PDFs aloud, locally</div></div>${version}${credits}</div>`;
+  const links = `<div class="links"><a href="#" data-act="link" data-arg="releases">Newer versions on GitHub ${I.ext}</a><a href="#" data-act="link" data-arg="source">Source code on GitHub ${I.ext}</a>${noteText('releases')}${noteText('source')}</div>`;
+  const gpl = box('info', `<p>Lectrice includes espeak-ng, licensed under the GNU GPL version 3. The complete source code is on GitHub (kia-salvati/lectrice-desktop and kia-salvati/lectrice) at the tag of this version.</p>`);
+  return `<div class="about"><div><div class="appname">Lectrice</div><div class="muted">Reads PDFs aloud, locally</div></div>${version}${links}${credits}${gpl}${licenseList(rows)}</div>`;
+}
+function licenseList(rows) {
+  const items = rows.map((l, i) => {
+    const open = S.lic === i;
+    return `<div class="licrow"><span>${esc(l.name)}</span><span class="l">${esc(l.lic)}</span>${tbtn(open ? 'Hide text' : 'Show text', 'lic', { arg: String(i) })}</div>${open ? `<pre class="lictext" tabindex="0">${esc(l.text || PLACEHOLDER_TEXT)}</pre>` : ''}`;
+  }).join('');
+  return `<div class="lic">${items}<div class="licrow"><span>All other Rust and npm packages (312)</span><span class="l">various</span>${tbtn(`Open full list ${I.ext}`, 'link', { arg: 'fulllist' })}</div>${S.note === 'fulllist' ? `<p class="inline-note">${esc(S.noteText)}</p>` : ''}</div>`;
+}
+function licenseAccordion(rows) {
+  return rows.map((l, i) => `<details${S.lic === i ? ' open' : ''}><summary><span>${esc(l.name)}</span><span class="l">${esc(l.lic)}</span></summary><pre class="lictext" tabindex="0">${esc(l.text || PLACEHOLDER_TEXT)}</pre></details>`).join('') + `<details><summary><span>All other Rust and npm packages (312)</span><span class="l">various</span></summary><p class="about">${tbtn(`Open full list ${I.ext}`, 'link', { arg: 'fulllist' })}${noteText('fulllist')}</p></details>`;
+}
+
+function settingsTabs(tab) {
+  const items = V.ux === 4 && V.opt === 'b' ? [['model', 'Voice model']] : [['model', 'Voice model'], ['about', 'About']];
+  return `<div class="slist" role="tablist">${items.map(([id, label]) => `<button type="button" role="tab" aria-selected="${tab === id}" data-act="settings-tab" data-arg="${id}">${label}</button>`).join('')}</div>`;
+}
+function settingsDialog() {
+  const g = S.settings;
+  const content = g.tab === 'about' ? aboutHTML() : modelCards(false);
+  const aboutButton = V.ux === 4 && V.opt === 'b' ? `<div class="df" style="justify-content:flex-start">${tbtn('About Lectrice…', 'about-open')}</div>` : '';
+  return dialogHTML('settings', 'Settings', `<div class="sbody">${settingsTabs(g.tab)}<div class="scontent" id="settings-content">${content}${aboutButton}</div></div>`, 'settings-close');
+}
+function smallSettingsDialog() {
+  const g = S.settings;
+  if (g.dialog === 'switch') return smallDialog('switch', `Switch to ${MODELS[g.switchTo].name}?`, `“${esc(BOOK)}” is being exported with ${MODELS[g.inUse].name}. It will wait until ${MODELS[g.inUse].name} is in use again.`, `${button('Cancel', 'switch-cancel')}${button('Switch', 'switch-confirm', { cls: 'primary', focus: true })}`);
+  if (g.dialog === 'delete') return smallDialog('delete', `Delete the ${MODELS[g.deleteTarget].name} model?`, `Frees ${MODELS[g.deleteTarget].disk} MB. You can download it again later.`, `${button('Cancel', 'dialog-close', { focus: true })}${button('Delete', 'delete-confirm', { cls: 'danger' })}`);
+  if (g.dialog === 'refused') return smallDialog('refused', 'An export uses this model', 'Cancel that export first, or wait until it\'s done.', button('OK', 'dialog-close', { focus: true }));
+  return '';
+}
+const gearPanel = () => `<div class="gearpanel" id="gear-panel" role="dialog" aria-label="Voice model"><div class="subhead"><span>Voice model</span></div>${modelCards(true)}</div>`;
+
+function settingsPage() {
+  const g = S.settings;
+  return `<div class="screen" id="screen">${libraryHeader({ back: { act: 'go-library', label: 'Library' } })}<div class="spage">${settingsTabs(g.tab)}<div class="scontent"><h2 class="h1">${g.tab === 'about' ? 'About' : 'Voice model'}</h2>${g.tab === 'about' ? aboutHTML() : modelCards(false)}</div></div></div>`;
+}
+function aboutPage() {
+  const rows = LICENSES.filter((l) => !l.winOnly || V.os === 'win');
+  return `<div class="screen" id="screen">${libraryHeader({ back: { act: 'settings-open', label: 'Settings' } })}<div class="apage"><div><div class="big">Lectrice</div><div class="muted">Reads PDFs aloud, locally</div></div><div class="about">${`<div class="actions"><span>${VERSION_LINE[V.os]}</span>${button(S.copied === 'about' ? 'Copied' : 'Copy details', 'copy', { arg: 'about' })}</div>`}<div class="links"><a href="#" data-act="link" data-arg="releases">Newer versions on GitHub ${I.ext}</a><a href="#" data-act="link" data-arg="source">Source code on GitHub ${I.ext}</a>${noteText('releases')}${noteText('source')}</div></div>
+    <p>Lectrice reads with Kokoro 82M by hexgrad (Apache-2.0), run with sherpa-onnx by k2-fsa (Apache-2.0).</p><p>The text of your PDFs is read by PDFium (BSD-3-Clause).</p><p>${V.os === 'win' ? 'Audiobook files are made with FFmpeg (LGPL-2.1), included. Its source code and our build script are attached to each release.' : "Audiobook files are made with your system's FFmpeg."}</p>
+    ${box('info', `<p>Lectrice includes espeak-ng, licensed under the GNU GPL version 3. The complete source code is on GitHub (kia-salvati/lectrice-desktop and kia-salvati/lectrice) at the tag of this version.</p>`)}
+    <h2 class="h1">Licenses</h2><div>${licenseAccordion(rows)}</div></div></div>`;
+}
+function aboutBox() {
+  return dialogHTML('about', 'About Lectrice', `<div class="db">${aboutHTML({ compact: true })}</div>`, null, { footer: `${button('Licenses…', 'licenses-open')}${button(`GitHub ${I.ext}`, 'link', { arg: 'source' })}${noteText('source')}${button('Close', 'about-close', { cls: 'primary', focus: true })}` });
+}
+function licensesModal() {
+  const rows = LICENSES.filter((l) => !l.winOnly || V.os === 'win');
+  return dialogHTML('licenses', 'Licenses', `<div class="db">${licenseList(rows)}</div>`, 'licenses-close');
+}
+
+/* ---------- screens per item ---------- */
+const confirmCancelDialog = () => smallDialog('cancel', 'Cancel this export?', 'The parts made so far are deleted.', `${button('Keep exporting', 'ex-keep', { focus: true })}${button('Cancel export', 'ex-cancel-confirm', { cls: 'danger' })}`);
+
+function screenUX1() {
+  const st = V.state;
+  if (st === 'reader-no-voice') return readerScreen({ voice: 'none' });
+  if (st === 'reader-downloading') return readerScreen({ voice: 'downloading' });
+  const isLibrary = st.startsWith('library');
+  if (V.opt === 'c') {
+    if (st === 'library') return libraryScreen() + sysDialog();
+    if (st === 'library-no-voice') return libraryScreen({ strip: stripHTML(true) }) + sysDialog();
+    const choosing = S.dl.phase === 'idle' && !isLibrary;
+    const showCard = choosing || S.dl.details;
+    return libraryScreen({ strip: choosing ? '' : stripHTML(true), above: showCard ? setupCard() : '' }) + sysDialog();
+  }
+  if (isLibrary) return libraryScreen({ strip: st === 'library' ? '' : stripHTML(false) }) + sysDialog();
+  if (V.opt === 'a') return `<div class="screen" id="screen">${libraryHeader()}${setupColumn()}</div>${sysDialog()}`;
+  return `<div class="screen" id="screen">${wizard()}</div>${sysDialog()}`;
+}
+
+function screenUX2() {
+  let screen;
+  if (V.opt === 'a') screen = V.state === 'library' ? libraryScreen({ header: { gear: true } }) : settingsPage();
+  else if (V.opt === 'b') screen = V.state === 'library-panel' || V.state === 'library' ? libraryScreen({ header: { gear: true } }) : readerScreen({ popoverOpts: { modelRow: true, settingsButton: false } });
+  else screen = V.state === 'library' ? libraryScreen({ header: { gear: true } }) : readerScreen();
+  return screen + (S.settings.open && V.opt === 'c' ? settingsDialog() : '') + smallSettingsDialog() + sysDialog();
+}
+
+function screenUX3() {
+  const st = V.state;
+  let screen;
+  if (['toast-ready', 'toast-saved', 'toast-stopped'].includes(st)) screen = libraryScreen({ extra: toastHTML() });
+  else if (V.opt === 'b') screen = readerScreen({ popoverOpts: { exportMode: 'row' } });
+  else screen = readerScreen({ popoverOpts: { exportMode: 'full' }, toast: V.opt === 'c' ? toastHTML() : '' });
+  return screen + (V.opt === 'b' && S.ex.dialog ? exportDialog() : '') + (S.ex.confirm ? confirmCancelDialog() : '') + sysDialog();
+}
+
+function screenUX4() {
+  if (V.opt === 'c') return aboutPage();
+  const screen = libraryScreen({ header: { gear: true, about: V.opt === 'b' } });
+  return screen + (S.settings.open ? settingsDialog() : '') + (S.about.box ? aboutBox() : '') + (S.about.licenses ? licensesModal() : '') + sysDialog();
+}
+/* S1: the UX1-A first-run column, or the UX2-C settings dialog over a reader */
+function screenS1() {
+  if (V.state.startsWith('settings')) return readerScreen() + (S.settings.open ? settingsDialog() : '') + smallSettingsDialog() + sysDialog();
+  return `<div class="screen" id="screen">${libraryHeader()}${setupColumn()}</div>${sysDialog()}`;
+}
+/* S2: the library with the toast; the narrow frame and "Open book" land in a reader */
+function screenS2() {
+  let screen;
+  if (V.state === 'open-book') screen = readerScreen({ popoverOpts: { exportMode: 'full' } });
+  else if (S.narrow) screen = readerScreen({ toast: toastSmall() });
+  else screen = libraryScreen({ extra: toastSmall() });
+  return screen + (S.ex.confirm ? confirmCancelDialog() : '') + sysDialog();
+}
+/* S3: a reader with the chapters rail (open or closed) and the toast */
+const screenS3 = () => readerScreen({ toast: toastSmall(), rail: S.rail }) + (S.ex.confirm ? confirmCancelDialog() : '') + sysDialog();
+const SCREENS = { 1: screenUX1, 2: screenUX2, 3: screenUX3, 4: screenUX4, s1: screenS1, s2: screenS2, s3: screenS3 };
+
+/* ---------- render ---------- */
+const app = $('#app');
+function render(focus = false) {
+  const root = document.documentElement;
+  if (V.theme === 'system') root.removeAttribute('data-theme'); else root.dataset.theme = V.theme;
+  document.body.classList.toggle('shot', V.shot === 1);
+  const win = $('#win');
+  win.dataset.os = V.os;
+  win.dataset.size = String(V.size);
+  $('#tb').innerHTML = titleBar();
+  const railScrollTop = $('.rbody', app)?.scrollTop ?? 0;
+  const toastShown = inS23() && !!$('.toast', app);
+  app.innerHTML = SCREENS[V.ux]();
+  // S2/S3: the slide-in plays only when the toast first appears; a re-render (rail toggled, button pressed) keeps it still.
+  if (toastShown) $('.toast', app)?.classList.add('still');
+  const dialogs = [...app.querySelectorAll('dialog')];
+  dialogs.forEach((d, i) => { if (i < dialogs.length - 1) d.inert = true; });
+  const screen = $('#screen', app);
+  if (screen && dialogs.length) screen.inert = true;
+  renderChrome();
+  layout();
+  afterRender(railScrollTop);
+  if (S.railFilterFocus) {
+    S.railFilterFocus = false;
+    const filter = $('.rail .filter', app);
+    if (filter) { filter.focus({ preventScroll: true }); filter.setSelectionRange(filter.value.length, filter.value.length); }
+  } else if (focus) {
+    const top = dialogs.at(-1);
+    const target = top ? (top.querySelector('[data-focus]') || top.querySelector('button')) : (app.querySelector('[data-focus]') || null);
+    target?.focus({ preventScroll: true });
+  }
+}
+
+/* S1: place the open menu under its button (above it when there's no room below); S3-B: pad the rail body past the toast. */
+function afterRender(railScrollTop) {
+  const menu = $('.menu', app);
+  if (menu) {
+    const btn = $('#import-menu-btn', app);
+    const win = $('#win');
+    const s = win.getBoundingClientRect().width / win.offsetWidth;
+    menu.style.left = '0px';
+    menu.style.top = '0px';
+    const origin = menu.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    const gap = 4;
+    const below = (b.bottom - origin.top) / s + gap;
+    const roomBelow = (win.getBoundingClientRect().bottom - b.bottom) / s - gap - 8;
+    const top = menu.offsetHeight <= roomBelow ? below : (b.top - origin.top) / s - gap - menu.offsetHeight;
+    menu.style.left = `${(b.left - origin.left) / s}px`;
+    menu.style.top = `${top}px`;
+  }
+  const body = $('.rbody', app);
+  if (!body) return;
+  const docked = $('.toast.rail-b', app);
+  if (docked) body.style.paddingBottom = `${docked.offsetHeight + 24}px`;
+  if (S.railScroll === 'end') { body.scrollTop = body.scrollHeight; S.railScroll = null; }
+  else body.scrollTop = railScrollTop;
+}
+
+const SIM = {
+  1: [['Lose internet', 'sim-offline'], ['Damage a part', 'sim-damage'], ['Damage it again', 'sim-damage2'], ['Disk full', 'sim-disk'], ['Engine fails', 'sim-engine']],
+  2: [['Lose internet', 'sim-offline'], ['Damage a part', 'sim-damage'], ['Damage it again', 'sim-damage2'], ['Disk full', 'sim-disk']],
+  3: [['ffmpeg missing', 'sim-ffmpeg', 'linux'], ['ffmpeg without AAC', 'sim-noaac', 'linux'], ['Export: disk full', 'sim-exdisk'], ['Delete the saved file', 'sim-filegone']],
+  4: [],
+  s1: [['Lose internet', 'sim-offline'], ['Damage a part', 'sim-damage'], ['Damage it again', 'sim-damage2'], ['Disk full', 'sim-disk'], ['Engine fails', 'sim-engine']],
+  s2: [['Save fails', 'sim-savefail'], ['Save: no space', 'sim-savenospace'], ['Delete the file', 'sim-filegone'], ['File manager fails', 'sim-revealfail']],
+  s3: [],
+};
+function renderChrome() {
+  $('#uxTabs').innerHTML = ITEMS.map((n) => `${n === 's1' ? '<span class="gap" aria-hidden="true"></span>' : ''}<button type="button" role="tab" aria-selected="${V.ux === n}" data-ux="${n}" title="${esc(UX[n].title)}">${itemLabel(n)}</button>`).join('');
+  $('#optTabs').innerHTML = Object.keys(UX[V.ux].opts).map((o) => `<button type="button" role="tab" aria-selected="${V.opt === o}" data-opt="${o}" title="${esc(UX[V.ux].opts[o].name)}">${o.toUpperCase()}${recommendedTag(V.ux, o)}</button>`).join('');
+  const states = statesFor(V.ux, V.opt, V.os);
+  $('#stateSel').innerHTML = states.map((s) => `<option value="${s}"${s === V.state ? ' selected' : ''}>${esc(LABELS[s] || s)}</option>`).join('');
+  $('#sizeSel').value = String(V.size);
+  $('#themeSel').value = V.theme;
+  $('#osSel').value = V.os;
+  $('#fitChk').checked = V.fit === 1;
+  const o = UX[V.ux].opts[V.opt];
+  $('#note').innerHTML = `<summary>${itemLabel(V.ux)} · ${esc(UX[V.ux].title)} · Option ${V.opt.toUpperCase()} “${esc(o.name)}”</summary><p>${esc(o.desc)}</p>${o.why ? `<p class="why">${esc(o.why)}</p>` : ''}${o.rec ? `<p>${esc(o.rec)}</p>` : ''}`;
+  const sims = SIM[V.ux].filter(([, , os]) => !os || os === V.os);
+  $('#sim').hidden = sims.length === 0;
+  $('#simBtns').innerHTML = sims.map(([label, act]) => `<button type="button" class="btn" data-sim="${act}">${label}</button>`).join('');
+}
+
+function layout() {
+  const W = V.size, H = V.size === 900 ? 700 : 800;
+  const stage = $('#stage');
+  let s = 1;
+  if (V.shot !== 1 && V.fit === 1) s = Math.min(1, (stage.clientWidth - 32) / W, (stage.clientHeight - 32) / H);
+  $('#winbox').style.width = `${W * s}px`;
+  $('#winbox').style.height = `${H * s}px`;
+  $('#win').style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', layout);
+
+/* ---------- the hash ---------- */
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  V.ux = parseUx(p.get('ux'));
+  V.opt = Object.keys(UX[V.ux].opts).includes(p.get('opt')) ? p.get('opt') : 'a';
+  V.size = ['900', '1200'].includes(p.get('size')) ? Number(p.get('size')) : 1280;
+  V.theme = ['light', 'dark'].includes(p.get('theme')) ? p.get('theme') : 'system';
+  V.os = p.get('os') === 'win' ? 'win' : 'linux';
+  V.fit = p.get('fit') === '0' ? 0 : 1;
+  V.shot = p.get('shot') === '1' ? 1 : 0;
+  const states = statesFor(V.ux, V.opt, V.os);
+  V.state = states.includes(p.get('state')) ? p.get('state') : states[0];
+}
+function writeHash() {
+  const h = `#ux=${V.ux}&opt=${V.opt}&state=${V.state}&size=${V.size}&theme=${V.theme}&os=${V.os}&fit=${V.fit}&shot=${V.shot}`;
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+window.addEventListener('hashchange', () => { readHash(); applyPreset(); render(); });
+
+function setView(patch, { preset = false } = {}) {
+  Object.assign(V, patch);
+  if (!UX[V.ux].opts[V.opt]) V.opt = 'a';
+  const states = statesFor(V.ux, V.opt, V.os);
+  let reset = preset;
+  if (!states.includes(V.state)) { V.state = states[0]; reset = true; }
+  if (reset) applyPreset();
+  writeHash();
+  render();
+}
+
+/* ---------- state label from the simulation (keeps the hash and the State select truthful) ---------- */
+const FAILED = ['failed-checksum', 'failed-http', 'no-space', 'engine-failed'];
+function syncState() {
+  const st = V.state;
+  const dl = S.dl;
+  let next = st;
+  if (V.ux === 1) {
+    if (st.startsWith('reader-')) next = st;
+    else if (st.startsWith('library')) {
+      if (dl.phase === 'idle') next = st === 'library' ? 'library' : 'library-no-voice';
+      else if (dl.phase === 'paused') next = 'library-paused';
+      else if (FAILED.includes(dl.phase)) next = 'library-failed';
+      else if (dl.phase === 'ready') next = 'library-ready';
+      else next = 'library-downloading';
+    } else if (V.opt === 'b' && S.step === 1) next = 'welcome';
+    else if (S.imp) next = `import-${S.imp.phase === 'unpacking' ? 'checking' : S.imp.phase}`;
+    else if (dl.phase === 'idle') next = dl.model ? 'selected' : 'choose';
+    else if (dl.phase === 'ready') next = S.sample === 'idle' ? 'ready' : 'sample-playing';
+    else next = dl.phase;
+  } else if (V.ux === 2) {
+    const g = S.settings;
+    if (st === 'library' || (st === 'library-panel' && S.gearPanel)) next = st;
+    else if (g.dialog) next = { switch: 'confirm-switch', delete: 'confirm-delete', refused: 'delete-refused' }[g.dialog];
+    else if (g.switching) next = 'switching';
+    else if (['downloading', 'paused', 'no-space'].includes(dl.phase)) next = dl.phase;
+    else if (['starting', 'retrying', 'offline', 'verifying'].includes(dl.phase)) next = 'downloading';
+    else next = g.installed.length === 2 ? 'both-installed' : 'normal';
+  } else if (V.ux === 3) {
+    const ex = S.ex;
+    if (S.ffmpeg !== 'ok') next = { missing: 'ffmpeg-missing', noaac: 'ffmpeg-no-aac', broken: 'export-broken' }[S.ffmpeg];
+    else if (S.toast && st.startsWith('toast-')) next = st === 'toast-narrow' ? 'toast-narrow' : ex.phase === 'saved' || ex.phase === 'moving' ? 'toast-saved' : ex.phase === 'disk-full' ? 'toast-stopped' : 'toast-ready';
+    else if (ex.confirm) next = 'confirm-cancel';
+    else if (V.opt === 'b' && !ex.dialog && ex.phase === 'running') next = 'popover-row';
+    else next = ex.phase === 'starting' ? 'queued' : ex.phase;
+  } else if (V.ux === 's1') {
+    if (st.startsWith('settings')) next = S.menu ? 'settings-menu-open' : S.imp && !dl.model && S.imp.kind === 'folder' && S.imp.phase === 'wrong' ? 'settings-folder-wrong' : 'settings';
+    else if (S.imp) next = S.imp.kind === 'folder' ? `folder-${S.imp.phase}` : st;
+    else if (dl.phase === 'downloading') next = 'busy';
+    else if (dl.phase === 'idle') next = S.menu ? 'menu-open' : 'choose';
+  } else if (V.ux === 's2') {
+    if (S.narrow) next = 'narrow-save-failed';
+    else if (st === 'open-book' || (!S.toast && S.pop.open)) next = 'open-book';
+    else if (S.toast) next = S.toast === 'file-gone' && S.tsaved ? 'saved-file-gone' : S.toast;
+  } else if (V.ux === 's3') {
+    if (!S.rail) next = 'rail-closed';
+    else if (st === 'rail-scrolled' && S.toast === 'ready') next = 'rail-scrolled';
+    else if (S.toast) next = S.toast === 'stopped' ? 'rail-stopped' : S.toast === 'saved' ? 'rail-saved' : 'rail-ready';
+  } else if (V.opt !== 'c') {
+    next = S.about.licenses ? 'licenses-modal' : S.copied === 'about' ? 'copied' : S.lic !== null ? 'license-open' : 'about';
+  }
+  const states = statesFor(V.ux, V.opt, V.os);
+  if (states.includes(next)) V.state = next;
+  writeHash();
+}
+
+/* ---------- actions ---------- */
+function startDownload(model) {
+  S.dl.model = model;
+  S.dl.phase = 'starting';
+  S.dl.t = 0;
+  S.dl.mb = 0;
+  S.imp = null;
+}
+function ensureDownload() {
+  const dl = S.dl;
+  if (dl.phase === 'idle' || dl.phase === 'ready') {
+    dl.model = V.ux === 2 ? 'int8' : (dl.model || 'fp32');
+    dl.mb = dl.model === 'fp32' ? 142 : 41;
+    dl.phase = 'downloading';
+    if (V.ux === 1 && V.opt === 'b') S.step = 3;
+  }
+}
+function finishDownload() {
+  const dl = S.dl;
+  if (settingsFlow()) {
+    if (!S.settings.installed.includes(dl.model)) S.settings.installed.push(dl.model);
+    dl.phase = 'idle';
+    dl.model = null;
+  } else dl.phase = 'ready';
+  dl.mb = 0;
+}
+function showNote(key, text) {
+  S.note = key;
+  S.noteText = text;
+  S.noteT = 2;
+}
+function copyText(arg) {
+  const text = arg === 'about' ? VERSION_LINE[V.os] : arg === 'dnf' ? 'sudo dnf install ffmpeg-free' : 'sudo apt install ffmpeg';
+  try {
+    navigator.clipboard.writeText(text).catch(() => selectCode(arg));
+  } catch { selectCode(arg); }
+  S.copied = arg;
+  S.copiedT = 2;
+}
+function selectCode(arg) {
+  const code = [...app.querySelectorAll('.cmd code')].find((c) => c.textContent.includes(arg === 'dnf' ? 'dnf' : 'apt'));
+  if (!code) return;
+  const range = document.createRange();
+  range.selectNodeContents(code);
+  const sel = getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+function act(name, arg) {
+  const dl = S.dl, g = S.settings, ex = S.ex;
+  switch (name) {
+    case 'noop': return;
+    case 'pick': dl.model = arg; break;
+    case 'dl-start': startDownload(dl.model); if (V.opt === 'b') S.step = 3; break;
+    case 'm-dl': startDownload(arg); break;
+    case 'dl-pause': dl.phase = 'paused'; break;
+    case 'dl-resume': dl.phase = 'downloading'; break;
+    case 'dl-trynow': dl.phase = 'downloading'; break;
+    case 'dl-cancel': dl.phase = 'idle'; dl.mb = 0; dl.details = false; if (V.ux === 1 && V.opt === 'b') S.step = 2; break;
+    case 'dl-retry': if (dl.phase === 'no-space') S.freeMb = 23400; dl.phase = 'starting'; dl.t = 0; break;
+    case 'dl-smaller': startDownload('int8'); break;
+    case 'dl-again': dl.phase = 'idle'; dl.mb = 0; if (V.opt === 'b') S.step = 2; break;
+    case 'engine-retry': dl.phase = 'engine-loading'; dl.t = 0; break;
+    case 'not-now': V.state = 'library-no-voice'; break;
+    case 'meanwhile': V.state = 'library-downloading'; break;
+    case 'details':
+      if (V.opt === 'c') dl.details = !dl.details;
+      else { V.state = 'downloading'; if (V.opt === 'b') S.step = 3; }
+      break;
+    case 'get-voice': V.state = dl.model ? 'selected' : 'choose'; if (V.opt === 'b') S.step = 2; break;
+    case 'strip-close': V.state = 'library'; dl.phase = 'idle'; dl.model = null; break;
+    case 'go-library': if (V.ux === 1 || V.ux === 2) { V.state = 'library'; S.gearPanel = false; } break;
+    case 'open-pdf': if (V.ux === 1) V.state = 'library'; break;
+    case 'open-book': return;
+    case 'sample':
+      if (S.sample === 'idle') { S.sample = 'loading'; S.sampleT = 1; }
+      else if (S.sample === 'playing') S.sample = 'idle';
+      break;
+    case 'import': S.menu = false; S.sys = { kind: 'open', sel: 0 }; break;
+    case 'import-folder': S.menu = false; S.sys = { kind: 'folder', sel: 0 }; break;
+    case 'menu-toggle': S.menu = !S.menu; break;
+    case 'save-as': S.sys = { kind: 'save', sel: 0 }; break;
+    case 'sys-pick': S.sys.sel = Number(arg); break;
+    case 'sys-cancel': S.sys = null; break;
+    case 'sys-ok':
+      if (S.sys.kind === 'open' || S.sys.kind === 'folder') {
+        dl.phase = 'idle';
+        dl.mb = 0;
+        dl.details = true;
+        S.imp = { kind: S.sys.kind === 'folder' ? 'folder' : 'file', phase: S.sys.sel === 0 ? 'checking' : 'wrong', t: 0 };
+        if (S.sys.sel === 0) dl.model = 'int8';
+        if (V.opt === 'b') S.step = S.sys.sel === 0 ? 3 : 2;
+      } else if (inS23() && ex.saveError) { S.toast = ex.saveError === 'nospace' ? 'save-no-space' : 'save-failed'; ex.saveError = null; }
+      else { ex.phase = 'moving'; ex.t = 0; if (inS23()) S.toast = 'moving'; }
+      S.sys = null;
+      break;
+    case 'rail-close': S.rail = false; break;
+    case 'rail-open': S.rail = true; break;
+    case 'rail-toggle': S.rail = !S.rail; break;
+    case 'toc-toggle': if (S.tocOpen.has(arg)) S.tocOpen.delete(arg); else S.tocOpen.add(arg); break;
+    case 'toc-all': S.tocOpen = S.tocOpen.size ? new Set() : new Set(TOC.filter((n) => n.kids).map((n) => n.t)); break;
+    case 'wizard-next': S.step = 2; break;
+    case 'wizard-back': S.step = 1; break;
+    case 'toggle-play': S.playing = !S.playing; break;
+    case 'pop-toggle': S.pop.open = !S.pop.open; break;
+    case 'sub-open': S.pop.sub = 'model'; break;
+    case 'sub-back': S.pop.sub = null; break;
+    case 'settings-open':
+      if (V.ux === 2 && V.opt === 'a') { V.state = 'normal'; g.tab = 'model'; }
+      else if (V.ux === 4 && V.opt === 'c') return setView({ ux: 2, opt: 'a', state: 'normal' }, { preset: true });
+      else if (V.ux === 2 && V.opt === 'b') { if (V.state === 'library' || V.state === 'library-panel') { S.gearPanel = !S.gearPanel; V.state = S.gearPanel ? 'library-panel' : 'library'; } else { S.pop.sub = 'model'; S.pop.open = true; } }
+      else g.open = true;
+      break;
+    case 'settings-close': g.open = false; break;
+    case 'settings-tab':
+      if (V.ux === 2 && V.opt === 'a' && arg === 'about') return setView({ ux: 4, opt: 'c', state: 'about' }, { preset: true });
+      g.tab = arg;
+      break;
+    case 'use': g.switchTo = arg; if (g.exportUsesCurrent) g.dialog = 'switch'; else { g.switching = true; g.t = 0; } break;
+    case 'switch-confirm': g.dialog = null; g.switching = true; g.t = 0; break;
+    case 'switch-cancel': case 'dialog-close': g.dialog = null; break;
+    case 'delete': g.dialog = 'delete'; g.deleteTarget = arg; break;
+    case 'delete-confirm': g.installed = g.installed.filter((m) => m !== g.deleteTarget); g.dialog = null; break;
+    case 'ex-start': ex.phase = 'starting'; ex.t = 0; ex.done = 0; ex.fileGone = false; S.toast = null; break;
+    case 'ex-cancel': ex.confirm = true; break;
+    case 'ex-keep': ex.confirm = false; break;
+    case 'ex-cancel-confirm': ex.confirm = false; ex.phase = 'cancelled'; ex.done = 0; break;
+    case 'ex-continue': ex.phase = 'running'; break;
+    case 'ex-again': ex.phase = 'idle'; ex.done = 0; ex.fileGone = false; S.toast = null; break;
+    case 'reveal':
+      if (ex.fileGone) { ex.phase = 'file-gone'; if (inS23()) S.toast = 'file-gone'; }
+      else if (inS23() && ex.revealError) { S.toast = 'reveal-failed'; ex.revealError = false; }
+      else showNote('reveal', '(Opens the file manager.)');
+      break;
+    case 'ex-dialog-open': ex.dialog = true; break;
+    case 'ex-dialog-close': ex.dialog = false; break;
+    case 'toast-x': S.toast = null; break;
+    case 'toast-open-book':
+      S.toast = null;
+      S.pop.open = true;
+      if (V.ux === 's2') { S.narrow = false; S.playing = true; V.state = 'open-book'; }
+      else if (V.ux !== 's3') V.state = 'disk-full';
+      break;
+    case 'copy': copyText(arg); break;
+    case 'lic': S.lic = S.lic === Number(arg) ? null : Number(arg); break;
+    case 'link': showNote(arg, '(Opens in your browser.)'); break;
+    case 'about-open': S.about.box = true; g.open = false; break;
+    case 'about-close': S.about.box = false; break;
+    case 'licenses-open': S.about.licenses = true; break;
+    case 'licenses-close': S.about.licenses = false; break;
+    default: return;
+  }
+  syncState();
+  render(true);
+  if (name === 'menu-toggle') (S.menu ? $('.menu [role="menuitem"]', app) : $('#import-menu-btn', app))?.focus();
+}
+
+function simulate(name) {
+  const dl = S.dl, ex = S.ex;
+  switch (name) {
+    case 'sim-savefail': ex.saveError = 'failed'; break;
+    case 'sim-savenospace': ex.saveError = 'nospace'; break;
+    case 'sim-revealfail': ex.revealError = true; break;
+    case 'sim-offline': ensureDownload(); dl.phase = 'offline'; dl.retryIn = 30; break;
+    case 'sim-damage': ensureDownload(); dl.phase = 'retrying'; dl.t = 0; break;
+    case 'sim-damage2': ensureDownload(); dl.phase = 'failed-checksum'; break;
+    case 'sim-disk': S.freeMb = V.ux === 2 ? 300 : 610; ensureDownload(); dl.phase = 'no-space'; dl.mb = 0; break;
+    case 'sim-engine': ensureDownload(); dl.phase = 'engine-failed'; break;
+    case 'sim-ffmpeg': S.ffmpeg = 'missing'; ex.phase = 'idle'; break;
+    case 'sim-noaac': S.ffmpeg = 'noaac'; ex.phase = 'idle'; break;
+    case 'sim-exdisk': ex.phase = 'disk-full'; ex.confirm = false; if (ex.done === 0 || ex.done === EXPORT_TOTAL) ex.done = 2914; if (V.opt === 'c') S.toast = 'stopped'; break;
+    case 'sim-filegone': ex.fileGone = true; break;
+    default: return;
+  }
+  if (V.ux === 1 && !V.state.startsWith('library') && !V.state.startsWith('reader')) V.state = 'downloading';
+  syncState();
+  render();
+}
+
+/* ---------- events ---------- */
+app.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]');
+  if (!t || t.disabled) return;
+  e.preventDefault();
+  act(t.dataset.act, t.dataset.arg);
+});
+app.addEventListener('change', (e) => {
+  if (e.target.name === 'model') act('pick', e.target.value);
+});
+/* S1 menu: click outside closes; the keys of a WAI-ARIA menu button */
+app.addEventListener('pointerdown', (e) => {
+  if (S.menu && !e.target.closest('.mwrap')) { S.menu = false; syncState(); render(); }
+});
+function closeMenu(focusButton) {
+  S.menu = false;
+  syncState();
+  render();
+  if (focusButton) $('#import-menu-btn', app)?.focus();
+}
+app.addEventListener('keydown', (e) => {
+  const onButton = e.target.id === 'import-menu-btn';
+  if (onButton && !S.menu && e.key === 'ArrowDown') { e.preventDefault(); act('menu-toggle'); return; }
+  if (!S.menu || !(onButton || e.target.closest('.menu'))) return;
+  const items = [...app.querySelectorAll('.menu [role="menuitem"]')];
+  const at = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown') { e.preventDefault(); items[(at + 1) % items.length].focus(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+  else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+  else if (e.key === 'End') { e.preventDefault(); items.at(-1).focus(); }
+  else if (e.key === 'Tab') closeMenu(true);
+});
+app.addEventListener('input', (e) => {
+  if (e.target.classList.contains('filter')) { S.railFilter = e.target.value; S.railFilterFocus = true; render(); }
+});
+app.addEventListener('pointerdown', (e) => {
+  const screen = $('#screen', app);
+  if (!screen || !screen.contains(e.target) || screen.inert) return;
+  if (S.pop.open && !e.target.closest('.pill')) { S.pop.open = false; render(); }
+  else if (S.gearPanel && !e.target.closest('.gearpanel') && !e.target.closest('[data-act="settings-open"]')) { S.gearPanel = false; V.state = 'library'; writeHash(); render(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const g = S.settings;
+    if (S.menu) return closeMenu(true);
+    if (S.sys) S.sys = null;
+    else if (g.dialog) g.dialog = null;
+    else if (S.ex.confirm) S.ex.confirm = false;
+    else if (S.about.licenses) S.about.licenses = false;
+    else if (S.about.box) S.about.box = false;
+    else if (V.ux === 3 && V.opt === 'b' && S.ex.dialog) S.ex.dialog = false;
+    else if (g.open) g.open = false;
+    else if (S.gearPanel) { S.gearPanel = false; V.state = 'library'; }
+    else if (S.pop.open) S.pop.open = false;
+    else return;
+    syncState();
+    render(true);
+  } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+    if (V.ux !== 2 && V.ux !== 4 && !(V.ux === 's1' && V.state.startsWith('settings'))) return;
+    e.preventDefault();
+    act('settings-open');
+  }
+});
+$('#uxTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-ux]'); if (b) setView({ ux: parseUx(b.dataset.ux), opt: 'a' }, { preset: true }); });
+$('#optTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-opt]'); if (b) setView({ opt: b.dataset.opt }, { preset: true }); });
+$('#stateSel').addEventListener('change', (e) => setView({ state: e.target.value }, { preset: true }));
+$('#sizeSel').addEventListener('change', (e) => setView({ size: Number(e.target.value) }));
+$('#themeSel').addEventListener('change', (e) => setView({ theme: e.target.value }));
+$('#osSel').addEventListener('change', (e) => setView({ os: e.target.value }));
+$('#fitChk').addEventListener('change', (e) => setView({ fit: e.target.checked ? 1 : 0 }));
+$('#simBtns').addEventListener('click', (e) => { const b = e.target.closest('[data-sim]'); if (b) simulate(b.dataset.sim); });
+
+/* ---------- the clock: progress ticks patch the bound nodes; phase changes re-render ---------- */
+const DT = 0.1;
+let liveAcc = 0;
+function patch() {
+  const set = (bind, text) => app.querySelectorAll(`[data-bind="${bind}"]`).forEach((el) => { el.textContent = text; });
+  const dl = S.dl;
+  if (dl.phase === 'downloading' || dl.phase === 'retrying') {
+    set('dl-text', `${dlMbText()} · ${dlPct()} %`);
+    set('dl-sub', `${DL_SHOWN_SPEED} MB/s · ${dlLeft()}`);
+    set('strip-dl', `Downloading the voice · ${dlPct()} %`);
+    set('card-dl', `${dlMbText()} · ${dlPct()} % · ${dlLeft()}`);
+    set('pill-dl', `Getting the voice · ${dlPct()} %`);
+    app.querySelectorAll('[data-bind="dl-bar"]').forEach((el) => { el.style.setProperty('--p', `${dlPct()}%`); el.setAttribute('aria-valuenow', String(dlPct())); el.setAttribute('aria-valuetext', dlMbText()); });
+  }
+  if (dl.phase === 'offline') set('retry', `Trying again in ${fmtRetry(dl.retryIn)}`);
+  if (S.ex.phase === 'running') {
+    set('ex-text', `Exporting · ${exPct()} %`);
+    set('ex-sub', `${num(exDone())} of ${num(EXPORT_TOTAL)} sentences · ${exLeft()}`);
+    set('ex-row', `Exporting · ${exPct()} %`);
+    app.querySelectorAll('[data-bind="ex-bar"]').forEach((el) => { el.style.setProperty('--p', `${exPct()}%`); el.setAttribute('aria-valuenow', String(exPct())); el.setAttribute('aria-valuetext', `${num(exDone())} of ${num(EXPORT_TOTAL)} sentences`); });
+  }
+  liveAcc += DT;
+  if (liveAcc >= 1) {
+    liveAcc = 0;
+    const live = dl.phase === 'downloading' ? `Downloading the voice, ${dlMbText()}` : S.ex.phase === 'running' ? `Exporting, ${exPct()} %` : '';
+    if ($('#live').textContent !== live) $('#live').textContent = live;
+  }
+}
+function tick() {
+  if (V.shot === 1) return;
+  let changed = false;
+  const dl = S.dl, ex = S.ex, g = S.settings;
+  const total = dlModel().dl;
+  switch (dl.phase) {
+    case 'starting': dl.t += DT; if (dl.t >= 3) { dl.phase = 'downloading'; changed = true; } break;
+    case 'downloading': case 'retrying':
+      dl.mb = Math.min(total, dl.mb + DL_REAL_SPEED * DT);
+      if (dl.phase === 'retrying') { dl.t += DT; if (dl.t >= 2) { dl.phase = 'downloading'; changed = true; } }
+      if (dl.mb >= total) { dl.phase = 'verifying'; dl.t = 0; dl.sub = 0; changed = true; }
+      break;
+    case 'offline': dl.retryIn -= DT; if (dl.retryIn <= 0) { dl.phase = 'downloading'; changed = true; } break;
+    case 'verifying': {
+      dl.t += DT;
+      const sub = dl.t < 1.5 ? 0 : 1;
+      if (sub !== dl.sub) { dl.sub = sub; changed = true; }
+      if (dl.t >= 3) { if (settingsFlow()) finishDownload(); else { dl.phase = 'engine-loading'; dl.t = 0; } changed = true; }
+      break;
+    }
+    case 'engine-loading': dl.t += DT; if (dl.t >= 1.5) { finishDownload(); changed = true; } break;
+  }
+  if (impBusy()) {
+    const folder = S.imp.kind === 'folder';
+    S.imp.t += DT;
+    if (S.imp.phase === 'checking' && S.imp.t >= 1.5) { S.imp.phase = folder ? 'copying' : 'unpacking'; changed = true; }
+    if (S.imp.t >= (folder ? 3.5 : 3)) { S.imp = null; dl.mb = total; if (settingsFlow()) finishDownload(); else { dl.phase = 'engine-loading'; dl.t = 0; } changed = true; }
+  }
+  if (S.sample !== 'idle') {
+    S.sampleT -= DT;
+    if (S.sampleT <= 0) { S.sample = S.sample === 'loading' ? 'playing' : 'idle'; S.sampleT = 4; changed = true; }
+  }
+  if (g.switching) { g.t = (g.t || 0) + DT; if (g.t >= 2) { g.inUse = g.switchTo; g.switching = false; changed = true; } }
+  switch (ex.phase) {
+    case 'starting': ex.t += DT; if (ex.t >= 0.5) { ex.phase = 'queued'; ex.t = 0; changed = true; } break;
+    case 'queued': ex.t += DT; if (ex.t >= 1) { ex.phase = 'running'; changed = true; } break;
+    case 'running': ex.done = Math.min(EXPORT_TOTAL, ex.done + EXPORT_RATE * DT); if (ex.done >= EXPORT_TOTAL) { ex.phase = 'done'; if ((V.ux === 3 && V.opt === 'c') || inS23()) { S.toast = 'ready'; S.tsaved = false; } changed = true; } break;
+    case 'moving': ex.t += DT; if (ex.t >= 1.5) { ex.phase = 'saved'; if (inS23()) { S.toast = 'saved'; S.tsaved = true; } changed = true; } break;
+  }
+  if (S.copied) { S.copiedT -= DT; if (S.copiedT <= 0) { S.copied = null; changed = true; } }
+  if (S.note) { S.noteT -= DT; if (S.noteT <= 0) { S.note = null; changed = true; } }
+  if (changed) { syncState(); render(); } else patch();
+}
+
+readHash();
+applyPreset();
+render();
+setInterval(tick, DT * 1000);
+</script>
+</body>
+</html>
