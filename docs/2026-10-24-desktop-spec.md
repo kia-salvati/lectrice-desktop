@@ -188,9 +188,13 @@ Every command is listed in the app's capability file; no plugin permission is gr
 
 ### 4.5 Security settings
 
-- `app.security.csp`: `default-src 'self'; connect-src 'self' ipc: http://ipc.localhost lectrice: http://lectrice.localhost;
-  media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'`
-  (final string checked in D1; `'unsafe-inline'` only if the build needs it for styles).
+- `app.security.csp`: `default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost lectrice:
+  http://lectrice.localhost; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';
+  object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
+  (`'unsafe-inline'` only for styles; the last three were added by the 2026-11-13 security review, S14: no `<base>`
+  can redirect relative URLs, no form can post anywhere, and no page can frame the app).
+- The app's data, cache and log folders are created `0700` on Linux (and set to it at every start); a "Save as…"
+  export is `0600` (S11). On Windows they are under the user's own `%LOCALAPPDATA%`.
 - Only the bundled frontend is ever loaded. Navigation to any other origin is cancelled (`on_navigation`); external
   links (licenses, releases) open in the system browser through one command that only accepts a fixed list of URLs.
 - `withGlobalTauri: false`, asset protocol off, no `fs`/`shell` plugin. Capabilities: the main window only,
