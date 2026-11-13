@@ -2756,6 +2756,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lectrice-desktop-dpapi"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "lectrice-desktop-infra"
 version = "0.1.0"
 dependencies = [
@@ -2764,6 +2771,7 @@ dependencies = [
  "if-addrs",
  "keepawake",
  "lectrice-app",
+ "lectrice-desktop-dpapi",
  "lectrice-domain",
  "lectrice-link",
  "mdns-sd",

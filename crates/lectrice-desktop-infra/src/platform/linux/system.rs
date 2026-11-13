@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::platform::helper::{MemoryInfo, SystemMemory};
+use crate::platform::helper::{MemoryInfo, OpenedKey, SystemMemory};
 
 const MEMINFO: &str = "/proc/meminfo";
 const HOSTNAME: &str = "/proc/sys/kernel/hostname";
@@ -56,6 +56,22 @@ pub fn host_name() -> Option<String> {
 pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(PRIVATE_DIR_MODE).create(dir)?;
     fs::set_permissions(dir, Permissions::from_mode(PRIVATE_DIR_MODE))
+}
+
+/// The key as it goes into its file. Linux has no per-user wrapping service that is always there (a keyring needs a
+/// desktop session), so the file's mode is the protection: 0600 in a 0700 folder.
+pub fn seal_key<const N: usize>(private: &[u8; N]) -> Vec<u8> {
+    private.to_vec()
+}
+
+/// The key from its file; `None` unless it is exactly a key.
+pub fn open_key<const N: usize>(stored: &[u8]) -> Option<OpenedKey<N>> {
+    Some(OpenedKey { private: stored.try_into().ok()?, sealed: true })
+}
+
+/// Makes an existing file readable and writable by the user only.
+pub fn make_private_file(path: &Path) -> io::Result<()> {
+    fs::set_permissions(path, Permissions::from_mode(PRIVATE_FILE_MODE))
 }
 
 /// Written to a new 0600 file next to it, flushed, then renamed over it: never half a file, never readable by others.

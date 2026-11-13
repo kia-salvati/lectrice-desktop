@@ -80,6 +80,15 @@ make) a Windows user whose name has a letter like `é` or `ö` (for example `Zo�
 - [ ] `%LOCALAPPDATA%\app.lectrice.desktop\` is still there (your books, the model and the exports are kept).
 - [ ] Optional: install again: the library and the model are still there, no new download.
 
+## 9. The phone helper's key (v0.2 and later)
+
+Only once "Let my phone use this computer" has been turned on at least once.
+
+- [ ] Open `%LOCALAPPDATA%\app.lectrice.desktop\link\identity.key` in Notepad: the first four characters are `LKD1`
+      (the key is wrapped for your Windows user). If the file is exactly 32 bytes and doesn't start with `LKD1`,
+      note it and send the log: Windows couldn't wrap the key.
+- [ ] Close Lectrice and open it again: a phone that was paired still connects without pairing again.
+
 ## What to send back
 
 - The ticked list, with a note for anything that didn't work.

@@ -7,9 +7,9 @@ pub mod linux;
 pub mod windows;
 
 #[cfg(target_os = "linux")]
-pub use linux::system::{create_private_dir, host_name, write_private_file};
+pub use linux::system::{create_private_dir, host_name, make_private_file, open_key, seal_key, write_private_file};
 #[cfg(target_os = "windows")]
-pub use windows::helper::{create_private_dir, host_name, write_private_file};
+pub use windows::helper::{create_private_dir, host_name, make_private_file, open_key, seal_key, write_private_file};
 
 use std::fmt;
 use std::path::{Path, PathBuf};

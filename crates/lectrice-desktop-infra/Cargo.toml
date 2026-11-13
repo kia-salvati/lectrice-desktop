@@ -32,6 +32,10 @@ mdns-sd = { version = "=0.21.7", default-features = false }
 if-addrs = "=0.15.0"
 keepawake = "=0.6.1"
 
+# The phone helper's identity key is wrapped with the Windows user's DPAPI key.
+[target.'cfg(windows)'.dependencies]
+lectrice-desktop-dpapi.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

@@ -2,10 +2,11 @@
 //! - the network can't be identified yet (TODO: the network-profile GUID through `INetworkListManager`); until then
 //!   Windows Defender Firewall's Public profile is the guard: on a Public network it blocks inbound connections;
 //! - the Public-network notice isn't detected yet (same interface, TODO);
-//! - memory is unknown (TODO: `GlobalMemoryStatusEx`), so no second engine is loaded for a phone;
-//! - the identity key is a plain file in the user's `%LOCALAPPDATA%` (TODO: wrap it with DPAPI `CryptProtectData`,
-//!   user scope, as H0 recommends). All three need Win32 calls, which this workspace's `unsafe_code = "forbid"` rules
-//!   out in our own crates; they wait for a safe wrapper or a reviewed exception.
+//! - memory is unknown (TODO: `GlobalMemoryStatusEx`), so no second engine is loaded for a phone.
+//!
+//! These need Win32 calls, which this workspace's `unsafe_code = "forbid"` rules out in our own crates; they wait for
+//! a safe wrapper or a reviewed exception like the one the identity key got: it is wrapped with DPAPI through the
+//! small `lectrice-desktop-dpapi` crate ([`seal_key`], [`open_key`]).
 
 use std::env;
 use std::fs;
@@ -13,11 +14,18 @@ use std::io::{self, Write};
 use std::net::IpAddr;
 use std::path::Path;
 
-use crate::link::interfaces::is_usable;
-use crate::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, MemoryInfo, NetworkId, NetworkIdentity, SystemMemory};
+use tracing::warn;
 
+use crate::link::interfaces::is_usable;
+use crate::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, MemoryInfo, NetworkId, NetworkIdentity, OpenedKey, SystemMemory};
+
+const SERVICE: &str = "windows_key";
 const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
 const TEMP_EXTENSION: &str = "tmp";
+/// Starts a key file wrapped with DPAPI ("Lectrice key, DPAPI, format 1").
+const SEALED_MAGIC: &[u8] = b"LKD1";
+/// Mixed into the wrapping, so the blob only unwraps as this key.
+const KEY_PURPOSE: &[u8] = b"lectrice-link identity key v1";
 
 /// Every usable adapter's home-range IPv4 addresses (Windows has no single "default route" file to read).
 pub struct AdapterNetworkIdentity;
@@ -71,4 +79,41 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     fs::rename(&temp, path)
+}
+
+/// A saved file keeps the access rules of the folder the user picked.
+pub fn make_private_file(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+/// The key as it goes into its file: wrapped with the Windows user's DPAPI key, so a copy of the file is useless to
+/// another account or on another machine. The wrapping is checked by unwrapping it at once; if Windows can't do it
+/// the key is stored as it is (as before DPAPI, protected by the folder's access rules) and the log says so.
+pub fn seal_key<const N: usize>(private: &[u8; N]) -> Vec<u8> {
+    let wrapped = lectrice_desktop_dpapi::protect(private, KEY_PURPOSE).and_then(|wrapped| match lectrice_desktop_dpapi::unprotect(&wrapped, KEY_PURPOSE) {
+        Ok(back) if back == private => Ok(wrapped),
+        Ok(_) => Err(io::Error::other("the wrapped key didn't unwrap to itself")),
+        Err(error) => Err(error),
+    });
+    match wrapped {
+        Ok(wrapped) => [SEALED_MAGIC, wrapped.as_slice()].concat(),
+        Err(error) => {
+            warn!(service = SERVICE, error = %error, "Cannot wrap the key with DPAPI; storing it unwrapped");
+            private.to_vec()
+        }
+    }
+}
+
+/// The key from its file: a DPAPI-wrapped one, or the plain key an older version wrote (`sealed: false`, so the
+/// caller writes it again wrapped). `None` when it is neither, or it was wrapped by another user or machine.
+pub fn open_key<const N: usize>(stored: &[u8]) -> Option<OpenedKey<N>> {
+    match stored.strip_prefix(SEALED_MAGIC) {
+        Some(wrapped) => {
+            let plain = lectrice_desktop_dpapi::unprotect(wrapped, KEY_PURPOSE)
+                .inspect_err(|error| warn!(service = SERVICE, error = %error, "Cannot unwrap the key with DPAPI"))
+                .ok()?;
+            Some(OpenedKey { private: plain.as_slice().try_into().ok()?, sealed: true })
+        }
+        None => Some(OpenedKey { private: stored.try_into().ok()?, sealed: false }),
+    }
 }

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use lectrice_domain::AppResult;
 
 use crate::models::store::io_error;
+use crate::platform::make_private_file;
 
 /// Added to the target's name while a copy to another disk is under way, so a half-written file never has the name.
 const PARTIAL_SUFFIX: &str = ".part";
@@ -23,7 +24,12 @@ pub enum Moved {
 /// Moves `from` to `to`, replacing a file already at `to` (the save dialog asked about that). A rename on the same disk;
 /// across disks a copy next to the target, renamed into place, then the original deleted. On failure `from` is kept.
 /// Errors are `StorageFull` or `StorageFailed`; their details name no path (a user's path can carry a book title).
+///
+/// The file is made the user's only first (0600 on Linux; a rename and a copy both keep that), so a book saved into a
+/// folder other users can open, like a shared `~/Music`, isn't theirs to read unless the user says so (security
+/// review S11).
 pub fn move_file(from: &Path, to: &Path) -> AppResult<Moved> {
+    make_private_file(from).map_err(|error| io_error(error, "cannot make the export file private".into()))?;
     match fs::rename(from, to) {
         Ok(()) => Ok(Moved::Renamed),
         Err(error) if error.kind() == io::ErrorKind::CrossesDevices => copy_then_delete(from, to).map(|()| Moved::Copied),

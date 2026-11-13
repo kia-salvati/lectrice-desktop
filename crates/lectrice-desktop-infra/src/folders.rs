@@ -1,7 +1,8 @@
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use lectrice_domain::{AppError, AppResult, ErrorName};
+
+use crate::platform::create_private_dir;
 
 const LIBRARY_DIR: &str = "library";
 const MODELS_DIR: &str = "models";
@@ -20,6 +21,8 @@ pub struct BaseDirs {
 /// Where everything goes. `library` is the core's data folder, `cache` the core's cache folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopFolders {
+    /// The app's own data folder, above `library`, `models` and `link` (the webview keeps its storage there too).
+    pub data_root: PathBuf,
     pub library: PathBuf,
     pub models: PathBuf,
     pub cache: PathBuf,
@@ -34,6 +37,7 @@ impl DesktopFolders {
     pub fn layout(base: &BaseDirs) -> Self {
         let cache = if base.cache == base.local_data { base.cache.join(CACHE_DIR) } else { base.cache.clone() };
         Self {
+            data_root: base.local_data.clone(),
             library: base.local_data.join(LIBRARY_DIR),
             models: base.local_data.join(MODELS_DIR),
             cache,
@@ -42,18 +46,23 @@ impl DesktopFolders {
         }
     }
 
+    /// Creates the folders and makes them the user's only (0700 on Linux, also for folders an older version made):
+    /// the books, their cleaned text, the audio and the logs are nobody else's to read, even where home folders are
+    /// open to other users (security review S11). On Windows the folders are under the user's own `%LOCALAPPDATA%`.
     pub fn create_all(&self) -> AppResult<()> {
-        [&self.library, &self.models, &self.cache, &self.logs].into_iter().try_for_each(|folder| create(folder))
+        [&self.data_root, &self.library, &self.models, &self.cache, &self.logs].into_iter().try_for_each(|folder| create(folder))
     }
 }
 
 fn create(folder: &Path) -> AppResult<()> {
-    fs::create_dir_all(folder)
+    create_private_dir(folder)
         .map_err(|error| AppError::new(ErrorName::StorageFailed).with_detail(format!("cannot create {}", folder.display())).with_source(error))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn base(local_data: &str, cache: &str, logs: &str) -> BaseDirs {
@@ -89,6 +98,27 @@ mod tests {
 
         for folder in [&folders.library, &folders.models, &folders.cache, &folders.logs] {
             assert!(folder.is_dir(), "{} missing", folder.display());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_folders_are_the_users_only_also_when_they_existed_before() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let folders = DesktopFolders::layout(&BaseDirs { local_data: data.clone(), cache: root.path().join("cache"), logs: data.join("logs") });
+        // As an older version left them.
+        fs::create_dir_all(&folders.library).unwrap();
+        for open in [&data, &folders.library] {
+            fs::set_permissions(open, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        folders.create_all().unwrap();
+
+        for folder in [&folders.data_root, &folders.library, &folders.models, &folders.cache, &folders.logs] {
+            assert_eq!(fs::metadata(folder).unwrap().permissions().mode() & 0o777, 0o700, "{}", folder.display());
         }
     }
 

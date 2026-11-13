@@ -79,7 +79,7 @@ service in v1.
 
 | What | Linux | Windows |
 |---|---|---|
-| Identity key (X25519 private key) | `~/.local/share/app.lectrice.desktop/link/identity.key` (mode `0600`) | `%LOCALAPPDATA%\app.lectrice.desktop\link\identity.key` (user-only ACL; DPAPI-wrapped, UNVERIFIED crate choice in H0) |
+| Identity key (X25519 private key) | `~/.local/share/app.lectrice.desktop/link/identity.key` (mode `0600`) | `%LOCALAPPDATA%\app.lectrice.desktop\link\identity.key` (user-only ACL; wrapped with DPAPI, user scope, by the small `lectrice-desktop-dpapi` crate: `LKD1` + the blob. A plain key from an older build is wrapped on the next start; if Windows can't wrap it, it stays plain and the log says so. **Not run on Windows yet**: check in H5) |
 | Paired phones | `…/link/peers.json` `[{ peer_id, name, static_pub, paired_at, last_seen_at }]` (≤ 8) | same |
 | Settings | the desktop settings store: `phoneHelperEnabled` (default off), `computerName` (default: the OS host name), `downloadVoicesForPhone` (default off), `port` (default 47878) | same |
 | Clips, text | **nothing on disk** | same |

@@ -99,6 +99,14 @@ pub trait SystemMemory: Send + Sync {
     fn read(&self) -> Option<MemoryInfo>;
 }
 
+/// A secret key read back from its file (`platform::open_key`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct OpenedKey<const N: usize> {
+    pub private: [u8; N],
+    /// False when the file held it in an older, weaker form than `platform::seal_key` writes now: save it again.
+    pub sealed: bool,
+}
+
 /// The OS host name made fit to show on a phone: no control or direction-changing characters, at most
 /// `MAX_NAME_CHARS` characters. `None` when nothing is left.
 pub fn clean_computer_name(raw: &str) -> Option<String> {
