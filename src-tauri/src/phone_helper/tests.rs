@@ -13,7 +13,8 @@ use lectrice_domain::{Audio, SpeechEngine, SpeechRequest, Voice, VoiceId};
 use lectrice_infra::SystemClock;
 use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
 use lectrice_link::server::ClipEngine;
-use lectrice_link::{EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, StaticKeys};
+use lectrice_link::testing::RawPhone;
+use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, ServerMessage, StaticKeys};
 use tempfile::TempDir;
 
 use super::*;
@@ -566,5 +567,203 @@ fn forgetting_and_renaming_reach_the_server_and_the_store() {
     assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::Unpaired));
     assert!(desk.helper.status().phones.is_empty());
     assert!(matches!(Session::connect(address, &phone.keys, &phone.computer_key, &phone.config), Err(LinkError::NotPaired)));
+    desk.helper.quit();
+}
+
+// ---- Malicious peers (security review pass 3) ----
+
+const STRANGER_NAME: &str = "Stranger phone";
+
+fn raw_session(phone: &Phone, address: SocketAddr) -> RawPhone {
+    let (raw, answer) = RawPhone::connect(address, &phone.keys, &phone.computer_key, PHONE_NAME).unwrap();
+    assert!(matches!(answer, ServerMessage::Welcome(_)), "{answer:?}");
+    raw
+}
+
+fn wrong_code(code: &str) -> PairingCode {
+    PairingCode::parse(&format!("{:06}", (code.parse::<u32>().unwrap() + 1) % 1_000_000)).unwrap()
+}
+
+#[test]
+fn a_stranger_on_the_network_gets_nothing_and_changes_nothing() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let stranger = StaticKeys::generate().unwrap();
+    let stranger_config = ClientConfig { device_name: STRANGER_NAME.into(), app_version: "0.4.0".into(), timing: link_timing(), allow_loopback: true };
+
+    // An unknown key is told "not paired" and nothing else: no engines, no name.
+    let (_, answer) = RawPhone::connect(address, &stranger, &phone.computer_key, STRANGER_NAME).unwrap();
+    assert!(matches!(answer, ServerMessage::Bye(ByeReason::Unpaired)), "{answer:?}");
+    // Not Lectrice at all.
+    let mut garbage = std::net::TcpStream::connect(address).unwrap();
+    garbage.write_all(b"GET / HTTP/1.1\r\nHost: laptop\r\n\r\n").unwrap();
+    // Pairing while no code is showing.
+    assert!(pair(address, &PairingCode::parse("123456").unwrap(), &stranger, &stranger_config).is_err());
+
+    // Three wrong codes close the window; the right code is then refused too, and no new code appears by itself.
+    let code = desk.code();
+    for _ in 0..3 {
+        assert!(matches!(pair(address, &wrong_code(&code), &stranger, &stranger_config), Err(LinkError::PairingFailed(_))));
+    }
+    assert!(wait_until(|| matches!(desk.helper.status().pairing, Pairing::TooManyWrongCodes { .. })));
+    assert!(pair(address, &PairingCode::parse(&code).unwrap(), &stranger, &stranger_config).is_err());
+    thread::sleep(Duration::from_millis(200));
+    assert!(matches!(desk.helper.status().pairing, Pairing::TooManyWrongCodes { .. }));
+
+    let status = desk.helper.status();
+    assert_eq!(status.phones.len(), 1, "only the phone the user paired");
+    assert_eq!(status.phones[0].name, PHONE_NAME);
+    assert!(!desk.helper.has_active_session());
+    let logs = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    assert!(!logs.contains(STRANGER_NAME), "a stranger's name in the log");
+    assert_logs_are_clean(Some(&code));
+    desk.helper.quit();
+}
+
+#[test]
+fn a_phone_with_a_disguised_or_oversized_name_cannot_pair() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    for name in ["Kia's phone\u{202e}enohp", "line\nbreak", "tab\there", &"x".repeat(41), "   "] {
+        let code = desk.code();
+        let config = ClientConfig { device_name: name.into(), app_version: "0.4.0".into(), timing: link_timing(), allow_loopback: true };
+        let result = pair(address, &PairingCode::parse(&code).unwrap(), &StaticKeys::generate().unwrap(), &config);
+        assert!(result.is_err(), "{name:?} paired");
+        desk.helper.pair_cancel();
+    }
+    assert!(desk.helper.status().phones.is_empty());
+    assert!(desk.helper.peers.list().is_empty());
+    desk.helper.quit();
+}
+
+#[test]
+fn a_paired_phone_that_floods_and_never_reads_is_dropped_and_the_desktop_keeps_working() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let mut raw = raw_session(&phone, address);
+    assert!(wait_until(|| desk.helper.has_active_session()));
+
+    let started = Instant::now();
+    let mut sent = 0u64;
+    while desk.helper.has_active_session() && started.elapsed() < WAIT {
+        if raw.send(&ClientMessage::Ping { t_ms: sent }).is_err() {
+            break;
+        }
+        sent += 1;
+    }
+    assert!(wait_until(|| !desk.helper.has_active_session()), "the session ended after {sent} unread pongs");
+    assert_eq!(desk.helper.status().phones[0].state, PhoneState::Offline);
+
+    // The desktop's own speech still gets its turn, and the same phone can come back and get clips.
+    let own = OwnEngine { made: desk.made.clone() };
+    CpuGateTurns::new(desk.gate.clone()).with_turn(SpeechPriority::Now, &mut || {
+        own.synthesize(SpeechRequest { text: "The desktop's own sentence.".into(), voice_id: VoiceId::new(VOICE) }).unwrap();
+    });
+    let session = phone.open_session(address);
+    make(&session, 1, 1..=3);
+    let mut clips = 0;
+    while clips < 3 {
+        match session.next_event(WAIT) {
+            Some(ClientEvent::Clip { .. }) => clips += 1,
+            Some(ClientEvent::Load(_)) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    desk.helper.quit();
+}
+
+#[test]
+fn garbage_from_a_paired_phone_ends_its_session_only() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let (other, _) = Phone::pair(&desk, address, "0.4.0");
+    let healthy = other.open_session(address);
+
+    let item = |text: String, voice: &str| Item { item_id: 1, voice_id: voice.into(), text, urgent: true };
+    let attacks = [
+        ClientMessage::Make(Make { batch_id: 1, items: vec![item("x".repeat(5_000), VOICE)] }),
+        ClientMessage::Make(Make { batch_id: 1, items: (0..40).map(|_| item(sentence(1), VOICE)).collect() }),
+        ClientMessage::Make(Make { batch_id: 1, items: vec![item(sentence(1), &"v".repeat(200))] }),
+        ClientMessage::Open(Open { engine_id: "e".repeat(200), revision: REVISION.into(), voice_ids: Vec::new() }),
+        ClientMessage::Open(Open { engine_id: ENGINE_ID.into(), revision: REVISION.into(), voice_ids: vec![VOICE.into(); 300] }),
+    ];
+    for attack in &attacks {
+        let mut raw = raw_session(&phone, address);
+        raw.send(attack).unwrap();
+        assert!(raw.is_closed_within(WAIT), "an over-limit message ends the session");
+    }
+    let mut raw = raw_session(&phone, address);
+    raw.send_raw_frame(&[0u8; 64]).unwrap();
+    assert!(raw.is_closed_within(WAIT), "a forged frame ends the session");
+
+    make(&healthy, 1, 1..=2);
+    assert!(matches!(healthy.next_event(WAIT), Some(ClientEvent::Clip { .. } | ClientEvent::Load(_))), "the other phone is still served");
+    assert_logs_are_clean(None);
+    desk.helper.quit();
+}
+
+#[test]
+fn a_phones_model_name_never_becomes_a_download_or_a_request() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    desk.helper.set_download_voices(true).unwrap();
+    let session = phone.connect(address);
+
+    // Names the manifest doesn't know: paths, URLs, shell text.
+    for engine_id in ["../../../etc/passwd", "https://evil.example/model.tar.bz2", "kokoro; rm -rf ~", ""] {
+        let refused = session.open(open_request(engine_id, REVISION), WAIT);
+        assert!(refused.is_err(), "{engine_id:?}");
+    }
+    // Even if an engine provider named a bundle that isn't in the manifest, nothing is downloaded or shown.
+    let peer_id = PeerId::of(phone.keys.public());
+    for bundle_id in ["https://evil.example/model.tar.bz2", "../outside", "no-such-bundle"] {
+        desk.helper.on_event(ServerEvent::Refused {
+            peer_id: peer_id.clone(),
+            phone_app_version: "0.4.0".into(),
+            refusal: Refusal::ModelMissing { bundle_id: bundle_id.into() },
+        });
+    }
+    desk.helper.set_download_voices(false).unwrap();
+    desk.helper.on_event(ServerEvent::Refused {
+        peer_id,
+        phone_app_version: "0.4.0".into(),
+        refusal: Refusal::ModelMissing { bundle_id: "https://evil.example/model.tar.bz2".into() },
+    });
+
+    assert!(desk.downloads.0.lock().unwrap().is_empty(), "nothing outside the manifest is downloaded");
+    assert_eq!(desk.helper.status().model_request, None);
+    desk.helper.quit();
+}
+
+#[test]
+fn the_helper_listens_only_on_the_allowed_networks_addresses() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+
+    assert!(address.ip().is_loopback(), "the fake network's only address");
+    assert_ne!(address.ip(), std::net::IpAddr::V4(Ipv4Addr::UNSPECIFIED), "never every interface");
+    let advertised = desk.advertiser.started.lock().unwrap().last().unwrap().clone();
+    assert_eq!(advertised.addresses, [Ipv4Addr::LOCALHOST]);
+    assert_eq!(advertised.port, address.port());
+    // What the network hears: a name and the key's id, nothing about pairing.
+    assert_eq!(advertised.instance_name, "Test laptop");
+    assert_eq!(advertised.peer_id.len(), 16);
+
+    // The key and the phone list are the user's only.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+        drop(phone);
+        let link = desk._root.path().join("link");
+        assert_eq!(std::fs::metadata(&link).unwrap().permissions().mode() & 0o777, 0o700);
+        for file in ["identity.key", "peers.json"] {
+            assert_eq!(std::fs::metadata(link.join(file)).unwrap().permissions().mode() & 0o777, 0o600, "{file}");
+        }
+    }
     desk.helper.quit();
 }
