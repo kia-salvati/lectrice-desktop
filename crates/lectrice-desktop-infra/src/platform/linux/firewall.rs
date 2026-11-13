@@ -19,6 +19,7 @@ const UFW_ENABLED_KEY: &str = "ENABLED";
 const UFW_YES: &str = "yes";
 const MDNS_SERVICE: &str = "mdns";
 const MDNS_PORT: u16 = 5353;
+const MAX_ZONE_NAME_BYTES: usize = 32;
 const TCP: &str = "tcp";
 const UDP: &str = "udp";
 
@@ -43,6 +44,10 @@ impl FirewallCheck for LinuxFirewall {
         if firewall_cmd(&[STATE_FLAG]).is_some_and(|state| state.trim() == RUNNING) {
             let zone = firewall_cmd(&[&format!("--get-zone-of-interface={interface}")]).or_else(|| firewall_cmd(&[DEFAULT_ZONE_FLAG]))?;
             let zone = zone.trim();
+            // The zone name ends up in a command the user pastes into a shell: only a plain name gets there.
+            if !is_zone_name(zone) {
+                return None;
+            }
             let zone_flag = format!("--zone={zone}");
             let ports = firewall_cmd(&[&zone_flag, LIST_PORTS_FLAG]).unwrap_or_default();
             let services = firewall_cmd(&[&zone_flag, LIST_SERVICES_FLAG]).unwrap_or_default();
@@ -51,6 +56,11 @@ impl FirewallCheck for LinuxFirewall {
         let ufw_on = fs::read_to_string(&self.ufw_conf).is_ok_and(|conf| ufw_enabled(&conf));
         ufw_on.then(|| FirewallNotice::LinuxFirewall { commands: vec![ufw_command(port)] })
     }
+}
+
+/// firewalld's own rule for zone names, minus `/`: letters, digits, `-` and `_`.
+pub fn is_zone_name(zone: &str) -> bool {
+    !zone.is_empty() && zone.len() <= MAX_ZONE_NAME_BYTES && zone.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 /// stdout of a successful `firewall-cmd` (read-only queries need no root); `None` when it fails or isn't installed.
@@ -113,6 +123,16 @@ mod tests {
         assert!(ufw_enabled("ENABLED=\"yes\""));
         assert!(!ufw_enabled("ENABLED=no\n"));
         assert!(!ufw_enabled("# ENABLED=yes is the switch\n"));
+    }
+
+    #[test]
+    fn only_plain_zone_names_reach_the_command() {
+        for zone in ["public", "FedoraWorkstation", "home-lan", "my_zone1"] {
+            assert!(is_zone_name(zone), "{zone}");
+        }
+        for zone in ["", "public; rm -rf ~", "a b", "$(id)", "zone`id`", "pub/lic", "é", &"z".repeat(MAX_ZONE_NAME_BYTES + 1)] {
+            assert!(!is_zone_name(zone), "{zone}");
+        }
     }
 
     #[test]

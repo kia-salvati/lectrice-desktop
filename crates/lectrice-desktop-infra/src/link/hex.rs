@@ -6,7 +6,8 @@ pub fn encode(bytes: &[u8]) -> String {
 
 /// `None` unless `text` is exactly `N` bytes of hex.
 pub fn decode<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if text.len() != N * 2 || !text.is_ascii() {
+    // Hex digits only: the number parser below would also take a sign ("+f").
+    if text.len() != N * 2 || !text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
     let mut bytes = [0u8; N];
@@ -29,5 +30,6 @@ mod tests {
         assert_eq!(decode::<4>("007fab"), None);
         assert_eq!(decode::<4>("007fabzz"), None);
         assert_eq!(decode::<2>("éé"), None);
+        assert_eq!(decode::<2>("+f+f"), None);
     }
 }
