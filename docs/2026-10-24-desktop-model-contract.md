@@ -1,4 +1,4 @@
-# Lectrice Desktop: voice-model commands and events (D4 contract, 2026-10-24)
+# Lectrice Desktop: voice-model commands and events (D4 contract, 2026-10-24; models updated 2026-10-25, D12)
 
 The contract between the desktop shell (Rust, `src-tauri/src/commands/`) and the page (main repo `frontend/`,
 `src/platform/desktop`). The UI for it comes from the user-picked designs UX1 (first run) and UX2 (voice model
@@ -11,7 +11,9 @@ the main window in `src-tauri/capabilities/main.json`; the page can't open dialo
 ## 1. Types (TypeScript)
 
 ```ts
-type BundleId = 'kokoro-en-v1_0-fp32' | 'kokoro-en-v1_0-int8';
+// D12: fast, fp32 and small are offered; int8 (the official Smaller) is retired and listed only while it is installed,
+// partly downloaded or the subject of the current download/import.
+type BundleId = 'kokoro-en-v1_0-fast' | 'kokoro-en-v1_0-fp32' | 'kokoro-en-v1_0-small' | 'kokoro-en-v1_0-int8';
 
 /** The registry's error, same as the HTTP API's `{ error: … }` body. */
 interface AppErrorBody { name: string; code: number; message: string }
@@ -20,11 +22,11 @@ interface ExportUse { exportId: string; title: string }
 
 interface BundleStatus {
   id: BundleId;
-  variant: 'fp32' | 'int8';
-  name: string;                 // "Full quality" | "Smaller"
+  variant: 'fast' | 'fp32' | 'small' | 'int8';
+  name: string;                 // "Fast" | "Full quality" | "Small" | "Smaller (old)"
   archiveName: string;          // the file to pick for "Import from file…"
-  downloadBytes: number;        // 349 906 910 | 132 303 094
-  installedBytes: number;       // 384 089 462 | 172 732 662 (on disk once installed)
+  downloadBytes: number;        // 140 395 500 | 349 906 910 | 140 366 606 | 132 303 094
+  installedBytes: number;       // 169 233 154 | 384 089 462 | 169 078 421 | 172 732 662 (on disk once installed)
   installed: boolean;
   active: boolean;              // the bundle the app reads with
   partialBytes: number;         // already downloaded (a paused download), else 0
@@ -55,7 +57,7 @@ type DownloadState =
   | { state: 'noSpace'; bundleId: BundleId; source: InstallSource; neededBytes: number; freeBytes: number };
 
 interface ModelStatus {
-  bundles: BundleStatus[];      // manifest order: fp32, then int8
+  bundles: BundleStatus[];      // manifest order: fast, fp32, small (then int8 when listed)
   activeBundleId: BundleId | null;
   engine: EngineStatus;
   download: DownloadState;      // one job at a time (download or import)
@@ -136,7 +138,7 @@ one `model_status` call at start.
 | Retrying (1st damaged part) | `downloading` with `retrying: true` (the archive is fetched again from 0) |
 | Failed checksum (damaged twice) | `failed`, `error.name = ModelChecksumMismatch`, `source = download` |
 | Failed (HTTP) | `failed`, `error.name = ModelDownloadFailed` (a 4xx, or a 5xx three times) |
-| Disk full / no space | `noSpace` (`neededBytes`, `freeBytes`); "Smaller needs … and fits" = the other bundle's `neededBytes` ≤ `freeBytes` |
+| Disk full / no space | `noSpace` (`neededBytes`, `freeBytes`); "Fast needs … and fits" = the recommended (fast) bundle's `neededBytes` ≤ `freeBytes`, offered only when it needs less than the bundle that didn't fit |
 | Verifying: "Checking the download…" / "Unpacking…" | `checking` (imports) / `unpacking` |
 | Engine loading "Starting the voice…" | `engine.state = loading` |
 | Engine failed + "Try again" / "Download again" | `engine.state = failed`; Try again = `model_activate`, Download again = `model_download_start` (allowed because the engine isn't ready) |
@@ -147,23 +149,42 @@ one `model_status` call at start.
 | Import during a download | disable the button while `download.state` is not `idle`/`paused`/`failed`/`noSpace` |
 | UX2 "In use · 384 MB on disk" | `active` |
 | UX2 "Installed · 173 MB" + Use this / Delete… | `installed && !active` |
-| UX2 "Switch to Smaller?" dialog | the active bundle's `usedByExports` is not empty (those exports wait until it is active again) |
+| UX2 "Switch to Small?" dialog | the active bundle's `usedByExports` is not empty (those exports wait until it is active again) |
 | UX2 "An export uses this model" | `model_delete` → `deleted: false`, `blockingExports` |
 | UX2 Switching… | `engine.state = loading` after `model_activate` |
 
 ## 5. Rules behind it
 
-- **Bundles:** the official sherpa-onnx `tts-models` archives, pinned by size and SHA-256 in
-  `crates/lectrice-desktop-infra/src/models/manifest.json`. Only `model(.int8).onnx`, `voices.bin`, `tokens.txt`,
-  `lexicon-us-en.txt`, `lexicon-gb-en.txt`, `LICENSE`, `README.md` and `espeak-ng-data/` are kept.
+- **Bundles (D12):** pinned by size and SHA-256 in `crates/lectrice-desktop-infra/src/models/manifest.json`, in this
+  order:
+
+  | id | name | archive | from | engine id |
+  |---|---|---|---|---|
+  | `kokoro-en-v1_0-fast` | Fast (recommended) | `kokoro-lectrice-q8-multi-lang-v1_0.tar.bz2` | main repo release `model-kokoro-lectrice-fast-v1` | `kokoro-v1.0-lectrice-fast-v1` |
+  | `kokoro-en-v1_0-fp32` | Full quality | `kokoro-multi-lang-v1_0.tar.bz2` | sherpa-onnx `tts-models` | `kokoro-v1.0` |
+  | `kokoro-en-v1_0-small` | Small | `kokoro-lectrice-w8-multi-lang-v1_0.tar.bz2` | main repo release `model-kokoro-lectrice-small-v1` | `kokoro-v1.0-lectrice-small-v1` |
+  | `kokoro-en-v1_0-int8` | Smaller (old), **retired** | `kokoro-int8-multi-lang-v1_0.tar.bz2` | sherpa-onnx `tts-models` | `kokoro-v1.0-int8` |
+
+  Only the model file (`model.onnx`, or `model.int8.onnx` for all the others), `voices.bin`, `tokens.txt`,
+  `lexicon-us-en.txt`, `lexicon-gb-en.txt`, `LICENSE`, `README.md`, `espeak-ng-data/` and a bundle's `extraFiles`
+  (our bundles' `NOTICE`, required by Apache-2.0 for a modified file) are kept.
+- **Engine ids:** each bundle's `engineId` is what the loaded engine reports (the shell wraps the core's Kokoro engine),
+  so the sentence-audio cache, voice samples and exports never mix models. The two official bundles keep the core's
+  ids, so clips and exports made with desktop 0.1.0 stay valid. The Android app should use the same ids for the same
+  bundles.
+- **Retired bundles** stay in the manifest so existing installs keep working: listed while installed, partly
+  downloaded or named by the current job; still usable, deletable, resumable and importable; never offered on the
+  first-run screen otherwise. Nothing on disk is removed by the update.
 - **Download:** `<models>/<id>.download/archive.part`, `Range: bytes=<size>-` on resume (206 → append, 200 → start
   over), SHA-256 while streaming (the bytes already on disk are hashed first), 15 s connect / 30 s read timeout,
   network errors → `waitingForNetwork` with backoff 30 s → 5 min. Free space is checked before each attempt.
   Headers sent: `User-Agent: Lectrice/<version>` and nothing about the user.
 - **Install:** unpack into `<id>.unpack/` (an entry that is a link or leaves the folder refuses the archive), rename
   to `<id>/`, write `installed.json` last. Leftovers of a crash are removed at the next start.
-- **Import:** an archive must have a manifest size and SHA-256; a folder must have a model file and kept files whose
-  digest equals the manifest's `filesSha256`.
-- **Engine:** the first installed bundle becomes active and loads; installing the other one doesn't switch. A switch
+- **Import:** an archive must have a manifest size and SHA-256; a folder must have a bundle's required files and kept
+  files whose digest equals the manifest's `filesSha256` (bundles sharing `model.int8.onnx` are tried in manifest
+  order).
+- **Engine:** the first installed bundle becomes active and loads; installing another one doesn't switch. At start the
+  saved active bundle loads; if it is gone, the first installed one in manifest order. A switch
   pauses all exports (`EngineSwitch`), drops the old services and engine, loads the new one, rebuilds the router and
   resumes the exports that can run. The page's HTTP requests wait during the swap (a few seconds) instead of failing.
