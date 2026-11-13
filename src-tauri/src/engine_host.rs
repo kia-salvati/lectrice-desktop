@@ -2,14 +2,18 @@
 //! engine without restarting the app. Two models are never in memory at once: the old services (and with them the
 //! old engine) are gone before the new engine loads. Meanwhile the bridge holds the page's requests. Quitting lets the
 //! services go the same way.
+//!
+//! The phone helper may borrow the loaded engine (desktop phone-helper spec D21) through [`EngineHost::lend`], one
+//! synthesis at a time and never across a reload: before one, the helper is told the engine is leaving, and the reload
+//! waits until the engine's last borrowed use has ended.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderValue;
 use lectrice_app::services::Services;
 use lectrice_app::{RequestContext, UseCase};
-use lectrice_domain::{ErrorName, PauseReason};
+use lectrice_domain::{ErrorName, PauseReason, SpeechEngine};
 use tracing::{info, warn};
 
 use crate::bridge::{Bridge, ClosedBridge};
@@ -36,6 +40,20 @@ pub struct EngineTarget {
     pub choice: EngineChoice,
 }
 
+/// What the phone helper may borrow right now.
+pub enum Lendable {
+    /// The loaded engine without the CPU gate; hold it for one synthesis only.
+    Engine(Arc<dyn SpeechEngine>),
+    /// A reload is under way.
+    Switching,
+    Nothing,
+}
+
+/// Told before the loaded engine goes (a model switch), so the phones using it let go first.
+pub trait EngineSwitchObserver: Send + Sync {
+    fn engine_leaving(&self, engine_id: &str);
+}
+
 pub struct EngineHost {
     storage: Storage,
     /// `None` only while a reload swaps them.
@@ -44,19 +62,61 @@ pub struct EngineHost {
     bridge: Arc<Bridge>,
     origin: HeaderValue,
     reloads: Mutex<()>,
+    /// Weak, so the services alone keep the engine alive.
+    lendable: RwLock<Option<Weak<dyn SpeechEngine>>>,
+    switch_observer: OnceLock<Weak<dyn EngineSwitchObserver>>,
 }
 
 impl EngineHost {
     /// `bundle_id`: the bundle `core` was started with.
     pub fn new(core: Core, bundle_id: Option<String>, origin: HeaderValue) -> Self {
         let Core { storage, services, engine } = core;
+        let lendable = engine.engine().map(|loaded| Arc::downgrade(&loaded.engine));
         let status = match engine {
             EngineLoad::NotChosen => EngineStatus::Missing,
             EngineLoad::Loaded(_) => EngineStatus::Ready { bundle_id },
             EngineLoad::Failed(error) => EngineStatus::Failed { bundle_id, error: error.primary() },
         };
         let bridge = Arc::new(Bridge::new(lectrice_api::app::build_app(composition::app_state(services.clone()), origin.clone())));
-        Self { storage, services: RwLock::new(Some(services)), status: Mutex::new(status), bridge, origin, reloads: Mutex::new(()) }
+        Self {
+            storage,
+            services: RwLock::new(Some(services)),
+            status: Mutex::new(status),
+            bridge,
+            origin,
+            reloads: Mutex::new(()),
+            lendable: RwLock::new(lendable),
+            switch_observer: OnceLock::new(),
+        }
+    }
+
+    /// Set once, by the composition root, when the phone helper exists.
+    pub fn set_switch_observer(&self, observer: Weak<dyn EngineSwitchObserver>) {
+        if self.switch_observer.set(observer).is_err() {
+            warn!(service = SERVICE, "Engine switch observer already set");
+        }
+    }
+
+    pub fn lend(&self) -> Lendable {
+        if matches!(self.status(), EngineStatus::Loading { .. }) {
+            return Lendable::Switching;
+        }
+        match self.lendable.read().unwrap_or_else(PoisonError::into_inner).as_ref().and_then(Weak::upgrade) {
+            Some(engine) => Lendable::Engine(engine),
+            None => Lendable::Nothing,
+        }
+    }
+
+    /// Stops lending the engine, tells the helper (`announce`), and returns it to wait for.
+    fn stop_lending(&self, announce: bool) -> Option<Weak<dyn SpeechEngine>> {
+        let leaving = self.lendable.write().unwrap_or_else(PoisonError::into_inner).take();
+        let engine_id = leaving.as_ref().and_then(Weak::upgrade).map(|engine| engine.id().to_string());
+        if let Some(engine_id) = engine_id.filter(|_| announce)
+            && let Some(observer) = self.switch_observer.get().and_then(Weak::upgrade)
+        {
+            observer.engine_leaving(&engine_id);
+        }
+        leaving
     }
 
     pub fn bridge(&self) -> Arc<Bridge> {
@@ -84,10 +144,14 @@ impl EngineHost {
         *lock(&self.status) = EngineStatus::Loading { bundle_id: bundle_id.clone() };
         changed();
 
+        // Phones on the old engine are told to go first; the reload then waits for their last item.
+        let leaving = self.stop_lending(true);
         // Paused for the engine switch, so they continue by themselves once their engine is back.
         let mut gate = self.retire(PauseReason::EngineSwitch);
+        wait_released(leaving);
 
         let engine = composition::load_chosen_engine(Some(&target.choice));
+        *self.lendable.write().unwrap_or_else(PoisonError::into_inner) = engine.engine().map(|loaded| Arc::downgrade(&loaded.engine));
         let (services, status) = match composition::assemble_services(&self.storage, engine.engine()) {
             Ok(services) => {
                 let status = match &engine {
@@ -127,7 +191,9 @@ impl EngineHost {
     /// main thread and outside async code.
     pub fn shut_down(&self) {
         let _one_at_a_time = lock(&self.reloads);
+        let leaving = self.stop_lending(false);
         drop(self.retire(PauseReason::System));
+        wait_released(leaving);
         info!(service = SERVICE, "Core shut down for quitting");
     }
 
@@ -177,6 +243,19 @@ fn release(services: Services) {
     while !released() {
         if Instant::now() >= deadline {
             warn!(service = SERVICE, timeout_s = RELEASE_TIMEOUT.as_secs(), "Old services still in use; loading the new engine anyway");
+            return;
+        }
+        std::thread::sleep(RELEASE_POLL);
+    }
+}
+
+/// Waits until a phone's item still being made with the old engine is done, so two models aren't loaded at once.
+fn wait_released(engine: Option<Weak<dyn SpeechEngine>>) {
+    let Some(engine) = engine else { return };
+    let deadline = Instant::now() + RELEASE_TIMEOUT;
+    while engine.strong_count() > 0 {
+        if Instant::now() >= deadline {
+            warn!(service = SERVICE, timeout_s = RELEASE_TIMEOUT.as_secs(), "Old engine still lent to a phone; going on anyway");
             return;
         }
         std::thread::sleep(RELEASE_POLL);

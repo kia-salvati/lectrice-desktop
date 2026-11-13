@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use axum::http::HeaderValue;
-use lectrice_desktop_infra::models::ModelVariant;
+use lectrice_desktop_infra::models::Manifest;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 use lectrice_domain::AppResult;
 use lectrice_infra::PdfiumTextSource;
@@ -56,11 +56,12 @@ pub fn host(root: &TempDir, engine: Option<&EngineChoice>, bundle_id: Option<&st
     Arc::new(EngineHost::new(core, bundle_id.map(str::to_string), HeaderValue::from_static(ORIGIN)))
 }
 
-/// A real bundle in the main repo checkout next to this one (`../lectrice/models/<folder>`), if it is there.
-pub fn sibling_model(folder: &str, variant: ModelVariant) -> Option<EngineChoice> {
+/// A real bundle in the main repo checkout next to this one (`../lectrice/models/<folder>`), if it is there, loaded
+/// as the built-in manifest's `bundle_id`.
+pub fn sibling_model(folder: &str, bundle_id: &str) -> Option<EngineChoice> {
     let model_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lectrice/models").join(folder);
     if model_dir.is_dir() {
-        return Some(composition::engine_choice(model_dir, variant));
+        return Some(composition::engine_choice(model_dir, Manifest::builtin().unwrap().bundle(bundle_id).unwrap()));
     }
     eprintln!("skipped: no model folder at {}", model_dir.display());
     None

@@ -47,9 +47,10 @@ fn import_archive(shared: &Shared, path: &Path, bytes: u64) -> InstallState {
     shared.install_archive(bundle, path, InstallSource::Import)
 }
 
-/// Tries each bundle whose model file is in the folder.
+/// Tries each bundle whose single files are all in the folder (several bundles share the model file name).
 fn import_folder(shared: &Shared, folder: &Path) -> InstallState {
-    let candidates: Vec<&Bundle> = shared.manifest.bundles.iter().filter(|bundle| folder.join(&bundle.model_file).is_file()).collect();
+    let has_files = |bundle: &&Bundle| shared.manifest.required_files(bundle).all(|file| folder.join(file).is_file());
+    let candidates: Vec<&Bundle> = shared.manifest.bundles.iter().filter(has_files).collect();
     for bundle in candidates {
         if let Err(no_space) = shared.check_space(bundle, InstallSource::Import, shared.space_needed(bundle, 0)) {
             return no_space;

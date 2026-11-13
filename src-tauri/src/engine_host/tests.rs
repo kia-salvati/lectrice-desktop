@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::http::{Request, StatusCode};
-use lectrice_desktop_infra::models::ModelVariant;
+use lectrice_desktop_infra::models::Manifest;
 use serde_json::Value;
 
 use super::*;
@@ -9,7 +9,11 @@ use crate::test_support;
 
 const BUNDLE: &str = "some-bundle";
 const FP32_FOLDER: &str = "kokoro-multi-lang-v1_0";
-const INT8_FOLDER: &str = "kokoro-int8-multi-lang-v1_0";
+const FAST_FOLDER: &str = "kokoro-lectrice-q8-multi-lang-v1_0";
+const FP32_BUNDLE: &str = "kokoro-en-v1_0-fp32";
+const FAST_BUNDLE: &str = "kokoro-en-v1_0-fast";
+const FP32_ENGINE: &str = "kokoro-v1.0";
+const FAST_ENGINE: &str = "kokoro-v1.0-lectrice-fast-v1";
 /// The fixed sample line, not book text.
 const SAMPLE_PATH: &str = "lectrice://localhost/api/voices/af_heart/sample";
 
@@ -41,7 +45,8 @@ async fn a_failed_load_leaves_a_working_library_and_says_why() {
     let root = tempfile::tempdir().unwrap();
     let host = test_support::host(&root, None, None);
     assert_eq!(host.status(), EngineStatus::Missing);
-    let broken = EngineTarget { bundle_id: BUNDLE.into(), choice: composition::engine_choice(root.path().join("no-model"), ModelVariant::Int8) };
+    let fast = Manifest::builtin().unwrap().bundle(FAST_BUNDLE).unwrap().clone();
+    let broken = EngineTarget { bundle_id: BUNDLE.into(), choice: composition::engine_choice(root.path().join("no-model"), &fast) };
 
     let (status, changes) = reload(&host, broken);
 
@@ -51,24 +56,20 @@ async fn a_failed_load_leaves_a_working_library_and_says_why() {
     assert_eq!(get(&host, "/api/documents").await.0, StatusCode::OK);
 }
 
-/// Loads both real bundles in turn (skipped without them).
+/// Loads two real bundles in turn, each under its own engine id (skipped without them).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reload_swaps_in_the_other_model() {
-    let (Some(fp32), Some(int8)) = (test_support::sibling_model(FP32_FOLDER, ModelVariant::Fp32), test_support::sibling_model(INT8_FOLDER, ModelVariant::Int8))
-    else {
+    let (Some(fp32), Some(fast)) = (test_support::sibling_model(FP32_FOLDER, FP32_BUNDLE), test_support::sibling_model(FAST_FOLDER, FAST_BUNDLE)) else {
         return;
     };
     let root = tempfile::tempdir().unwrap();
-    let host = test_support::host(&root, Some(&fp32), Some(FP32_FOLDER));
-    assert_eq!(
-        (host.status(), engine_id(&host)),
-        (EngineStatus::Ready { bundle_id: Some(FP32_FOLDER.into()) }, composition::engine_id(ModelVariant::Fp32).into())
-    );
+    let host = test_support::host(&root, Some(&fp32), Some(FP32_BUNDLE));
+    assert_eq!((host.status(), engine_id(&host)), (EngineStatus::Ready { bundle_id: Some(FP32_BUNDLE.into()) }, FP32_ENGINE.into()));
 
-    let (status, _) = reload(&host, EngineTarget { bundle_id: INT8_FOLDER.into(), choice: int8 });
+    let (status, _) = reload(&host, EngineTarget { bundle_id: FAST_BUNDLE.into(), choice: fast });
 
-    assert_eq!(status, EngineStatus::Ready { bundle_id: Some(INT8_FOLDER.into()) });
-    assert_eq!(engine_id(&host), composition::engine_id(ModelVariant::Int8));
+    assert_eq!(status, EngineStatus::Ready { bundle_id: Some(FAST_BUNDLE.into()) });
+    assert_eq!(engine_id(&host), FAST_ENGINE);
     assert_eq!(get(&host, "/api/health").await.1["speechEngine"], "ready");
     let sample = host.bridge().handle(Request::get(SAMPLE_PATH).body(Vec::new()).unwrap()).await;
     assert_eq!(sample.status(), StatusCode::OK);
@@ -95,9 +96,9 @@ async fn a_shut_down_core_serves_nothing_more() {
 /// The engine is gone once the quit's shut-down returns, even while it was speaking (skipped without the model).
 #[tokio::test(flavor = "multi_thread")]
 async fn shutting_down_waits_for_the_engine_to_be_let_go() {
-    let Some(fp32) = test_support::sibling_model(FP32_FOLDER, ModelVariant::Fp32) else { return };
+    let Some(fp32) = test_support::sibling_model(FP32_FOLDER, FP32_BUNDLE) else { return };
     let root = tempfile::tempdir().unwrap();
-    let host = test_support::host(&root, Some(&fp32), Some(FP32_FOLDER));
+    let host = test_support::host(&root, Some(&fp32), Some(FP32_BUNDLE));
     let speech = Arc::downgrade(host.services().unwrap().speech.as_ref().unwrap());
     let speaking = tokio::spawn({
         let bridge = host.bridge();

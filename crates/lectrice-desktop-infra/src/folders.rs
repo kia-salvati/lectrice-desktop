@@ -6,6 +6,7 @@ use lectrice_domain::{AppError, AppResult, ErrorName};
 const LIBRARY_DIR: &str = "library";
 const MODELS_DIR: &str = "models";
 const CACHE_DIR: &str = "cache";
+const LINK_DIR: &str = "link";
 
 /// The app's own folders as the OS names them (from Tauri's path API: `app_local_data_dir`, `app_cache_dir`,
 /// `app_log_dir`), already per user and per app identifier.
@@ -23,6 +24,8 @@ pub struct DesktopFolders {
     pub models: PathBuf,
     pub cache: PathBuf,
     pub logs: PathBuf,
+    /// The phone helper's key, paired phones and settings; created (user-only) when first needed.
+    pub link: PathBuf,
 }
 
 impl DesktopFolders {
@@ -30,7 +33,13 @@ impl DesktopFolders {
     /// (XDG) gives two folders.
     pub fn layout(base: &BaseDirs) -> Self {
         let cache = if base.cache == base.local_data { base.cache.join(CACHE_DIR) } else { base.cache.clone() };
-        Self { library: base.local_data.join(LIBRARY_DIR), models: base.local_data.join(MODELS_DIR), cache, logs: base.logs.clone() }
+        Self {
+            library: base.local_data.join(LIBRARY_DIR),
+            models: base.local_data.join(MODELS_DIR),
+            cache,
+            logs: base.logs.clone(),
+            link: base.local_data.join(LINK_DIR),
+        }
     }
 
     pub fn create_all(&self) -> AppResult<()> {
@@ -59,6 +68,7 @@ mod tests {
         assert_eq!(folders.models, Path::new("/data/app/models"));
         assert_eq!(folders.cache, Path::new("/cache/app"));
         assert_eq!(folders.logs, Path::new("/data/app/logs"));
+        assert_eq!(folders.link, Path::new("/data/app/link"));
     }
 
     #[test]

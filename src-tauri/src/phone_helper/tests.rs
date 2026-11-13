@@ -1,0 +1,570 @@
+//! The helper end to end over loopback: the real lifecycle, server, stores and status, with fake OS adapters and a
+//! fake engine; the phone is `lectrice_link::client`. Sentences are invented, never book text.
+
+use std::io::Write;
+use std::net::SocketAddr;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Mutex, OnceLock};
+
+use lectrice_app::speech::{SpeechPriority, SynthesisGate};
+use lectrice_desktop_infra::CpuGateTurns;
+use lectrice_desktop_infra::platform::helper::SleepHold;
+use lectrice_domain::{Audio, SpeechEngine, SpeechRequest, Voice, VoiceId};
+use lectrice_infra::SystemClock;
+use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
+use lectrice_link::server::ClipEngine;
+use lectrice_link::{EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, StaticKeys};
+use tempfile::TempDir;
+
+use super::*;
+
+const ENGINE_ID: &str = "kokoro-v1.0-lectrice-fast-v1";
+const MISSING_ENGINE_ID: &str = "kokoro-v1.0";
+const MISSING_BUNDLE_ID: &str = "kokoro-en-v1_0-fp32";
+const REVISION: &str = "sherpa-onnx-1.13.8/kokoro-1";
+const SAMPLE_RATE: u32 = 24_000;
+const VOICE: &str = "af_heart";
+const HOME: &str = "gw-02:1a:2b:3c:4d:5e";
+const CAFE: &str = "gw-02:00:00:00:00:01";
+const COMPUTER_VERSION: &str = "0.4.0";
+const PHONE_NAME: &str = "Test phone";
+/// In every invented sentence, so the log check can look for it.
+const SENTENCE_MARK: &str = "garden path";
+const OWN_MARK: &str = "OWN";
+const WAIT: Duration = Duration::from_secs(10);
+
+fn sentence(item_id: u32) -> String {
+    format!("Sentence number {item_id} is about a small {SENTENCE_MARK}.")
+}
+
+fn samples_for(text: &str) -> Vec<f32> {
+    (0..2_400 + text.len() * 100).map(|index| (index as f32 * 0.05).sin() * 0.3).collect()
+}
+
+fn link_timing() -> Timing {
+    Timing {
+        handshake: Duration::from_secs(3),
+        ping_every: Duration::from_millis(200),
+        dead_after: Duration::from_secs(2),
+        write_stall: Duration::from_secs(2),
+    }
+}
+
+/// Every log line of the test process (set once), to prove no sentence text, name or code reaches the log.
+fn captured_logs() -> &'static Arc<Mutex<Vec<u8>>> {
+    static LOGS: OnceLock<Arc<Mutex<Vec<u8>>>> = OnceLock::new();
+    LOGS.get_or_init(|| {
+        let logs = Arc::new(Mutex::new(Vec::new()));
+        let writer = logs.clone();
+        let subscriber =
+            tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_ansi(false).with_writer(move || LogWriter(writer.clone())).finish();
+        tracing::subscriber::set_global_default(subscriber).expect("no other global subscriber in the tests");
+        logs
+    })
+}
+
+struct LogWriter(Arc<Mutex<Vec<u8>>>);
+
+impl Write for LogWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn assert_logs_are_clean(code: Option<&str>) {
+    let logs = String::from_utf8_lossy(&captured_logs().lock().unwrap()).into_owned();
+    assert!(logs.contains("Phone helper listening"), "the capture works");
+    assert!(!logs.contains(SENTENCE_MARK), "sentence text in the log");
+    assert!(!logs.contains(PHONE_NAME), "a device name in the log");
+    if let Some(code) = code {
+        assert!(!logs.contains(code), "the pairing code in the log");
+    }
+}
+
+fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        if condition() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    condition()
+}
+
+/// The order things were made in, the phones' items and the desktop's own speech alike.
+type MadeLog = Arc<Mutex<Vec<String>>>;
+
+struct FakeClipEngine {
+    delay: Duration,
+    made: MadeLog,
+}
+
+impl ClipEngine for FakeClipEngine {
+    fn engine_id(&self) -> String {
+        ENGINE_ID.into()
+    }
+
+    fn revision(&self) -> String {
+        REVISION.into()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        SAMPLE_RATE
+    }
+
+    fn voices(&self) -> Vec<String> {
+        vec![VOICE.into()]
+    }
+
+    fn synthesize(&self, text: &str, _voice_id: &str) -> Result<Vec<f32>, ItemError> {
+        thread::sleep(self.delay);
+        self.made.lock().unwrap().push(text.to_string());
+        Ok(samples_for(text))
+    }
+}
+
+struct FakeEngines {
+    engine: Arc<FakeClipEngine>,
+}
+
+impl EngineProvider for FakeEngines {
+    fn offers(&self) -> Vec<EngineOffer> {
+        vec![EngineOffer { engine_id: ENGINE_ID.into(), revision: REVISION.into(), installed: true, sample_rate: SAMPLE_RATE }]
+    }
+
+    fn open(&self, engine_id: &str, revision: &str) -> Result<Arc<dyn ClipEngine>, Refusal> {
+        match (engine_id, revision) {
+            (ENGINE_ID, REVISION) => Ok(self.engine.clone()),
+            (MISSING_ENGINE_ID, _) => Err(Refusal::ModelMissing { bundle_id: MISSING_BUNDLE_ID.into() }),
+            _ => Err(Refusal::RevisionMismatch { revision: REVISION.into() }),
+        }
+    }
+}
+
+impl PhoneEngines for FakeEngines {
+    fn unload_idle(&self) {}
+}
+
+/// The desktop's own engine, behind the same gate as in the app.
+struct OwnEngine {
+    made: MadeLog,
+}
+
+impl SpeechEngine for OwnEngine {
+    fn id(&self) -> &str {
+        ENGINE_ID
+    }
+
+    fn voices(&self) -> Vec<Voice> {
+        Vec::new()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        SAMPLE_RATE
+    }
+
+    fn synthesize(&self, _request: SpeechRequest) -> AppResult<Audio> {
+        self.made.lock().unwrap().push(OWN_MARK.into());
+        Ok(Audio { samples: vec![0.0; 10], sample_rate: SAMPLE_RATE })
+    }
+
+    fn revision(&self) -> &str {
+        REVISION
+    }
+}
+
+struct FakeNetwork(Mutex<Option<CurrentNetwork>>);
+
+impl FakeNetwork {
+    fn on(id: &str) -> Option<CurrentNetwork> {
+        Some(CurrentNetwork { id: NetworkId::Known(id.into()), interface: "lo".into(), addresses: vec![Ipv4Addr::LOCALHOST] })
+    }
+}
+
+impl NetworkIdentity for FakeNetwork {
+    fn current(&self) -> Option<CurrentNetwork> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+struct OpenFirewall;
+
+impl FirewallCheck for OpenFirewall {
+    fn check(&self, _port: u16, _interface: &str, _first_listen: bool) -> Option<FirewallNotice> {
+        None
+    }
+}
+
+#[derive(Default)]
+struct FakeSleep {
+    held: Arc<AtomicUsize>,
+}
+
+struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl SleepInhibitor for FakeSleep {
+    fn hold(&self) -> AppResult<SleepHold> {
+        self.held.fetch_add(1, Ordering::SeqCst);
+        Ok(SleepHold::new(Held(self.held.clone())))
+    }
+}
+
+#[derive(Default)]
+struct FakeAdvertiser {
+    started: Mutex<Vec<Advertisement>>,
+    live: Arc<AtomicUsize>,
+}
+
+struct FakeAdvertising(Arc<AtomicUsize>);
+
+impl Advertising for FakeAdvertising {
+    fn stop(self: Box<Self>) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Advertiser for FakeAdvertiser {
+    fn start(&self, advertisement: &Advertisement) -> AppResult<Box<dyn Advertising>> {
+        self.started.lock().unwrap().push(advertisement.clone());
+        self.live.fetch_add(1, Ordering::SeqCst);
+        Ok(Box::new(FakeAdvertising(self.live.clone())))
+    }
+}
+
+#[derive(Default)]
+struct FakeDownloads(Mutex<Vec<String>>);
+
+impl PhoneModelDownloads for FakeDownloads {
+    fn download(&self, bundle_id: &str) -> AppResult<()> {
+        self.0.lock().unwrap().push(bundle_id.into());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Sink(Mutex<usize>);
+
+impl StatusSink for Sink {
+    fn publish(&self, _status: &PhoneHelperStatus) {
+        *self.0.lock().unwrap() += 1;
+    }
+}
+
+struct Desk {
+    helper: Arc<PhoneHelper>,
+    _root: TempDir,
+    made: MadeLog,
+    gate: Arc<CpuGate>,
+    network: Arc<FakeNetwork>,
+    sleep: Arc<FakeSleep>,
+    advertiser: Arc<FakeAdvertiser>,
+    downloads: Arc<FakeDownloads>,
+    sink: Arc<Sink>,
+}
+
+impl Desk {
+    fn start(item_delay: Duration) -> Self {
+        captured_logs();
+        let root = tempfile::tempdir().unwrap();
+        let link_dir = root.path().join("link");
+        let settings = HelperSettingsStore::open(&link_dir);
+        // Any free port, so the tests can run side by side.
+        settings.update(|settings| settings.port = 0).unwrap();
+        let made: MadeLog = Arc::default();
+        let gate = Arc::new(CpuGate::new());
+        let network = Arc::new(FakeNetwork(Mutex::new(FakeNetwork::on(HOME))));
+        let sleep = Arc::new(FakeSleep::default());
+        let advertiser = Arc::new(FakeAdvertiser::default());
+        let downloads = Arc::new(FakeDownloads::default());
+        let sink = Arc::new(Sink::default());
+        let helper = PhoneHelper::start(PhoneHelperDeps {
+            settings,
+            peers: Arc::new(FsPeerStore::open(&link_dir, Arc::new(SystemClock))),
+            identity: FsIdentityStore::new(&link_dir),
+            engines: Arc::new(FakeEngines { engine: Arc::new(FakeClipEngine { delay: item_delay, made: made.clone() }) }),
+            gate: gate.clone(),
+            platform: HelperPlatform { network: network.clone(), firewall: Arc::new(OpenFirewall), sleep: sleep.clone(), advertiser: advertiser.clone() },
+            manifest: Manifest::builtin().unwrap(),
+            downloads: downloads.clone(),
+            sink: sink.clone(),
+            app_version: COMPUTER_VERSION.into(),
+            default_computer_name: "Test laptop".into(),
+            timings: HelperTimings {
+                link: link_timing(),
+                network_check: Duration::from_millis(50),
+                sleep_release: Duration::from_millis(100),
+                min_publish_gap: Duration::from_millis(10),
+            },
+            allow_loopback: true,
+        })
+        .unwrap();
+        Self { helper, _root: root, made, gate, network, sleep, advertiser, downloads, sink }
+    }
+
+    /// Turns the helper on and returns where it listens.
+    fn enable(&self) -> SocketAddr {
+        self.helper.set_enabled(true).unwrap();
+        assert!(wait_until(|| self.helper.status().listening == Listening::Ready));
+        self.helper.status().addresses[0].parse().unwrap()
+    }
+
+    fn code(&self) -> String {
+        self.helper.pair_start().unwrap();
+        match self.helper.status().pairing {
+            Pairing::Showing { code, .. } => code,
+            other => panic!("no code showing: {other:?}"),
+        }
+    }
+}
+
+struct Phone {
+    keys: StaticKeys,
+    config: ClientConfig,
+    computer_key: [u8; 32],
+}
+
+impl Phone {
+    fn pair(desk: &Desk, address: SocketAddr, app_version: &str) -> (Self, String) {
+        let keys = StaticKeys::generate().unwrap();
+        let config = ClientConfig { device_name: PHONE_NAME.into(), app_version: app_version.into(), timing: link_timing(), allow_loopback: true };
+        let code = desk.code();
+        let paired = pair(address, &PairingCode::parse(&code).unwrap(), &keys, &config).unwrap();
+        (Self { keys, config, computer_key: paired.peer.static_public }, code)
+    }
+
+    fn connect(&self, address: SocketAddr) -> Session {
+        Session::connect(address, &self.keys, &self.computer_key, &self.config).unwrap()
+    }
+
+    fn open_session(&self, address: SocketAddr) -> Session {
+        let session = self.connect(address);
+        session.open(open_request(ENGINE_ID, REVISION), WAIT).unwrap();
+        session
+    }
+}
+
+fn open_request(engine_id: &str, revision: &str) -> Open {
+    Open { engine_id: engine_id.into(), revision: revision.into(), voice_ids: vec![VOICE.into()] }
+}
+
+fn make(session: &Session, batch_id: u32, item_ids: impl IntoIterator<Item = u32>) {
+    let items = item_ids.into_iter().map(|item_id| Item { item_id, voice_id: VOICE.into(), text: sentence(item_id), urgent: false }).collect();
+    session.make(Make { batch_id, items }).unwrap();
+}
+
+fn closed_reason(session: &Session) -> ClosedReason {
+    let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        if let Some(ClientEvent::Closed(reason)) = session.next_event(deadline.saturating_duration_since(Instant::now())) {
+            return reason;
+        }
+    }
+    panic!("the session didn't close");
+}
+
+#[test]
+fn a_paired_phone_gets_all_100_clips() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let status = desk.helper.status();
+    assert!(status.enabled && status.notice.is_none());
+    assert_eq!(status.network, Network::Allowed { name: None });
+    let advertised = desk.advertiser.started.lock().unwrap().clone();
+    assert_eq!(advertised.len(), 1);
+    assert_eq!((advertised[0].instance_name.as_str(), advertised[0].port, advertised[0].peer_id.len()), ("Test laptop", address.port(), 16));
+
+    let (phone, code) = Phone::pair(&desk, address, "0.4.0");
+    assert!(wait_until(|| matches!(desk.helper.status().pairing, Pairing::Paired { .. })));
+    let session = phone.open_session(address);
+    assert!(wait_until(|| desk.helper.status().phones.first().is_some_and(|phone| phone.state == PhoneState::Connected)));
+
+    for (batch_id, first) in (1..=100).step_by(32).enumerate() {
+        make(&session, u32::try_from(batch_id).unwrap(), first..=(first + 31).min(100));
+    }
+    let mut clips = Vec::new();
+    while clips.len() < 100 {
+        match session.next_event(WAIT).expect("a clip within the wait") {
+            ClientEvent::Clip { item_id, samples, sample_rate, .. } => {
+                assert_eq!((sample_rate, samples.len()), (SAMPLE_RATE, samples_for(&sentence(item_id)).len()));
+                clips.push(item_id);
+            }
+            ClientEvent::Load(_) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    clips.sort_unstable();
+    assert_eq!(clips, (1..=100).collect::<Vec<_>>());
+    assert_eq!(desk.sleep.held.load(Ordering::SeqCst), 1, "idle sleep held while making");
+    assert!(wait_until(|| !desk.helper.holds_sleep()), "and let go after the queue emptied");
+
+    session.close(ByeReason::Idle);
+    assert!(wait_until(|| desk.helper.status().phones[0].state == PhoneState::Offline));
+    let phones = desk.helper.status().phones;
+    assert_eq!(phones[0].name, PHONE_NAME);
+    assert!(phones[0].last_seen_at.is_some());
+    assert!(*desk.sink.0.lock().unwrap() > 0, "the window was told");
+    desk.helper.quit();
+    assert_logs_are_clean(Some(&code));
+}
+
+#[test]
+fn the_desktops_own_speech_goes_before_queued_phone_items() {
+    let desk = Desk::start(Duration::from_millis(30));
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+    let own = OwnEngine { made: desk.made.clone() };
+    let turns = CpuGateTurns::new(desk.gate.clone());
+
+    make(&session, 1, 1..=20);
+    assert!(wait_until(|| !desk.made.lock().unwrap().is_empty()));
+    let made_before = desk.made.lock().unwrap().len();
+    turns.with_turn(SpeechPriority::Now, &mut || {
+        own.synthesize(SpeechRequest { text: "The desktop's own sentence.".into(), voice_id: VoiceId::new(VOICE) }).unwrap();
+    });
+
+    let made = desk.made.lock().unwrap().clone();
+    let own_turn = made.iter().position(|text| text == OWN_MARK).unwrap();
+    assert!(own_turn <= made_before + 1, "only the item being made went first: {own_turn} vs {made_before}");
+    assert!(own_turn < 20, "phone items were still queued");
+    desk.helper.quit();
+}
+
+#[test]
+fn a_model_switch_ends_the_phones_session_on_that_engine() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+
+    desk.helper.engine_leaving(ENGINE_ID);
+
+    assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::EngineSwitch));
+    desk.helper.quit();
+}
+
+#[test]
+fn quitting_says_bye_and_nothing_starts_again() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+    assert!(wait_until(|| desk.helper.has_active_session()));
+
+    desk.helper.quit();
+
+    assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::Quit));
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(desk.helper.status().listening, Listening::Off);
+    assert!(!desk.helper.has_active_session());
+}
+
+#[test]
+fn turning_the_helper_off_says_bye_and_stops_advertising() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+
+    desk.helper.set_enabled(false).unwrap();
+
+    assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::HelperOff));
+    let status = desk.helper.status();
+    assert_eq!((status.enabled, status.listening, status.addresses.len()), (false, Listening::Off, 0));
+    assert_eq!(desk.advertiser.live.load(Ordering::SeqCst), 0);
+    assert!(Session::connect(address, &phone.keys, &phone.computer_key, &phone.config).is_err());
+    assert!(matches!(desk.helper.pair_start().unwrap_err().primary(), ErrorName::RequestInvalid));
+    desk.helper.quit();
+}
+
+#[test]
+fn another_network_stops_the_helper_until_the_user_allows_it() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+
+    *desk.network.0.lock().unwrap() = FakeNetwork::on(CAFE);
+
+    assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::HelperOff));
+    assert!(wait_until(|| desk.helper.status().network == Network::Other { name: None }));
+    assert_eq!(desk.helper.status().listening, Listening::Off);
+    assert_eq!(desk.advertiser.live.load(Ordering::SeqCst), 0, "nothing advertised on a network the user didn't allow");
+
+    desk.helper.allow_this_network().unwrap();
+
+    let status = desk.helper.status();
+    assert_eq!((status.listening, status.network), (Listening::Ready, Network::Allowed { name: None }));
+    assert_eq!(desk.helper.settings.get().allowed_networks, [HOME, CAFE]);
+
+    *desk.network.0.lock().unwrap() = None;
+    assert!(wait_until(|| desk.helper.status().notice == Some(Notice::NoNetwork)));
+    desk.helper.quit();
+}
+
+#[test]
+fn a_missing_model_and_an_older_computer_show_in_the_status() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.9.0");
+    let session = phone.connect(address);
+
+    let missing = session.open(open_request(MISSING_ENGINE_ID, REVISION), WAIT);
+    assert!(matches!(missing, Err(LinkError::ModelMissing { ref bundle_id }) if bundle_id == MISSING_BUNDLE_ID), "{missing:?}");
+    assert!(wait_until(|| desk.helper.status().model_request.is_some()));
+    let request = desk.helper.status().model_request.unwrap();
+    assert_eq!(
+        (request.bundle_id.as_str(), request.display_name.as_str(), request.download_bytes, request.phone_name.as_str()),
+        (MISSING_BUNDLE_ID, "Full quality", 349_906_910, PHONE_NAME)
+    );
+    desk.helper.dismiss_model_request();
+    let _ = session.open(open_request(MISSING_ENGINE_ID, REVISION), WAIT);
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(desk.helper.status().model_request, None, "\"Not now\" holds");
+
+    let _ = session.open(open_request(ENGINE_ID, "sherpa-onnx-2.0.0/kokoro-2"), WAIT);
+    assert!(wait_until(|| desk.helper.status().version_mismatch.is_some()));
+    assert_eq!(desk.helper.status().version_mismatch, Some(VersionMismatch { update: UpdateSide::Computer, phone_name: PHONE_NAME.into() }));
+    desk.helper.dismiss_version_mismatch();
+    assert_eq!(desk.helper.status().version_mismatch, None);
+
+    desk.helper.set_download_voices(true).unwrap();
+    let _ = session.open(open_request(MISSING_ENGINE_ID, REVISION), WAIT);
+    assert!(wait_until(|| *desk.downloads.0.lock().unwrap() == [MISSING_BUNDLE_ID]));
+    desk.helper.quit();
+}
+
+#[test]
+fn forgetting_and_renaming_reach_the_server_and_the_store() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+
+    assert_eq!(desk.helper.rename("\u{202e}evil").unwrap_err().primary(), ErrorName::RequestInvalid);
+    desk.helper.rename("  Kia's laptop ").unwrap();
+    assert_eq!(desk.helper.status().computer_name, "Kia's laptop");
+    assert_eq!(desk.advertiser.started.lock().unwrap().last().unwrap().instance_name, "Kia's laptop");
+    assert_eq!(desk.advertiser.live.load(Ordering::SeqCst), 1);
+    assert_eq!(desk.helper.set_port(80).unwrap_err().primary(), ErrorName::RequestInvalid);
+
+    let peer_id = desk.helper.status().phones[0].peer_id.clone();
+    desk.helper.forget(&peer_id).unwrap();
+
+    assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::Unpaired));
+    assert!(desk.helper.status().phones.is_empty());
+    assert!(matches!(Session::connect(address, &phone.keys, &phone.computer_key, &phone.config), Err(LinkError::NotPaired)));
+    desk.helper.quit();
+}

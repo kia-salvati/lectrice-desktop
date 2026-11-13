@@ -78,6 +78,21 @@ pub enum InstallState {
 }
 
 impl InstallState {
+    /// Whether this state names `bundle_id` (a download or import of it).
+    pub fn is_about(&self, bundle_id: &str) -> bool {
+        let named = match self {
+            Self::Idle => None,
+            Self::Starting { bundle_id, .. }
+            | Self::Downloading { bundle_id, .. }
+            | Self::Paused { bundle_id, .. }
+            | Self::WaitingForNetwork { bundle_id, .. }
+            | Self::Unpacking { bundle_id, .. }
+            | Self::NoSpace { bundle_id, .. } => Some(bundle_id.as_str()),
+            Self::Checking { bundle_id, .. } | Self::Failed { bundle_id, .. } => bundle_id.as_deref(),
+        };
+        named == Some(bundle_id)
+    }
+
     /// The download is running (not paused): it can be paused or cancelled.
     fn is_transfer(&self) -> bool {
         matches!(self, Self::Starting { .. } | Self::Downloading { .. } | Self::WaitingForNetwork { .. })

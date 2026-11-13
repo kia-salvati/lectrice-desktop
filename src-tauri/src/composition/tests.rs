@@ -13,9 +13,31 @@ use crate::test_support::{self, NoFfmpeg, ORIGIN};
 const HEALTH_PATH: &str = "/api/health";
 /// The fp32 bundle in the main repo checkout next to this one.
 const SIBLING_MODEL_FOLDER: &str = "kokoro-multi-lang-v1_0";
+const SIBLING_BUNDLE: &str = "kokoro-en-v1_0-fp32";
 
 fn sibling_model() -> Option<EngineChoice> {
-    test_support::sibling_model(SIBLING_MODEL_FOLDER, ModelVariant::Fp32)
+    test_support::sibling_model(SIBLING_MODEL_FOLDER, SIBLING_BUNDLE)
+}
+
+/// Their cached clips and exports were saved under the core's ids before bundles named their own.
+#[test]
+fn the_official_bundles_keep_the_core_engine_ids() {
+    let manifest = Manifest::builtin().unwrap();
+
+    for (id, variant) in [("kokoro-en-v1_0-fp32", KokoroVariant::Fp32), ("kokoro-en-v1_0-int8", KokoroVariant::Int8)] {
+        let choice = engine_choice(PathBuf::new(), manifest.bundle(id).unwrap());
+        assert_eq!((choice.variant, choice.engine_id.as_str()), (variant, variant.engine_id()), "{id}");
+    }
+}
+
+#[test]
+fn our_bundles_load_the_int8_slot_under_their_own_engine_ids() {
+    let manifest = Manifest::builtin().unwrap();
+
+    for (id, engine_id) in [("kokoro-en-v1_0-fast", "kokoro-v1.0-lectrice-fast-v1"), ("kokoro-en-v1_0-small", "kokoro-v1.0-lectrice-small-v1")] {
+        let choice = engine_choice(PathBuf::new(), manifest.bundle(id).unwrap());
+        assert_eq!((choice.variant, choice.engine_id.as_str()), (KokoroVariant::Int8, engine_id), "{id}");
+    }
 }
 
 async fn health(services: Services) -> serde_json::Value {
@@ -42,7 +64,7 @@ async fn starts_without_an_engine_and_the_router_says_so() {
 #[test]
 fn a_model_that_fails_to_load_only_turns_speech_off() {
     let root = tempfile::tempdir().unwrap();
-    let broken = EngineChoice { model_dir: root.path().join("no-model"), variant: KokoroVariant::Fp32 };
+    let broken = EngineChoice { model_dir: root.path().join("no-model"), variant: KokoroVariant::Fp32, engine_id: KokoroVariant::Fp32.engine_id().into() };
 
     let core = test_support::start(&root, NoFfmpeg, Some(&broken)).unwrap();
 

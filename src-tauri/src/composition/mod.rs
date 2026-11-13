@@ -4,25 +4,34 @@
 pub mod platform;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use lectrice_api::state::AppState;
 use lectrice_app::exports::ExportSettings;
-use lectrice_app::services::{Adapters, Services, Settings, assemble, purge_removed_at_start};
+use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with, purge_removed_at_start};
 use lectrice_app::speech::ReadAheadSettings;
 use lectrice_app::{RequestContext, UseCase};
-use lectrice_desktop_infra::models::{BundleStore, DiskFreeSpace, HttpModelSource, HttpSettings, InstallerSettings, Manifest, ModelVariant, PrefsStore};
-use lectrice_desktop_infra::{DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
+use lectrice_desktop_infra::link::{FsIdentityStore, FsPeerStore, HelperSettingsStore};
+use lectrice_desktop_infra::models::{
+    Bundle, BundleStore, DiskFreeSpace, HttpModelSource, HttpSettings, InstallerSettings, Manifest, ModelVariant, PrefsStore,
+};
+use lectrice_desktop_infra::platform::helper::clean_computer_name;
+use lectrice_desktop_infra::{BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
 use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppError, AppResult, AudioExporter, SpeechEngine, VoiceId};
 use lectrice_infra::{
     CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, KokoroSettings, KokoroSpeechEngine,
     KokoroVariant, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
 };
+use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
-use crate::engine_host::EngineHost;
+use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
+use crate::phone_helper::{
+    self, BundleEngineLoader, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps, HelperTimings, PhoneHelper, PhoneHelperDeps,
+    PhoneModelDownloads,
+};
 use crate::voice_models::{StatusSink, VoiceModels, VoiceModelsDeps};
 
 const SERVICE: &str = "composition";
@@ -46,6 +55,8 @@ const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The only identifying header the downloader sends: the product and its version.
 const USER_AGENT_PRODUCT: &str = "Lectrice";
+/// What phones see when the OS host name is empty or unusable.
+const DEFAULT_COMPUTER_NAME: &str = "Lectrice computer";
 
 pub type Library = CachedLibrary<FsDocumentRepository>;
 
@@ -68,6 +79,72 @@ pub fn voice_models(model_folder: ModelFolder, engine: Arc<EngineHost>, sink: Ar
     VoiceModels::start(VoiceModelsDeps { manifest, store, prefs, source, space: Arc::new(DiskFreeSpace), engine, sink, settings: InstallerSettings::default() })
 }
 
+/// The phone helper over the desktop's engine host, its installed bundles and the OS adapters. It lends the loaded
+/// engine, shares its CPU gate, and is told before a model switch.
+pub fn phone_helper(
+    folders: &DesktopFolders,
+    engine: Arc<EngineHost>,
+    models: Arc<VoiceModels>,
+    store: Arc<BundleStore>,
+    sink: Arc<dyn phone_helper::StatusSink>,
+    app_version: &str,
+) -> AppResult<Arc<PhoneHelper>> {
+    let engines = HelperEngines::new(HelperEnginesDeps {
+        lender: engine.clone(),
+        loader: Arc::new(InstalledBundles { store }),
+        memory: platform::system_memory(),
+        manifest: Manifest::builtin()?,
+        idle_unload: HELPER_ENGINE_IDLE,
+    });
+    let default_computer_name =
+        lectrice_desktop_infra::platform::host_name().as_deref().and_then(clean_computer_name).unwrap_or_else(|| DEFAULT_COMPUTER_NAME.to_string());
+    let helper = PhoneHelper::start(PhoneHelperDeps {
+        settings: HelperSettingsStore::open(&folders.link),
+        peers: Arc::new(FsPeerStore::open(&folders.link, Arc::new(SystemClock))),
+        identity: FsIdentityStore::new(&folders.link),
+        engines: Arc::new(engines),
+        gate: engine.storage().cpu_gate().clone(),
+        platform: platform::helper_platform(),
+        manifest: Manifest::builtin()?,
+        downloads: models,
+        sink,
+        app_version: app_version.to_string(),
+        default_computer_name,
+        timings: HelperTimings::default(),
+        allow_loopback: false,
+    })?;
+    let observer: Weak<dyn EngineSwitchObserver> = Arc::downgrade(&helper) as Weak<PhoneHelper>;
+    engine.set_switch_observer(observer);
+    Ok(helper)
+}
+
+impl EngineLender for EngineHost {
+    fn lend(&self) -> Lendable {
+        EngineHost::lend(self)
+    }
+}
+
+impl PhoneModelDownloads for VoiceModels {
+    fn download(&self, bundle_id: &str) -> AppResult<()> {
+        VoiceModels::download(self, bundle_id)
+    }
+}
+
+/// The installed bundles a phone's model can be loaded from.
+struct InstalledBundles {
+    store: Arc<BundleStore>,
+}
+
+impl BundleEngineLoader for InstalledBundles {
+    fn is_installed(&self, bundle: &Bundle) -> bool {
+        self.store.installed(bundle).is_some()
+    }
+
+    fn load(&self, bundle: &Bundle) -> AppResult<Arc<dyn SpeechEngine>> {
+        load_bundle_engine(&engine_choice(self.store.bundle_dir(&bundle.id), bundle))
+    }
+}
+
 /// The adapters that outlive an engine reload.
 pub struct Storage {
     library: Arc<Library>,
@@ -81,6 +158,8 @@ pub struct Storage {
     export_dir: PathBuf,
     /// Why exports can't run, when ffmpeg is missing or unfit.
     export_problem: Mutex<Option<FfmpegUnavailable>>,
+    /// One synthesis at a time on the computer: every engine the desktop loads and the phones' items share it.
+    cpu_gate: Arc<CpuGate>,
 }
 
 /// pdfium can be bound once per process (pdfium-render keeps the bindings in a global), so the reader is opened
@@ -107,7 +186,12 @@ impl Storage {
             ffmpeg,
             export_dir: folders.library.clone(),
             export_problem: Mutex::new(export_problem),
+            cpu_gate: Arc::new(CpuGate::new()),
         })
+    }
+
+    pub fn cpu_gate(&self) -> &Arc<CpuGate> {
+        &self.cpu_gate
     }
 
     /// Why exports can't run (`None` when they can). While ffmpeg is missing or unfit it looks again ("Check again"),
@@ -136,28 +220,29 @@ impl Storage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineChoice {
     pub model_dir: PathBuf,
+    /// Which model file the core's Kokoro adapter loads.
     pub variant: KokoroVariant,
+    /// What the loaded engine reports: the bundle's own id.
+    pub engine_id: String,
 }
 
+/// The desktop's own engine. It has no gate of its own: the speech worker takes each job's turn at the CPU gate
+/// ([`CpuGateTurns`]), and the helper server takes the phones' turns, so the same engine is lent to phones as is.
 pub struct LoadedEngine {
     pub engine: Arc<dyn SpeechEngine>,
     pub load_ms: u64,
 }
 
-/// An installed bundle's folder and variant.
-pub fn engine_choice(model_dir: PathBuf, variant: ModelVariant) -> EngineChoice {
-    EngineChoice { model_dir, variant: kokoro_variant(variant) }
+/// An installed bundle's folder, model file and engine id.
+pub fn engine_choice(model_dir: PathBuf, bundle: &Bundle) -> EngineChoice {
+    EngineChoice { model_dir, variant: kokoro_variant(bundle.variant), engine_id: bundle.engine_id.clone() }
 }
 
-/// The engine id an export made with this variant carries.
-pub fn engine_id(variant: ModelVariant) -> &'static str {
-    kokoro_variant(variant).engine_id()
-}
-
+/// Every bundle but the official fp32 one names its model `model.int8.onnx`.
 const fn kokoro_variant(variant: ModelVariant) -> KokoroVariant {
     match variant {
         ModelVariant::Fp32 => KokoroVariant::Fp32,
-        ModelVariant::Int8 => KokoroVariant::Int8,
+        ModelVariant::Fast | ModelVariant::Small | ModelVariant::Int8 => KokoroVariant::Int8,
     }
 }
 
@@ -167,17 +252,26 @@ pub fn dev_engine_choice() -> Option<EngineChoice> {
         return None;
     }
     let model_dir = std::env::var_os(DEV_MODEL_DIR_VARIABLE)?;
-    Some(EngineChoice { model_dir: model_dir.into(), variant: KokoroVariant::Fp32 })
+    let variant = KokoroVariant::Fp32;
+    Some(EngineChoice { model_dir: model_dir.into(), variant, engine_id: variant.engine_id().into() })
 }
 
 pub fn load_engine(choice: &EngineChoice) -> AppResult<LoadedEngine> {
+    let started = Instant::now();
+    let engine = load_bundle_engine(choice)?;
+    Ok(LoadedEngine { engine, load_ms: elapsed_ms(started) })
+}
+
+/// A bundle's engine: the desktop's own, or a phone's helper engine.
+pub fn load_bundle_engine(choice: &EngineChoice) -> AppResult<Arc<dyn SpeechEngine>> {
     let num_threads = engine_threads(std::thread::available_parallelism().map_or(MIN_ENGINE_THREADS, usize::from));
     let settings = KokoroSettings { model_dir: choice.model_dir.clone(), variant: choice.variant, num_threads, provider: CPU_PROVIDER.into() };
     let started = Instant::now();
-    let engine = KokoroSpeechEngine::load(&settings)?;
+    let kokoro: Arc<dyn SpeechEngine> = Arc::new(KokoroSpeechEngine::load(&settings)?);
+    let engine = BundleSpeechEngine::new(kokoro, choice.engine_id.clone());
     let load_ms = elapsed_ms(started);
     info!(service = SERVICE, engine_id = engine.id(), voices = engine.voices().len(), num_threads, provider = CPU_PROVIDER, load_ms, "Speech engine loaded");
-    Ok(LoadedEngine { engine: Arc::new(engine), load_ms })
+    Ok(Arc::new(engine))
 }
 
 /// What happened to the chosen engine. A missing or broken model only turns speech and exports off; the library
@@ -235,7 +329,8 @@ pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> Ap
     // Two bundles can be installed, so export file names carry the engine id.
     let export = ExportSettings { short_file_names: false, ..ExportSettings::default() };
     let settings = Settings { import_max_bytes: upload_max_bytes(), default_voice: VoiceId::new(DEFAULT_VOICE), read_ahead, export };
-    assemble(adapters, settings)
+    let options = SpeechOptions { gate: Some(Arc::new(CpuGateTurns::new(storage.cpu_gate.clone()))), ..SpeechOptions::default() };
+    assemble_with(adapters, settings, options)
 }
 
 /// What the web layer's router serves.

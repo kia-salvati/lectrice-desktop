@@ -7,6 +7,7 @@ pub mod composition;
 pub mod engine_host;
 pub mod export_files;
 mod lifecycle;
+pub mod phone_helper;
 #[cfg(test)]
 mod test_support;
 pub mod voice_models;
@@ -21,6 +22,7 @@ use tracing::info;
 
 use crate::bridge::Bridge;
 use crate::commands::model::EventSink;
+use crate::commands::phone_helper::PhoneHelperEvents;
 use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
@@ -76,7 +78,11 @@ fn setup(app: &mut App) -> AppResult<()> {
     app.manage(engine.bridge());
     app.manage(Arc::new(ExportFiles::new(engine.clone())));
     let sink = Arc::new(EventSink { app: app.handle().clone() });
-    app.manage(composition::voice_models(model_folder, engine.clone(), sink, &version)?);
+    let bundle_store = model_folder.store.clone();
+    let models = composition::voice_models(model_folder, engine.clone(), sink, &version)?;
+    let phone_events = Arc::new(PhoneHelperEvents { app: app.handle().clone() });
+    app.manage(composition::phone_helper(&folders, engine.clone(), models.clone(), bundle_store, phone_events, &version)?);
+    app.manage(models);
     app.manage(engine);
 
     let window = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW).ok_or_else(|| internal("no main window in the config"))?;

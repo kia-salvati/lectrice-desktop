@@ -451,9 +451,9 @@ fn next_settled(states: &Receiver<InstallState>, wait: Duration) -> InstallState
     }
 }
 
-/// Copies ~560 MB, so it runs only on request: `cargo test -p lectrice-desktop-infra -- --ignored`.
+/// Copies ~900 MB, so it runs only on request: `cargo test -p lectrice-desktop-infra -- --ignored`.
 #[test]
-#[ignore = "copies the real model folders (~560 MB)"]
+#[ignore = "copies the real model folders (~900 MB)"]
 fn the_real_model_folders_import_against_the_builtin_manifest() {
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../lectrice/models");
     for bundle in Manifest::builtin().unwrap().bundles {
@@ -474,15 +474,15 @@ fn the_real_model_folders_import_against_the_builtin_manifest() {
     }
 }
 
-/// One real download of the smaller bundle (132 MB) from GitHub, paused after a while and resumed with a new
+/// One real download of the default Fast bundle (140 MB) from GitHub, paused after a while and resumed with a new
 /// connection; the unpacked files must be exactly the manifest's. Needs the network, so only on request.
 #[test]
-#[ignore = "downloads 132 MB from GitHub"]
-fn the_real_int8_archive_downloads_resumes_and_unpacks_to_the_pinned_files() {
+#[ignore = "downloads 140 MB from GitHub"]
+fn the_real_fast_archive_downloads_resumes_and_unpacks_to_the_pinned_files() {
     const PAUSE_AFTER_BYTES: u64 = 20 * 1024 * 1024;
     const DOWNLOAD_WAIT: Duration = Duration::from_secs(30 * 60);
     let manifest = Manifest::builtin().unwrap();
-    let bundle = manifest.bundles.iter().find(|bundle| bundle.variant == crate::models::ModelVariant::Int8).unwrap().clone();
+    let bundle = manifest.bundles.iter().find(|bundle| bundle.variant == crate::models::ModelVariant::Fast).unwrap().clone();
     let settings =
         crate::models::HttpSettings { user_agent: "Lectrice/0.1.0".into(), connect_timeout: Duration::from_secs(15), read_timeout: Duration::from_secs(30) };
     let root = tempfile::tempdir().unwrap();

@@ -14,6 +14,7 @@ use super::manifest::{Bundle, Manifest, ModelVariant};
 
 pub const ROOT: &str = "fake-bundle";
 pub const BUNDLE_ID: &str = "fake-fp32";
+const ENGINE_ID: &str = "fake-engine";
 const MODEL_FILE: &str = "model.onnx";
 const MODEL_BYTES: usize = 96 * 1024;
 const ARCHIVE_FILE: &str = "fake.tar.bz2";
@@ -127,6 +128,7 @@ pub fn manifest_for(archive: &[u8]) -> Manifest {
         id: BUNDLE_ID.into(),
         variant: ModelVariant::Fp32,
         name: "Fake".into(),
+        engine_id: ENGINE_ID.into(),
         archive_name: ARCHIVE_FILE.into(),
         url: URL.into(),
         archive_bytes: archive.len() as u64,
@@ -135,6 +137,8 @@ pub fn manifest_for(archive: &[u8]) -> Manifest {
         installed_bytes,
         files_sha256: digest.finish(),
         model_file: MODEL_FILE.into(),
+        extra_files: Vec::new(),
+        retired: false,
     };
     Manifest { bundles: vec![bundle], shared_files: builtin.shared_files, shared_folders: builtin.shared_folders }
 }

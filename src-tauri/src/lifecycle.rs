@@ -1,5 +1,6 @@
-//! Window and quit handling (spec §11.1, §11.6): a second launch focuses the window; closing during an export asks
-//! first, and the export continues on the next start; only the app's page loads in the window.
+//! Window and quit handling (spec §11.1, §11.6): a second launch focuses the window; closing during an export or
+//! while a phone uses this computer asks first (the export continues on the next start, the phone on its own); only
+//! the app's page loads in the window. Quitting says goodbye to the phones before the engine goes.
 
 use std::sync::Arc;
 
@@ -11,11 +12,14 @@ use tracing::{info, warn};
 
 use crate::MAIN_WINDOW;
 use crate::engine_host::EngineHost;
+use crate::phone_helper::PhoneHelper;
 
 const SERVICE: &str = "lifecycle";
 const QUIT_REQUEST_ID: &str = "quit";
 const QUIT_TITLE: &str = "Quit Lectrice?";
-const QUIT_MESSAGE: &str = "An export is running. It will continue the next time you open Lectrice.";
+const EXPORT_MESSAGE: &str = "An export is running. It will continue the next time you open Lectrice.";
+const PHONE_MESSAGE: &str = "Your phone is using this computer for speech. It will carry on by itself.";
+const PARAGRAPH: &str = "\n\n";
 const QUIT_BUTTON: &str = "Quit";
 const CANCEL_BUTTON: &str = "Cancel";
 const EXIT_CODE: i32 = 0;
@@ -48,31 +52,38 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     api.prevent_close();
     let app = window.app_handle().clone();
     let host = app.state::<Arc<EngineHost>>().inner().clone();
+    let helper = app.try_state::<Arc<PhoneHelper>>().map(|helper| helper.inner().clone());
     // No services only during an engine reload; the quit waits for it.
     let running = host.services().map_or(0, |services| active_exports(&services));
-    info!(service = SERVICE, running_exports = running, "Window close requested");
-    if running == 0 {
-        quit(app, host);
+    let phone_connected = helper.as_ref().is_some_and(|helper| helper.has_active_session());
+    info!(service = SERVICE, running_exports = running, phone_connected, "Window close requested");
+    let lines: Vec<&str> =
+        [(running > 0, EXPORT_MESSAGE), (phone_connected, PHONE_MESSAGE)].into_iter().filter(|(show, _)| *show).map(|(_, line)| line).collect();
+    if lines.is_empty() {
+        quit(app, host, helper);
         return;
     }
     app.dialog()
-        .message(QUIT_MESSAGE)
+        .message(lines.join(PARAGRAPH))
         .title(QUIT_TITLE)
         .kind(MessageDialogKind::Warning)
         .parent(window)
         .buttons(MessageDialogButtons::OkCancelCustom(QUIT_BUTTON.into(), CANCEL_BUTTON.into()))
         .show(move |answer| {
-            info!(service = SERVICE, quit = answer, "Quit during an export answered");
+            info!(service = SERVICE, quit = answer, "Quit while busy answered");
             if answer {
-                quit(app, host);
+                quit(app, host, helper);
             }
         });
 }
 
-/// Exits once the core is shut down: a process that exits while the engine speaks is aborted by the engine's
-/// runtime. Off the main thread, so the window stays responsive meanwhile.
-fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>) {
+/// Exits once the phones were told and the core is shut down: a process that exits while the engine speaks is
+/// aborted by the engine's runtime. Off the main thread, so the window stays responsive meanwhile.
+fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, helper: Option<Arc<PhoneHelper>>) {
     std::thread::spawn(move || {
+        if let Some(helper) = helper {
+            helper.quit();
+        }
         host.shut_down();
         app.exit(EXIT_CODE);
     });

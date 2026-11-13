@@ -56,6 +56,8 @@ pub enum LinkId {
     Source,
     ModelDownloads,
     ThirdPartyLicenses,
+    /// Windows' Wi-Fi settings, where a network is set to Private (the phone helper's Public-network notice).
+    WindowsNetworkSettings,
 }
 
 impl LinkId {
@@ -65,6 +67,7 @@ impl LinkId {
             Self::Releases => Some("https://github.com/kia-salvati/lectrice-desktop/releases"),
             Self::Source => Some("https://github.com/kia-salvati/lectrice-desktop"),
             Self::ModelDownloads => Some("https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models"),
+            Self::WindowsNetworkSettings => Some("ms-settings:network-wifi"),
             Self::ThirdPartyLicenses => None,
         }
     }

@@ -4,6 +4,7 @@
 pub mod app_info;
 pub mod export;
 pub mod model;
+pub mod phone_helper;
 
 use lectrice_domain::{AppError, ErrorName};
 use serde::Serialize;
@@ -29,6 +30,17 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         model::model_activate,
         model::model_delete,
         model::model_setup_dismiss,
+        phone_helper::phone_helper_status,
+        phone_helper::phone_helper_set_enabled,
+        phone_helper::phone_helper_pair_start,
+        phone_helper::phone_helper_pair_cancel,
+        phone_helper::phone_helper_forget,
+        phone_helper::phone_helper_rename,
+        phone_helper::phone_helper_set_download_voices,
+        phone_helper::phone_helper_set_port,
+        phone_helper::phone_helper_dismiss_model_request,
+        phone_helper::phone_helper_dismiss_version_mismatch,
+        phone_helper::phone_helper_allow_this_network,
     ]
 }
 

@@ -100,7 +100,7 @@ pub fn startup_target(manifest: &Manifest, store: &BundleStore, prefs: &PrefsSto
 }
 
 fn target(store: &BundleStore, bundle: &Bundle) -> EngineTarget {
-    EngineTarget { bundle_id: bundle.id.clone(), choice: composition::engine_choice(store.bundle_dir(&bundle.id), bundle.variant) }
+    EngineTarget { bundle_id: bundle.id.clone(), choice: composition::engine_choice(store.bundle_dir(&bundle.id), bundle) }
 }
 
 impl VoiceModels {
@@ -132,9 +132,10 @@ impl VoiceModels {
                 active: active_bundle.as_deref() == Some(bundle.id.as_str()),
                 partial_bytes: self.store.partial_bytes(&bundle.id),
                 needed_bytes: self.installer.space_needed(bundle),
-                exports: exports.iter().filter(|(engine_id, _)| *engine_id == composition::engine_id(bundle.variant)).map(|(_, used)| used.clone()).collect(),
+                exports: exports.iter().filter(|(engine_id, _)| *engine_id == bundle.engine_id).map(|(_, used)| used.clone()).collect(),
                 bundle: bundle.clone(),
             })
+            .filter(|overview| !overview.bundle.retired || overview.installed || overview.partial_bytes > 0 || download.is_about(&overview.bundle.id))
             .collect();
         let free_bytes = self.space.available_bytes(self.store.root()).inspect_err(|error| warn!(service = SERVICE, error = %error, "Free space unknown")).ok();
         ModelOverview { bundles, active_bundle, engine: self.engine.status(), download, free_bytes, setup_dismissed: prefs.setup_dismissed }
@@ -204,8 +205,7 @@ impl VoiceModels {
         if self.prefs.get().active_bundle.as_deref() == Some(bundle_id) {
             return Err(AppError::new(ErrorName::RequestInvalid).with_detail(format!("bundle {bundle_id} is the active one")));
         }
-        let engine_id = composition::engine_id(bundle.variant);
-        let in_use: Vec<ExportUse> = self.unfinished_exports().into_iter().filter(|(id, _)| id == engine_id).map(|(_, used)| used).collect();
+        let in_use: Vec<ExportUse> = self.unfinished_exports().into_iter().filter(|(id, _)| *id == bundle.engine_id).map(|(_, used)| used).collect();
         if !in_use.is_empty() {
             info!(service = SERVICE, bundle_id, exports = in_use.len(), "Model delete refused: exports use it");
             return Ok(DeleteOutcome::InUse(in_use));

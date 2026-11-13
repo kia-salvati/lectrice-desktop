@@ -16,6 +16,9 @@ lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3
 lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
 lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
 lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
+# The phone helper link (file 24, C40/C41/C48). From the core's worktree until it is released; D20 switches it to
+# `{ git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }` with the others.
+lectrice-link = { path = "../lectrice-core-android/backend/crates/lectrice-link", features = ["server"] }
 
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["json", "env-filter"] }

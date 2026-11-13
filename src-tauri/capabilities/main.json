@@ -19,6 +19,17 @@
     "allow-model-import",
     "allow-model-activate",
     "allow-model-delete",
-    "allow-model-setup-dismiss"
+    "allow-model-setup-dismiss",
+    "allow-phone-helper-status",
+    "allow-phone-helper-set-enabled",
+    "allow-phone-helper-pair-start",
+    "allow-phone-helper-pair-cancel",
+    "allow-phone-helper-forget",
+    "allow-phone-helper-rename",
+    "allow-phone-helper-set-download-voices",
+    "allow-phone-helper-set-port",
+    "allow-phone-helper-dismiss-model-request",
+    "allow-phone-helper-dismiss-version-mismatch",
+    "allow-phone-helper-allow-this-network"
   ]
 }

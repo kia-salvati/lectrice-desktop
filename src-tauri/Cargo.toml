@@ -26,6 +26,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 http-body-util = "=0.1.5"
 tokio = { workspace = true, features = ["sync"] }
 serde.workspace = true
+lectrice-link.workspace = true
 
 [build-dependencies]
 tauri-build = { version = "=2.7.3", features = [] }
@@ -34,6 +35,9 @@ tauri-build = { version = "=2.7.3", features = [] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 serde_json.workspace = true
+# The phone's side of the link, for the helper's end-to-end tests over loopback.
+lectrice-link = { workspace = true, features = ["client", "testing"] }
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true
