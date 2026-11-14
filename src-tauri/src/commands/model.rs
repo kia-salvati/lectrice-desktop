@@ -23,25 +23,38 @@ type Models<'a> = State<'a, Arc<VoiceModels>>;
 
 #[tauri::command]
 pub async fn model_status(models: Models<'_>) -> CommandResult<ModelStatusDto> {
-    Ok(models.overview().into())
+    let models = models.inner().clone();
+    blocking(move || Ok(models.overview().into())).await
 }
 
 #[tauri::command]
 pub async fn model_download_start(models: Models<'_>, bundle_id: String) -> CommandResult<ModelStatusDto> {
-    models.download(&bundle_id)?;
-    Ok(models.overview().into())
+    let models = models.inner().clone();
+    blocking(move || {
+        models.download(&bundle_id)?;
+        Ok(models.overview().into())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn model_download_pause(models: Models<'_>) -> CommandResult<ModelStatusDto> {
-    models.pause();
-    Ok(models.overview().into())
+    let models = models.inner().clone();
+    blocking(move || {
+        models.pause();
+        Ok(models.overview().into())
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn model_download_cancel(models: Models<'_>) -> CommandResult<ModelStatusDto> {
-    models.cancel()?;
-    Ok(models.overview().into())
+    let models = models.inner().clone();
+    blocking(move || {
+        models.cancel()?;
+        Ok(models.overview().into())
+    })
+    .await
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -71,24 +84,30 @@ pub async fn model_import(app: AppHandle, models: Models<'_>, kind: ImportKind) 
     })
     .await?;
     let Some(path) = picked else { return Ok(None) };
-    models.import(path)?;
-    Ok(Some(models.overview().into()))
+    let models = models.inner().clone();
+    blocking(move || {
+        models.import(path)?;
+        Ok(Some(models.overview().into()))
+    })
+    .await
 }
 
 /// Waits for the engine load (seconds).
 #[tauri::command]
 pub async fn model_activate(models: Models<'_>, bundle_id: String) -> CommandResult<ModelStatusDto> {
-    let worker = models.inner().clone();
-    blocking(move || worker.activate(&bundle_id)).await?;
-    Ok(models.overview().into())
+    let models = models.inner().clone();
+    blocking(move || {
+        models.activate(&bundle_id)?;
+        Ok(models.overview().into())
+    })
+    .await
 }
 
 /// Waits for an engine switch under way, then removes a few hundred MB of files.
 #[tauri::command]
 pub async fn model_delete(models: Models<'_>, bundle_id: String) -> CommandResult<ModelDeleteDto> {
-    let worker = models.inner().clone();
-    let outcome = blocking(move || worker.delete(&bundle_id)).await?;
-    let status = models.overview().into();
+    let models = models.inner().clone();
+    let (outcome, status) = blocking(move || Ok((models.delete(&bundle_id)?, models.overview().into()))).await?;
     Ok(match outcome {
         DeleteOutcome::Deleted => ModelDeleteDto { deleted: true, blocking_exports: Vec::new(), status },
         DeleteOutcome::InUse(exports) => ModelDeleteDto { deleted: false, blocking_exports: exports.into_iter().map(ExportUseDto::from).collect(), status },
@@ -97,8 +116,12 @@ pub async fn model_delete(models: Models<'_>, bundle_id: String) -> CommandResul
 
 #[tauri::command]
 pub async fn model_setup_dismiss(models: Models<'_>) -> CommandResult<ModelStatusDto> {
-    models.dismiss_setup()?;
-    Ok(models.overview().into())
+    let models = models.inner().clone();
+    blocking(move || {
+        models.dismiss_setup()?;
+        Ok(models.overview().into())
+    })
+    .await
 }
 
 /// Sends every change to the window as the `model-status` event.
@@ -139,6 +162,9 @@ pub struct BundleDto {
     partial_bytes: u64,
     needed_bytes: u64,
     used_by_exports: Vec<ExportUseDto>,
+    voice_count: usize,
+    /// The folder an unpacked bundle has ("Import a folder").
+    folder_name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -194,7 +220,7 @@ impl From<ModelOverview> for ModelStatusDto {
 
 impl From<BundleOverview> for BundleDto {
     fn from(overview: BundleOverview) -> Self {
-        let BundleOverview { bundle, installed, active, partial_bytes, needed_bytes, exports } = overview;
+        let BundleOverview { bundle, installed, active, partial_bytes, needed_bytes, exports, voice_count } = overview;
         Self {
             id: bundle.id,
             variant: bundle.variant,
@@ -207,6 +233,8 @@ impl From<BundleOverview> for BundleDto {
             partial_bytes,
             needed_bytes,
             used_by_exports: exports.into_iter().map(ExportUseDto::from).collect(),
+            voice_count,
+            folder_name: bundle.archive_root,
         }
     }
 }

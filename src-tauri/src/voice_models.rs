@@ -38,6 +38,7 @@ pub struct BundleOverview {
     pub needed_bytes: u64,
     /// Unfinished exports made with this bundle's engine.
     pub exports: Vec<ExportUse>,
+    pub voice_count: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +67,8 @@ pub struct VoiceModelsDeps {
     pub engine: Arc<EngineHost>,
     pub sink: Arc<dyn StatusSink>,
     pub settings: InstallerSettings,
+    /// How many voices a bundle offers (the speech adapter knows; every bundle has the same ones).
+    pub voice_count: usize,
 }
 
 pub struct VoiceModels {
@@ -75,6 +78,7 @@ pub struct VoiceModels {
     space: Arc<dyn FreeSpace>,
     engine: Arc<EngineHost>,
     sink: Arc<dyn StatusSink>,
+    voice_count: usize,
     /// One activate or delete at a time (a click and a finished install can race), so the saved active bundle is
     /// always the one whose engine loads last, and a bundle being activated isn't deleted.
     switching: Mutex<()>,
@@ -105,11 +109,11 @@ fn target(store: &BundleStore, bundle: &Bundle) -> EngineTarget {
 
 impl VoiceModels {
     pub fn start(deps: VoiceModelsDeps) -> AppResult<Arc<Self>> {
-        let VoiceModelsDeps { manifest, store, prefs, source, space, engine, sink, settings } = deps;
+        let VoiceModelsDeps { manifest, store, prefs, source, space, engine, sink, settings, voice_count } = deps;
         let events = Arc::new(InstallerEvents { models: OnceLock::new() });
         let installer =
             ModelInstaller::new(InstallerDeps { manifest, store: store.clone(), source, space: space.clone(), observer: events.clone(), settings })?;
-        let models = Arc::new(Self { installer, store, prefs, space, engine, sink, switching: Mutex::new(()) });
+        let models = Arc::new(Self { installer, store, prefs, space, engine, sink, voice_count, switching: Mutex::new(()) });
         // Set before any job can run: none starts until a command arrives.
         let _ = events.models.set(Arc::downgrade(&models));
         Ok(models)
@@ -133,6 +137,7 @@ impl VoiceModels {
                 partial_bytes: self.store.partial_bytes(&bundle.id),
                 needed_bytes: self.installer.space_needed(bundle),
                 exports: exports.iter().filter(|(engine_id, _)| *engine_id == bundle.engine_id).map(|(_, used)| used.clone()).collect(),
+                voice_count: self.voice_count,
                 bundle: bundle.clone(),
             })
             .filter(|overview| !overview.bundle.retired || overview.installed || overview.partial_bytes > 0 || download.is_about(&overview.bundle.id))

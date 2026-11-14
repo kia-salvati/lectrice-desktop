@@ -21,6 +21,7 @@ const SMALL: &str = "fake-int8";
 /// Retired, with the same model file name as SMALL.
 const OLD: &str = "fake-old-int8";
 const WAIT: Duration = Duration::from_secs(20);
+const VOICE_COUNT: usize = 3;
 
 struct NoNetwork;
 
@@ -102,6 +103,7 @@ impl Setup {
             engine,
             sink: Arc::new(Recorder(Mutex::new(sender))),
             settings: InstallerSettings::default(),
+            voice_count: VOICE_COUNT,
         })
         .unwrap();
         Self { root, models, overviews, folders: vec![full_folder, small_folder, old_folder] }

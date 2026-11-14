@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 
 const BUILTIN: &str = include_str!("manifest.json");
+/// The page where the official bundles can be downloaded by hand ("Import a model…").
+pub const MODEL_DOWNLOADS_PAGE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models";
 const PATH_SEPARATOR: char = '/';
 
 /// Which build of Kokoro a bundle holds. `Fp32` is the official model file; the others are named `model.int8.onnx`.

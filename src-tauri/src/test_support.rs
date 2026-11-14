@@ -45,7 +45,9 @@ pub fn folders(root: &TempDir) -> DesktopFolders {
 }
 
 pub fn start(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, engine: Option<&EngineChoice>) -> AppResult<Core> {
-    composition::start(&folders(root), pdf_reader(), Arc::new(ffmpeg), engine)
+    let folders = folders(root);
+    folders.create_all()?;
+    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), engine)
 }
 
 pub const ORIGIN: &str = "tauri://localhost";

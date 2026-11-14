@@ -105,7 +105,7 @@ fn finished_file(services: &Services, export_id: &str) -> AppResult<(AudioExport
             Ok((export, path))
         }
         (ExportStatus::Done, Some(ExportLocation::Shared { .. })) => {
-            Err(AppError::new(ErrorName::ExportNotFound).with_detail(format!("export {export_id} was already saved outside Lectrice")))
+            Err(AppError::new(ErrorName::RequestInvalid).with_detail(format!("export {export_id} was already saved outside Lectrice")))
         }
         _ => Err(not_ready(&export)),
     }

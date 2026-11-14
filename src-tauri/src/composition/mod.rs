@@ -12,6 +12,7 @@ use lectrice_app::exports::ExportSettings;
 use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with, purge_removed_at_start};
 use lectrice_app::speech::ReadAheadSettings;
 use lectrice_app::{RequestContext, UseCase};
+use lectrice_desktop_infra::fs_util::{BYTES_PER_MB, elapsed_ms};
 use lectrice_desktop_infra::link::{FsIdentityStore, FsPeerStore, HelperSettingsStore};
 use lectrice_desktop_infra::models::{
     Bundle, BundleStore, DiskFreeSpace, HttpModelSource, HttpSettings, InstallerSettings, Manifest, ModelVariant, PrefsStore,
@@ -29,15 +30,14 @@ use tracing::{info, warn};
 
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
 use crate::phone_helper::{
-    self, BundleEngineLoader, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps, HelperTimings, PhoneHelper, PhoneHelperDeps,
-    PhoneModelDownloads,
+    self, BundleEngineLoader, BundleEngineTraits, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps, HelperTimings, PhoneHelper,
+    PhoneHelperDeps, PhoneModelDownloads,
 };
 use crate::voice_models::{StatusSink, VoiceModels, VoiceModelsDeps};
 
 const SERVICE: &str = "composition";
 /// The request id of the calls the app makes on its own while starting.
 const STARTUP_REQUEST_ID: &str = "startup";
-const BYTES_PER_MB: u64 = 1024 * 1024;
 /// Parsed documents kept in memory (a book's `document.json` is a few hundred KB to a few MB).
 const DOCUMENT_CACHE_CAPACITY: usize = 4;
 const READ_AHEAD_MINUTES: u32 = 10;
@@ -50,7 +50,7 @@ const MIN_ENGINE_THREADS: usize = 2;
 const MAX_ENGINE_THREADS: usize = 8;
 /// Debug builds only: a model folder to use instead of an installed bundle (the fp32 bundle).
 const DEV_MODEL_DIR_VARIABLE: &str = "LECTRICE_DEV_MODEL_DIR";
-/// Android file 01 §3.4.
+/// The same download timeouts as the Android app.
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The only identifying header the downloader sends: the product and its version.
@@ -76,7 +76,17 @@ pub fn voice_models(model_folder: ModelFolder, engine: Arc<EngineHost>, sink: Ar
     let ModelFolder { manifest, store, prefs } = model_folder;
     let user_agent = format!("{USER_AGENT_PRODUCT}/{app_version}");
     let source = Arc::new(HttpModelSource::new(HttpSettings { user_agent, connect_timeout: DOWNLOAD_CONNECT_TIMEOUT, read_timeout: DOWNLOAD_READ_TIMEOUT })?);
-    VoiceModels::start(VoiceModelsDeps { manifest, store, prefs, source, space: Arc::new(DiskFreeSpace), engine, sink, settings: InstallerSettings::default() })
+    VoiceModels::start(VoiceModelsDeps {
+        manifest,
+        store,
+        prefs,
+        source,
+        space: Arc::new(DiskFreeSpace),
+        engine,
+        sink,
+        settings: InstallerSettings::default(),
+        voice_count: KokoroSpeechEngine::VOICE_COUNT,
+    })
 }
 
 /// The phone helper over the desktop's engine host, its installed bundles and the OS adapters. It lends the loaded
@@ -86,6 +96,7 @@ pub fn phone_helper(
     engine: Arc<EngineHost>,
     models: Arc<VoiceModels>,
     store: Arc<BundleStore>,
+    manifest: Manifest,
     sink: Arc<dyn phone_helper::StatusSink>,
     app_version: &str,
 ) -> AppResult<Arc<PhoneHelper>> {
@@ -93,7 +104,8 @@ pub fn phone_helper(
         lender: engine.clone(),
         loader: Arc::new(InstalledBundles { store }),
         memory: platform::system_memory(),
-        manifest: Manifest::builtin()?,
+        manifest: manifest.clone(),
+        traits: BundleEngineTraits { frontend_revision: KokoroSpeechEngine::REVISION.into(), sample_rate: KokoroSpeechEngine::SAMPLE_RATE },
         idle_unload: HELPER_ENGINE_IDLE,
     });
     let default_computer_name =
@@ -105,7 +117,7 @@ pub fn phone_helper(
         engines: Arc::new(engines),
         gate: engine.storage().cpu_gate().clone(),
         platform: platform::helper_platform(),
-        manifest: Manifest::builtin()?,
+        manifest,
         downloads: models,
         sink,
         app_version: app_version.to_string(),
@@ -216,7 +228,6 @@ impl Storage {
     }
 }
 
-/// Which model bundle to load.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineChoice {
     pub model_dir: PathBuf,
@@ -345,11 +356,10 @@ pub struct Core {
     pub engine: EngineLoad,
 }
 
-/// Creates the folders, opens the storage, loads the engine if one is chosen, purges the books whose undo window a
-/// quit ended, and continues the exports a quit interrupted.
+/// Opens the storage in the (created) folders, loads the engine if one is chosen, purges the books whose undo window
+/// a quit ended, and continues the exports a quit interrupted.
 pub fn start(folders: &DesktopFolders, pdf_source: Arc<PdfiumTextSource>, ffmpeg: Arc<dyn FfmpegLocator>, engine: Option<&EngineChoice>) -> AppResult<Core> {
     let started = Instant::now();
-    folders.create_all()?;
     let storage = Storage::open(folders, pdf_source, ffmpeg)?;
     let engine = load_chosen_engine(engine);
     let services = assemble_services(&storage, engine.engine())?;
@@ -394,10 +404,6 @@ fn engine_threads(logical_cpus: usize) -> u32 {
 
 fn upload_max_bytes() -> usize {
     usize::try_from(UPLOAD_MAX_MB * BYTES_PER_MB).unwrap_or(usize::MAX)
-}
-
-fn elapsed_ms(started: Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

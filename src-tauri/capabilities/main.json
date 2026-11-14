@@ -1,10 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: Tauri's core and the app's own commands. Dialogs open from Rust, never from the page.",
+  "description": "The main window: Tauri events (the page only listens) and the app's own commands. Dialogs open from Rust, never from the page.",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:event:default",
     "allow-app-info",
     "allow-open-link",
     "allow-licenses",

@@ -32,6 +32,8 @@ interface BundleStatus {
   partialBytes: number;         // already downloaded (a paused download), else 0
   neededBytes: number;          // free space a download needs now: left to fetch + installed + 200 MB
   usedByExports: ExportUse[];   // unfinished exports made with this bundle's engine
+  voiceCount: number;           // how many voices the bundle offers
+  folderName: string;           // the folder an unpacked bundle has ("Import a folder")
 }
 
 type EngineStatus =

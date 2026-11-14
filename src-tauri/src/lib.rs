@@ -15,10 +15,12 @@ pub mod voice_models;
 use std::sync::Arc;
 
 use axum::http::HeaderValue;
+use lectrice_api::error::cause_chain;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, LicenseBundle, logging};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use tauri::{App, Manager, WebviewWindowBuilder};
-use tracing::info;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tracing::{error, info};
 
 use crate::bridge::Bridge;
 use crate::commands::model::EventSink;
@@ -29,6 +31,9 @@ use crate::export_files::ExportFiles;
 
 const SERVICE: &str = "shell";
 const MAIN_WINDOW: &str = "main";
+const FAILED_START_EXIT_CODE: i32 = 1;
+const FAILED_START_TITLE: &str = "Lectrice couldn't start";
+const FAILED_START_CLOSING: &str = "Lectrice will close now.";
 
 /// The app without its context: plugins, the bridge, the commands, setup and the window events.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
@@ -44,12 +49,38 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
             });
         })
         .invoke_handler(commands::handler())
-        .setup(|app| Ok(setup(app)?))
+        .setup(|app| {
+            if let Err(error) = setup(app) {
+                report_failed_start(app, &error);
+            }
+            Ok(())
+        })
         .on_window_event(lifecycle::on_window_event)
 }
 
 pub fn run() {
-    builder().run(tauri::generate_context!()).expect("the Lectrice window failed to start");
+    if let Err(error) = builder().run(tauri::generate_context!()) {
+        error!(service = SERVICE, error = %error, "The app's event loop failed");
+        eprintln!("Lectrice failed to start: {error}");
+        std::process::exit(FAILED_START_EXIT_CODE);
+    }
+}
+
+/// Windows release builds have no console, so a failed start is logged (when the log is open) and shown in a native
+/// dialog; closing it quits. No window opens, so nothing reaches the half-built state.
+fn report_failed_start(app: &App, failure: &AppError) {
+    let name = failure.primary();
+    let detail = failure.detail().unwrap_or_default();
+    let cause = cause_chain(failure);
+    error!(service = SERVICE, error.name = name.as_str(), error.code = name.spec().code, detail, cause, "Lectrice failed to start");
+    eprintln!("Lectrice failed to start: {failure} ({cause})");
+    let handle = app.handle().clone();
+    app.dialog()
+        .message(format!("{} ({}) {FAILED_START_CLOSING}", name.spec().description, name.as_str()))
+        .title(FAILED_START_TITLE)
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::Ok)
+        .show(move |_| handle.exit(FAILED_START_EXIT_CODE));
 }
 
 /// The core is built before the window opens, so the bridge has a router for the page's first request.
@@ -79,9 +110,10 @@ fn setup(app: &mut App) -> AppResult<()> {
     app.manage(Arc::new(ExportFiles::new(engine.clone())));
     let sink = Arc::new(EventSink { app: app.handle().clone() });
     let bundle_store = model_folder.store.clone();
+    let manifest = model_folder.manifest.clone();
     let models = composition::voice_models(model_folder, engine.clone(), sink, &version)?;
     let phone_events = Arc::new(PhoneHelperEvents { app: app.handle().clone() });
-    app.manage(composition::phone_helper(&folders, engine.clone(), models.clone(), bundle_store, phone_events, &version)?);
+    app.manage(composition::phone_helper(&folders, engine.clone(), models.clone(), bundle_store, manifest, phone_events, &version)?);
     app.manage(models);
     app.manage(engine);
 

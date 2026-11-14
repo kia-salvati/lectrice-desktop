@@ -71,7 +71,8 @@ pub async fn phone_helper_rename(helper: Helper<'_>, name: String) -> CommandRes
 
 #[tauri::command]
 pub async fn phone_helper_set_download_voices(helper: Helper<'_>, on: bool) -> CommandResult<()> {
-    Ok(helper.set_download_voices(on)?)
+    let helper = helper.inner().clone();
+    blocking(move || helper.set_download_voices(on)).await
 }
 
 #[tauri::command]

@@ -9,7 +9,7 @@ use crate::commands::CommandError;
 fn overview(download: InstallState, engine: EngineStatus) -> ModelOverview {
     let bundle = Manifest::builtin().unwrap().bundle("kokoro-en-v1_0-fast").unwrap().clone();
     let exports = vec![ExportUse { export_id: "e1".into(), title: "Quarterly Notes".into() }];
-    let bundles = vec![BundleOverview { bundle, installed: true, active: true, partial_bytes: 0, needed_bytes: 505, exports }];
+    let bundles = vec![BundleOverview { bundle, installed: true, active: true, partial_bytes: 0, needed_bytes: 505, exports, voice_count: 28 }];
     ModelOverview { bundles, active_bundle: Some("kokoro-en-v1_0-fast".into()), engine, download, free_bytes: Some(1000), setup_dismissed: false }
 }
 
@@ -44,7 +44,9 @@ fn the_status_has_bundles_engine_and_download() {
                 "active": true,
                 "partialBytes": 0,
                 "neededBytes": 505,
-                "usedByExports": [{ "exportId": "e1", "title": "Quarterly Notes" }]
+                "usedByExports": [{ "exportId": "e1", "title": "Quarterly Notes" }],
+                "voiceCount": 28,
+                "folderName": "kokoro-lectrice-q8-multi-lang-v1_0"
             }],
             "activeBundleId": "kokoro-en-v1_0-fast",
             "engine": { "state": "ready", "bundleId": "kokoro-en-v1_0-fast" },
