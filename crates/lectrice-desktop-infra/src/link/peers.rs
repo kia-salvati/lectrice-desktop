@@ -1,6 +1,7 @@
 //! The paired phones (`<data>/link/peers.json`): public keys and names only, at most `MAX_PAIRED_PHONES`, written
 //! atomically and readable by the user only. Pairing a ninth phone drops the one seen least recently.
 
+use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -10,13 +11,13 @@ use lectrice_link::{LinkError, LinkResult, PeerId, PeerRecord, PeerStore};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use super::hex;
-use crate::models::store::io_error;
+use super::KEY_BYTES;
+use crate::fs_util::io_error;
+use crate::hex;
 use crate::platform::{create_private_dir, write_private_file};
 
 const SERVICE: &str = "link_peers";
 const PEERS_FILE: &str = "peers.json";
-const KEY_BYTES: usize = 32;
 
 /// A paired phone and when it was paired and last connected (Unix seconds).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,20 +46,30 @@ pub struct FsPeerStore {
     dir: PathBuf,
     clock: Arc<dyn Clock>,
     phones: Mutex<Vec<PairedPhone>>,
+    /// The file exists but couldn't be read: it is never overwritten, so the phones come back once it can be.
+    unreadable: bool,
 }
 
 impl FsPeerStore {
-    /// A missing file is no phones; a damaged one too (logged): the phones then pair again.
+    /// A missing file is no phones; a damaged one too (logged): the phones then pair again. A file that can't be
+    /// read (permissions, a locked file) is also no phones for now, but nothing is saved over it.
     pub fn open(link_dir: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Self {
         let dir = link_dir.into();
-        let phones = match std::fs::read(dir.join(PEERS_FILE)) {
-            Ok(bytes) => parse(&bytes).unwrap_or_else(|| {
-                warn!(service = SERVICE, "Paired phones file is damaged; starting with none");
-                Vec::new()
-            }),
-            Err(_) => Vec::new(),
+        let (phones, unreadable) = match std::fs::read(dir.join(PEERS_FILE)) {
+            Ok(bytes) => {
+                let phones = parse(&bytes).unwrap_or_else(|| {
+                    warn!(service = SERVICE, "Paired phones file is damaged; starting with none");
+                    Vec::new()
+                });
+                (phones, false)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (Vec::new(), false),
+            Err(error) => {
+                warn!(service = SERVICE, error = %error, "Cannot read the paired phones file; pairing is off until it can be read");
+                (Vec::new(), true)
+            }
         };
-        Self { dir, clock, phones: Mutex::new(phones) }
+        Self { dir, clock, phones: Mutex::new(phones), unreadable }
     }
 
     /// Oldest pairing first.
@@ -86,6 +97,9 @@ impl FsPeerStore {
     }
 
     fn change(&self, edit: impl FnOnce(&mut Vec<PairedPhone>)) -> AppResult<()> {
+        if self.unreadable {
+            return Err(AppError::new(ErrorName::StorageFailed).with_detail("the paired phones file can't be read, so it isn't overwritten"));
+        }
         let mut phones = self.lock();
         let mut next = phones.clone();
         edit(&mut next);
@@ -164,8 +178,9 @@ impl PeerStore for FsPeerStore {
     }
 }
 
+/// The store's own error rides inside, so the shell can still answer its name (`StorageFull`).
 fn storage_error(error: AppError) -> LinkError {
-    LinkError::Io(std::io::Error::other(error.to_string()))
+    LinkError::Io(io::Error::other(error))
 }
 
 #[cfg(test)]
@@ -252,6 +267,22 @@ mod tests {
         std::fs::write(root.path().join(PEERS_FILE), b"[{\"oops\"").unwrap();
 
         assert!(store(root.path()).list().is_empty());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_saved_over() {
+        let root = tempfile::tempdir().unwrap();
+        // A folder in the file's place: reading it fails with something other than "not found".
+        std::fs::create_dir(root.path().join(PEERS_FILE)).unwrap();
+        let peers = store(root.path());
+
+        let error = peers.put(phone(1)).unwrap_err();
+
+        assert!(peers.list().is_empty());
+        let LinkError::Io(io) = error else { panic!("expected the store's error inside an I/O error") };
+        let inner = io.get_ref().and_then(|inner| inner.downcast_ref::<AppError>()).unwrap();
+        assert_eq!(inner.primary(), ErrorName::StorageFailed);
+        assert!(root.path().join(PEERS_FILE).is_dir());
     }
 
     #[test]

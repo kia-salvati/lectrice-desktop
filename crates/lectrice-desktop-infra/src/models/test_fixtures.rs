@@ -9,8 +9,9 @@ use bzip2::write::BzEncoder;
 use sha2::{Digest, Sha256};
 use tar::{Builder, EntryType, Header};
 
-use super::files::{FilesDigest, hex};
+use super::files::FilesDigest;
 use super::manifest::{Bundle, Manifest, ModelVariant};
+use crate::hex::encode as hex;
 
 pub const ROOT: &str = "fake-bundle";
 pub const BUNDLE_ID: &str = "fake-fp32";

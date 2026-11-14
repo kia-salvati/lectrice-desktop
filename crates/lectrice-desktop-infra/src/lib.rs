@@ -3,6 +3,8 @@
 pub mod exporter;
 pub mod file_move;
 pub mod folders;
+pub mod fs_util;
+pub mod hex;
 pub mod licenses;
 pub mod link;
 pub mod logging;

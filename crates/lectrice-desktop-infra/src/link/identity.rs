@@ -1,5 +1,5 @@
 //! This computer's X25519 static key (`<data>/link/identity.key`): created on the first helper start, readable by
-//! the user only (desktop phone-helper spec §4). Phones pin its public key, so it must survive restarts. On Linux the
+//! the user only. Phones pin its public key, so it must survive restarts. On Linux the
 //! file is 0600 in a 0700 folder; on Windows it is also wrapped with the user's DPAPI key (`platform::seal_key`).
 
 use std::fs;
@@ -10,13 +10,12 @@ use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_link::StaticKeys;
 use tracing::{info, warn};
 
-use crate::models::store::io_error;
+use super::KEY_BYTES;
+use crate::fs_util::io_error;
 use crate::platform::{create_private_dir, make_private_file, open_key, seal_key, write_private_file};
 
 const SERVICE: &str = "link_identity";
 const IDENTITY_FILE: &str = "identity.key";
-/// An X25519 private key.
-const KEY_BYTES: usize = 32;
 
 pub struct FsIdentityStore {
     dir: PathBuf,

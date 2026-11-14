@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use lectrice_domain::AppResult;
 
-use crate::models::store::io_error;
+use crate::fs_util::io_error;
 use crate::platform::make_private_file;
 
 /// Added to the target's name while a copy to another disk is under way, so a half-written file never has the name.
@@ -26,8 +26,7 @@ pub enum Moved {
 /// Errors are `StorageFull` or `StorageFailed`; their details name no path (a user's path can carry a book title).
 ///
 /// The file is made the user's only first (0600 on Linux; a rename and a copy both keep that), so a book saved into a
-/// folder other users can open, like a shared `~/Music`, isn't theirs to read unless the user says so (security
-/// review S11).
+/// folder other users can open, like a shared `~/Music`, isn't theirs to read unless the user says so.
 pub fn move_file(from: &Path, to: &Path) -> AppResult<Moved> {
     make_private_file(from).map_err(|error| io_error(error, "cannot make the export file private".into()))?;
     match fs::rename(from, to) {

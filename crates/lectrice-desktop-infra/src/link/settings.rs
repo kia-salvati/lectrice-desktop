@@ -1,5 +1,5 @@
 //! The phone helper's settings (`<data>/link/settings.json`), kept apart from the voice-model prefs. Off by default;
-//! `allowed_networks` are the networks the user turned the helper on for (security review S5).
+//! `allowed_networks` are the networks the user turned the helper on for.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -8,7 +8,7 @@ use lectrice_domain::AppResult;
 use lectrice_link::limits::DEFAULT_PORT;
 use serde::{Deserialize, Serialize};
 
-use crate::models::store::{io_error, read_json, write_json};
+use crate::fs_util::{io_error, read_json, write_json};
 use crate::platform::create_private_dir;
 
 const SETTINGS_FILE: &str = "settings.json";

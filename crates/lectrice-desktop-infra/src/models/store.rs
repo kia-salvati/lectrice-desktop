@@ -6,18 +6,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use lectrice_domain::{AppError, AppResult, ErrorName};
-use serde::de::DeserializeOwned;
+use lectrice_domain::AppResult;
 use serde::{Deserialize, Serialize};
 
 use super::manifest::{Bundle, Manifest, ModelVariant};
+use crate::fs_util::{io_error, read_json, write_json};
 
 const INSTALLED_FILE: &str = "installed.json";
 const DOWNLOAD_SUFFIX: &str = ".download";
 const UNPACK_SUFFIX: &str = ".unpack";
 const OLD_SUFFIX: &str = ".old";
 const PART_FILE: &str = "archive.part";
-const TEMP_EXTENSION: &str = "tmp";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -131,30 +130,6 @@ impl BundleStore {
     }
 }
 
-/// `StorageFull` when the disk (or the user's disk quota) is full, `StorageFailed` otherwise.
-pub fn io_error(error: io::Error, detail: String) -> AppError {
-    let name = if is_out_of_space(&error) { ErrorName::StorageFull } else { ErrorName::StorageFailed };
-    AppError::new(name).with_detail(detail).with_source(error)
-}
-
-pub fn is_out_of_space(error: &io::Error) -> bool {
-    matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded)
-}
-
-pub fn read_json<T: DeserializeOwned>(path: &Path) -> AppResult<T> {
-    let bytes = fs::read(path).map_err(|error| io_error(error, format!("cannot read {}", path.display())))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|error| AppError::new(ErrorName::StorageFailed).with_detail(format!("{} is not valid", path.display())).with_source(error))
-}
-
-/// Written to a temporary file first and renamed, so a crash never leaves half a file.
-pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
-    let bytes = serde_json::to_vec_pretty(value).map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot encode JSON").with_source(error))?;
-    let temp = path.with_extension(TEMP_EXTENSION);
-    fs::write(&temp, bytes).map_err(|error| io_error(error, format!("cannot write {}", temp.display())))?;
-    rename(&temp, path)
-}
-
 fn rename(from: &Path, to: &Path) -> AppResult<()> {
     fs::rename(from, to).map_err(|error| io_error(error, format!("cannot move {} to {}", from.display(), to.display())))
 }
@@ -182,14 +157,6 @@ fn unix_now() -> u64 {
 mod tests {
     use super::*;
     use crate::models::test_fixtures::fake_manifest;
-
-    #[test]
-    fn a_full_disk_or_quota_is_storage_full() {
-        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded] {
-            assert_eq!(io_error(io::Error::from(kind), "x".into()).primary(), ErrorName::StorageFull, "{kind:?}");
-        }
-        assert_eq!(io_error(io::Error::from(io::ErrorKind::PermissionDenied), "x".into()).primary(), ErrorName::StorageFailed);
-    }
 
     fn store(root: &tempfile::TempDir) -> BundleStore {
         BundleStore::new(root.path())

@@ -1,5 +1,5 @@
 //! Gets a voice-model bundle onto disk: download (resumable, checked), or import from an archive or a folder; one job
-//! at a time, on its own thread. The state machine mirrors Android's (`android-logic/01` §3.3).
+//! at a time, on its own thread. The state machine mirrors Android's.
 //!
 //! `Starting → Downloading ⇄ Paused`, `Downloading → WaitingForNetwork → Downloading` (network errors, backoff),
 //! `Downloading (retrying) → Failed` (damaged twice), `→ NoSpace`, then `Checking → Unpacking → Idle` with the bundle
@@ -19,10 +19,10 @@ use super::space::FreeSpace;
 use super::store::{BundleStore, InstallSource};
 use super::unpack::unpack_archive;
 use super::{download, import};
+use crate::fs_util::{BYTES_PER_MB, elapsed_ms};
 
 const SERVICE: &str = "model_installer";
 const THREAD_NAME: &str = "model-installer";
-const BYTES_PER_MB: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallState {
@@ -145,7 +145,7 @@ pub struct InstallerSettings {
 }
 
 impl Default for InstallerSettings {
-    /// Android file 01 §3.2, §3.4.
+    /// The same limits as the Android app's installer.
     fn default() -> Self {
         Self {
             space_margin_bytes: 200 * BYTES_PER_MB,
@@ -479,10 +479,6 @@ impl Shared {
 
 fn busy() -> AppError {
     AppError::new(ErrorName::RequestInvalid).with_detail("another model download or import is running")
-}
-
-pub(super) fn elapsed_ms(started: Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

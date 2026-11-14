@@ -1,0 +1,91 @@
+//! File helpers every adapter shares: the registry's storage errors, JSON files written whole, file hashes and
+//! elapsed times for the logs.
+
+use std::fs;
+use std::io::{self, Read};
+use std::path::Path;
+use std::time::Instant;
+
+use lectrice_domain::{AppError, AppResult, ErrorName};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
+
+use crate::platform::write_private_file;
+
+pub const BYTES_PER_MB: u64 = 1024 * 1024;
+const HASH_BUFFER_BYTES: usize = 1024 * 1024;
+
+/// `StorageFull` when the disk (or the user's disk quota) is full, `StorageFailed` otherwise.
+pub fn io_error(error: io::Error, detail: String) -> AppError {
+    let name = if is_out_of_space(&error) { ErrorName::StorageFull } else { ErrorName::StorageFailed };
+    AppError::new(name).with_detail(detail).with_source(error)
+}
+
+pub fn is_out_of_space(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded)
+}
+
+pub fn read_json<T: DeserializeOwned>(path: &Path) -> AppResult<T> {
+    let bytes = fs::read(path).map_err(|error| io_error(error, format!("cannot read {}", path.display())))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|error| AppError::new(ErrorName::StorageFailed).with_detail(format!("{} is not valid", path.display())).with_source(error))
+}
+
+/// Written to a temporary file first and renamed, so a crash never leaves half a file.
+pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot encode JSON").with_source(error))?;
+    write_private_file(path, &bytes).map_err(|error| io_error(error, format!("cannot write {}", path.display())))
+}
+
+/// Hashes what's left to read; also returns how many bytes that was.
+pub fn hash_reader(reader: &mut impl Read) -> io::Result<(Sha256, u64)> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; HASH_BUFFER_BYTES];
+    let mut done = 0;
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            return Ok((hasher, done));
+        }
+        hasher.update(&buffer[..read]);
+        done += read as u64;
+    }
+}
+
+pub fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_disk_or_quota_is_storage_full() {
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded] {
+            assert_eq!(io_error(io::Error::from(kind), "x".into()).primary(), ErrorName::StorageFull, "{kind:?}");
+        }
+        assert_eq!(io_error(io::Error::from(io::ErrorKind::PermissionDenied), "x".into()).primary(), ErrorName::StorageFailed);
+    }
+
+    #[test]
+    fn json_is_written_whole_and_read_back() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("value.json");
+
+        write_json(&path, &vec![1, 2, 3]).unwrap();
+
+        assert_eq!(read_json::<Vec<u32>>(&path).unwrap(), [1, 2, 3]);
+        let names: Vec<String> = fs::read_dir(root.path()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(names, ["value.json"], "no temporary file left behind");
+    }
+
+    #[test]
+    fn a_reader_is_hashed_to_its_end() {
+        let (hasher, bytes) = hash_reader(&mut &b"abc"[..]).unwrap();
+
+        assert_eq!(bytes, 3);
+        assert_eq!(crate::hex::encode(&hasher.finalize()), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+}

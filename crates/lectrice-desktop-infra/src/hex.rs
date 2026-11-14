@@ -1,4 +1,4 @@
-//! Lower-case hex for keys in the link's files.
+//! Lower-case hex: SHA-256 digests and the keys in the link's files.
 
 pub fn encode(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
