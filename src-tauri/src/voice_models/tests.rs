@@ -18,7 +18,10 @@ use crate::test_support;
 
 const FULL: &str = "fake-fp32";
 const SMALL: &str = "fake-int8";
+/// Retired, with the same model file name as SMALL.
+const OLD: &str = "fake-old-int8";
 const WAIT: Duration = Duration::from_secs(20);
+const VOICE_COUNT: usize = 3;
 
 struct NoNetwork;
 
@@ -54,13 +57,19 @@ fn fake_bundle(root: &Path, id: &str, variant: ModelVariant, model_file: &str) -
     }
     let mut bundle = builtin.bundles[0].clone();
     bundle.id = id.into();
+    bundle.engine_id = engine_id(id);
     bundle.variant = variant;
     bundle.model_file = model_file.into();
+    bundle.extra_files = Vec::new();
     let single = Manifest { bundles: vec![bundle.clone()], ..builtin };
     let copied = copy_kept_files(&folder, &single, &bundle, &root.join(format!("{id}-digest"))).unwrap();
     bundle.files_sha256 = copied.digest;
     bundle.installed_bytes = copied.bytes;
     (bundle, folder)
+}
+
+fn engine_id(bundle_id: &str) -> String {
+    format!("{bundle_id}-engine")
 }
 
 impl Setup {
@@ -77,9 +86,11 @@ impl Setup {
             records.save(&paused_export(index, title, engine_id)).unwrap();
         }
         let (full, full_folder) = fake_bundle(root.path(), FULL, ModelVariant::Fp32, "model.onnx");
-        let (small, small_folder) = fake_bundle(root.path(), SMALL, ModelVariant::Int8, "model.int8.onnx");
+        let (small, small_folder) = fake_bundle(root.path(), SMALL, ModelVariant::Small, "model.int8.onnx");
+        let (mut old, old_folder) = fake_bundle(root.path(), OLD, ModelVariant::Int8, "model.int8.onnx");
+        old.retired = true;
         let builtin = Manifest::builtin().unwrap();
-        let manifest = Manifest { bundles: vec![full, small], ..builtin };
+        let manifest = Manifest { bundles: vec![full, small, old], ..builtin };
 
         let engine = test_support::host(&root, None, None);
         let (sender, overviews) = channel();
@@ -92,9 +103,10 @@ impl Setup {
             engine,
             sink: Arc::new(Recorder(Mutex::new(sender))),
             settings: InstallerSettings::default(),
+            voice_count: VOICE_COUNT,
         })
         .unwrap();
-        Self { root, models, overviews, folders: vec![full_folder, small_folder] }
+        Self { root, models, overviews, folders: vec![full_folder, small_folder, old_folder] }
     }
 
     fn import(&self, index: usize) {
@@ -162,7 +174,7 @@ fn a_second_bundle_is_installed_beside_and_only_it_can_be_deleted() {
 
 #[test]
 fn a_bundle_that_unfinished_exports_use_is_not_deleted() {
-    let setup = Setup::with_exports(&[("Designing Calm Software", composition::engine_id(ModelVariant::Int8))]);
+    let setup = Setup::with_exports(&[("Designing Calm Software", &engine_id(SMALL))]);
     setup.import(0);
     setup.import(1);
 
@@ -172,6 +184,20 @@ fn a_bundle_that_unfinished_exports_use_is_not_deleted() {
     assert_eq!(exports, [ExportUse { export_id: "export-0".into(), title: "Designing Calm Software".into() }]);
     assert!(setup.models.overview().bundles[1].installed);
     assert_eq!(setup.models.overview().bundles[1].exports.len(), 1);
+}
+
+#[test]
+fn a_retired_bundle_is_listed_only_while_installed() {
+    let setup = Setup::new();
+    let listed = |overview: &ModelOverview| overview.bundles.iter().map(|listed| listed.bundle.id.clone()).collect::<Vec<_>>();
+    assert_eq!(listed(&setup.models.overview()), [FULL, SMALL]);
+
+    // SMALL is tried first (same model file name) and doesn't match.
+    setup.import(2);
+
+    let overview = setup.models.overview();
+    assert_eq!(listed(&overview), [FULL, SMALL, OLD]);
+    assert!(overview.bundles[2].installed && overview.bundles[2].active && !overview.bundles[1].installed);
 }
 
 #[test]

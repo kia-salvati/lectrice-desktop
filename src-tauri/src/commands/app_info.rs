@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use lectrice_desktop_infra::models::manifest::MODEL_DOWNLOADS_PAGE;
 use lectrice_desktop_infra::{LicenseBundle, LicenseText};
 use lectrice_domain::{AppError, ErrorName};
 use serde::{Deserialize, Serialize};
@@ -64,7 +65,7 @@ impl LinkId {
         match self {
             Self::Releases => Some("https://github.com/kia-salvati/lectrice-desktop/releases"),
             Self::Source => Some("https://github.com/kia-salvati/lectrice-desktop"),
-            Self::ModelDownloads => Some("https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models"),
+            Self::ModelDownloads => Some(MODEL_DOWNLOADS_PAGE),
             Self::ThirdPartyLicenses => None,
         }
     }

@@ -1,7 +1,9 @@
 use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use lectrice_domain::{AppError, AppResult, AudioExporter, ChapterMark, ErrorName, ExportId, ExportPart, ExportTarget, ExportWriter, ExportedFile};
+use lectrice_domain::{
+    AppError, AppResult, AudioExporter, ChapterMark, ErrorName, ExportId, ExportPart, ExportTarget, ExportWriter, ExportedFile, LectriceMap,
+};
 
 /// The exporter the services hold. When ffmpeg is installed while the app runs, the shell puts a working exporter in
 /// its place, without assembling the services again.
@@ -46,6 +48,11 @@ impl AudioExporter for SwappableExporter {
 
     fn delete_file(&self, path: &Path) -> AppResult<()> {
         self.current().delete_file(path)
+    }
+
+    /// Without this forward the trait's default would add nothing, and desktop audiobooks would carry no sentence map.
+    fn attach_map(&self, file: &ExportedFile, map: &LectriceMap) -> AppResult<u64> {
+        self.current().attach_map(file, map)
     }
 }
 
@@ -156,6 +163,34 @@ mod tests {
         assert_eq!(exporter.parts_bytes().unwrap(), PARTS_BYTES);
     }
 
+    /// Feature 23: the sentence map reaches the real exporter instead of the trait's do-nothing default.
+    #[test]
+    fn the_sentence_map_goes_to_the_current_exporter() {
+        let exporter = SwappableExporter::new(Arc::new(UnavailableExporter::new(Arc::new(FilesOnly), "ffmpeg is missing")));
+        let file = ExportedFile { path: "book.m4b".into(), size_bytes: 1_000 };
+        let map = LectriceMap {
+            format: "lectrice-map".into(),
+            version: 1,
+            document_id: lectrice_domain::DocumentId::parse(&format!("{:064x}", 1)).unwrap(),
+            cleaner_version: 2,
+            engine_id: "kokoro-v1.0".into(),
+            voice_id: "af_heart".into(),
+            speed_percent: 100,
+            read_skipped: false,
+            range: None,
+            sample_rate: 24_000,
+            duration_ms: 5_000,
+            sentences: Vec::new(),
+        };
+        assert_eq!(exporter.attach_map(&file, &map).unwrap(), 0, "an exporter without a map step adds nothing");
+
+        exporter.replace(Arc::new(Available));
+
+        assert_eq!(exporter.attach_map(&file, &map).unwrap(), MAP_BYTES);
+    }
+
+    const MAP_BYTES: u64 = 321;
+
     /// An exporter whose tooling is there.
     struct Available;
 
@@ -182,6 +217,10 @@ mod tests {
 
         fn delete_file(&self, path: &Path) -> AppResult<()> {
             FilesOnly.delete_file(path)
+        }
+
+        fn attach_map(&self, _file: &ExportedFile, _map: &LectriceMap) -> AppResult<u64> {
+            Ok(MAP_BYTES)
         }
     }
 }

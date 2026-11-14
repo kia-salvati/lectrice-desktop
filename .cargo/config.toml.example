@@ -5,6 +5,7 @@ lectrice-domain = { path = "../lectrice/backend/crates/lectrice-domain" }
 lectrice-app = { path = "../lectrice/backend/crates/lectrice-app" }
 lectrice-infra = { path = "../lectrice/backend/crates/lectrice-infra" }
 lectrice-api = { path = "../lectrice/backend/crates/lectrice-api" }
+lectrice-link = { path = "../lectrice/backend/crates/lectrice-link" }
 
 # sherpa-onnx is linked from the archive native/fetch.sh downloaded and checked, not fetched again by its build script.
 [env]

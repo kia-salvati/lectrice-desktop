@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-helper-dismiss-model-request"
+description = "Enables the phone_helper_dismiss_model_request command without any pre-configured scope."
+commands.allow = ["phone_helper_dismiss_model_request"]
+
+[[permission]]
+identifier = "deny-phone-helper-dismiss-model-request"
+description = "Denies the phone_helper_dismiss_model_request command without any pre-configured scope."
+commands.deny = ["phone_helper_dismiss_model_request"]

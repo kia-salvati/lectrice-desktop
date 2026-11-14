@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-helper-dismiss-version-mismatch"
+description = "Enables the phone_helper_dismiss_version_mismatch command without any pre-configured scope."
+commands.allow = ["phone_helper_dismiss_version_mismatch"]
+
+[[permission]]
+identifier = "deny-phone-helper-dismiss-version-mismatch"
+description = "Denies the phone_helper_dismiss_version_mismatch command without any pre-configured scope."
+commands.deny = ["phone_helper_dismiss_version_mismatch"]

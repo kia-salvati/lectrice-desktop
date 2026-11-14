@@ -11,7 +11,7 @@ use tar::{Archive, EntryType};
 
 use super::files::{create_file, not_a_model, unreadable};
 use super::manifest::{Bundle, Manifest};
-use super::store::{io_error, is_out_of_space};
+use crate::fs_util::{io_error, is_out_of_space};
 
 const PATH_SEPARATOR: &str = "/";
 const ARCHIVE: &str = "the model archive";

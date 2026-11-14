@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lectrice Desktop — Phone helper options</title>
+<style>
+:root{
+  --bg:#ffffff; --bg2:#f3f3ef; --fg:#1c1f24; --fg2:#5b636d; --line:#d3d3cd;
+  --accent:#1d5fae; --on-accent:#ffffff;
+  --hl:#ffe58f; --hl-fg:#1c1f24;
+  --err-bg:#fbe7e5; --err-fg:#8b1a12;
+  --serif: Charter, "Iowan Old Style", Georgia, "Times New Roman", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --gutter:4.5rem;
+  --rail-width:17rem;
+  color-scheme: light;
+  /* prototype-only: the fake OS title bars and the dialog backdrop (not app tokens) */
+  --backdrop:rgba(0,0,0,.35);
+  --win-tb:#f3f3f3; --win-fg:#1b1b1b; --win-border:#d0d0d0;
+  --gn-tb:#ebebeb; --gn-fg:#2e2e2e; --gn-btn:rgba(0,0,0,.08); --gn-border:rgba(0,0,0,.15);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121417; --bg2:#1c1f24; --fg:#e8e6e1; --fg2:#a8adb5; --line:#363a41;
+    --accent:#8ab8ff; --on-accent:#0b1a33;
+    --hl:#4d4214; --hl-fg:#fff6d8;
+    --err-bg:#44181a; --err-fg:#f4b1ad;
+    color-scheme: dark;
+    --backdrop:rgba(0,0,0,.55);
+    --win-tb:#202020; --win-fg:#ffffff; --win-border:#3a3a3a;
+    --gn-tb:#303030; --gn-fg:#ffffff; --gn-btn:rgba(255,255,255,.1); --gn-border:rgba(255,255,255,.1);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#121417; --bg2:#1c1f24; --fg:#e8e6e1; --fg2:#a8adb5; --line:#363a41;
+  --accent:#8ab8ff; --on-accent:#0b1a33;
+  --hl:#4d4214; --hl-fg:#fff6d8;
+  --err-bg:#44181a; --err-fg:#f4b1ad;
+  color-scheme: dark;
+  --backdrop:rgba(0,0,0,.55);
+  --win-tb:#202020; --win-fg:#ffffff; --win-border:#3a3a3a;
+  --gn-tb:#303030; --gn-fg:#ffffff; --gn-btn:rgba(255,255,255,.1); --gn-border:rgba(255,255,255,.1);
+}
+
+*{box-sizing:border-box; scrollbar-width:none}
+*::-webkit-scrollbar{display:none}
+html,body{height:100%}
+body{margin:0; background:var(--bg); color:var(--fg); font-family:var(--sans); display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden}
+[hidden]{display:none !important}
+button,select,input{font:inherit; color:inherit}
+:focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+p{margin:0}
+@media (prefers-reduced-motion: reduce){ *{animation:none !important; transition:none !important} }
+
+/* ---------- prototype chrome ---------- */
+.top{border-bottom:1px solid var(--line); background:var(--bg2); padding:.5rem 1rem; display:flex; flex-wrap:wrap; gap:.5rem 1rem; align-items:center; font-size:.875rem; flex:none}
+.top .brand{font-weight:600}
+.tabs{display:flex; gap:.25rem; flex-wrap:wrap; align-items:center}
+.tabs button{border:1px solid var(--line); background:var(--bg); padding:.3rem .7rem; border-radius:999px; cursor:pointer; display:inline-flex; gap:.4rem; align-items:center}
+.tabs button[aria-selected="true"]{background:var(--accent); color:var(--on-accent); border-color:transparent}
+.tabs .tag{font-size:.7rem; color:var(--fg2); font-weight:400}
+.tabs button[aria-selected="true"] .tag{color:inherit}
+.tools{display:flex; gap:.5rem .9rem; align-items:center; flex-wrap:wrap; margin-left:auto}
+.tools label{display:inline-flex; gap:.35rem; align-items:center}
+.tools select{padding:.25rem .35rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); max-width:14rem}
+.note{flex-basis:100%; font-size:.85rem; line-height:1.45}
+.note summary{cursor:pointer; font-weight:600}
+.note p{margin:.3rem 0 0; max-width:72rem}
+.note .why{color:var(--fg2)}
+
+/* ---------- stage + window frame ---------- */
+.stage{flex:1; min-height:0; overflow:auto; display:grid; place-items:center; padding:1rem; background:var(--bg2)}
+.winbox{position:relative; flex:none}
+.win{position:absolute; top:0; left:0; transform-origin:0 0; display:flex; flex-direction:column; overflow:hidden; background:var(--bg); color:var(--fg)}
+.win[data-size="1280"]{width:1280px; height:800px}
+.win[data-size="900"]{width:900px; height:700px}
+.win[data-os="win"]{border-radius:8px; border:1px solid var(--win-border)}
+.win[data-os="linux"]{border-radius:12px 12px 0 0; border:1px solid var(--gn-border)}
+body.shot .top{display:none}
+body.shot .stage{padding:0; display:block; place-items:start; overflow:hidden; background:var(--bg)}
+
+.tb{flex:none; display:flex; align-items:center; position:relative; user-select:none}
+.tb .tbt{white-space:nowrap}
+.tb .tbb{display:grid; place-items:center; border:0; background:none; color:inherit; cursor:default; padding:0}
+[data-os="win"] .tb{height:32px; background:var(--win-tb); color:var(--win-fg); font:12px "Segoe UI", var(--sans); padding-left:12px}
+[data-os="win"] .tb .tbt{flex:1}
+[data-os="win"] .tbb{width:46px; height:32px; font-size:10px}
+[data-os="linux"] .tb{height:36px; background:var(--gn-tb); color:var(--gn-fg); font:600 14px var(--sans); justify-content:center}
+[data-os="linux"] .tbb{position:absolute; right:6px; top:6px; width:24px; height:24px; border-radius:50%; background:var(--gn-btn); font-size:10px}
+[data-os="linux"] .tbb.min,[data-os="linux"] .tbb.max{display:none}
+
+.app{flex:1; min-height:0; position:relative; background:var(--bg); container:app / size; overflow:clip; font-size:.875rem; line-height:1.5}
+.screen{position:absolute; inset:0; overflow-y:auto; overflow-x:hidden}
+
+/* ---------- controls (controls.module.css) ---------- */
+.button{display:inline-block; padding:.4rem .75rem; border:1px solid var(--line); background:var(--bg); border-radius:6px; cursor:pointer; font-size:.875rem; white-space:nowrap; text-decoration:none; color:inherit; line-height:1.5}
+.primary{background:var(--accent); color:var(--on-accent); border-color:transparent}
+.button:disabled{opacity:.45; cursor:default}
+.iconButton{width:40px; height:40px; display:inline-grid; place-items:center; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--bg); cursor:pointer; flex:none}
+.play{width:48px; height:48px; background:var(--accent); color:var(--on-accent); border-color:transparent}
+.iconButton.x{width:32px; height:32px}
+.select{padding:.3rem .4rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); max-width:100%; min-width:0}
+.tbtn{display:inline-flex; align-items:center; gap:.35rem; padding:.4rem .5rem; border:0; background:none; color:var(--accent); cursor:pointer; font-size:.875rem; white-space:nowrap; border-radius:6px; line-height:1.5}
+.tbtn:hover{text-decoration:underline}
+.tbtn.danger{color:var(--err-fg)}
+.button.danger{background:var(--err-fg); color:var(--bg); border-color:transparent}
+.spin svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.actions{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+.inline-note{color:var(--fg2); font-size:.8125rem}
+.muted{color:var(--fg2)}
+.meta{color:var(--fg2); font-size:.8125rem}
+.ok{color:var(--accent); display:inline-flex; align-items:center; gap:.3rem}
+.ok svg{flex:none}
+.errline{color:var(--err-fg)}
+.switch{appearance:none; -webkit-appearance:none; width:36px; height:20px; border-radius:999px; background:var(--line); position:relative; cursor:pointer; margin:0; flex:none; transition:background .15s}
+.switch::after{content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--bg); transition:translate .15s}
+.switch:checked{background:var(--accent)}
+.switch:checked::after{translate:16px 0}
+
+/* ---------- library ---------- */
+.lhead{position:relative; padding:.6rem 1rem; border-bottom:1px solid var(--line); display:flex; gap:.75rem; align-items:baseline; font-size:.875rem}
+.lhead .brand{margin:0; font-size:1rem; font-weight:600}
+.lhead .tagline{color:var(--fg2)}
+.lhead .right{margin-left:auto; display:flex; gap:.5rem; align-items:center; align-self:center}
+.drop{margin:3rem auto 2rem; width:min(28rem, calc(100% - 2rem)); border:2px dashed var(--line); border-radius:12px; padding:2rem 1.5rem; text-align:center; display:grid; gap:.75rem; justify-items:center; line-height:1.5; font-size:1rem}
+.drop .title{margin:0; font-size:1.25rem}
+.drop .muted{font-size:.85rem}
+.recent{max-width:40rem; margin:0 auto; padding:0 1rem 3rem; font-size:1rem}
+.recent h2{font-size:1rem; margin:0 0 .5rem}
+.recent ul{list-style:none; padding:0; margin:0}
+.rrow{display:grid; grid-template-columns:1fr auto; gap:.25rem 1rem; align-items:center; padding:.75rem .25rem; border-bottom:1px solid var(--line); color:inherit; text-decoration:none}
+.rrow:hover .rtitle{text-decoration:underline}
+.rmain{display:grid; gap:.25rem; min-width:0}
+.rtitle{font-weight:600; min-width:0; overflow-wrap:anywhere}
+.rmeta{color:var(--fg2); font-size:.875rem}
+.rside{display:grid; gap:.35rem; justify-items:end}
+.raction{color:var(--accent); font-size:.875rem; white-space:nowrap}
+.track{display:block; width:6rem; height:4px; background:var(--line); border-radius:2px; overflow:hidden}
+.fill{display:block; height:100%; background:var(--accent)}
+
+/* ---------- boxes (NoticeBox, CommandRow) ---------- */
+.box{display:flex; gap:.65rem; align-items:flex-start; border-radius:8px; padding:.75rem 1rem; font-size:.875rem; line-height:1.5; text-align:left; min-width:0}
+.box>svg{flex:none; margin-top:.15rem}
+.box .body{display:grid; gap:.5rem; min-width:0; flex:1; justify-items:start}
+.info{background:var(--bg2); border:1px solid var(--line)}
+.info>svg{color:var(--fg2)}
+.cmdrow{display:flex; gap:.5rem; align-items:center; min-width:0; width:100%}
+.cmdrow code{flex:1; min-width:0; font:.8125rem/1.5 var(--mono); background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:.35rem .5rem; user-select:all; white-space:nowrap; overflow-x:auto}
+
+/* ---------- reader ---------- */
+.doc{position:relative; max-width:calc(40rem + 2 * var(--gutter)); margin:0 auto; padding:2rem 1rem 9rem; font-family:var(--serif); font-size:1.1875rem; line-height:1.7; overflow-wrap:anywhere}
+.block{position:relative; padding-inline:var(--gutter)}
+.dh1{font-size:1.65rem; line-height:1.25; margin:0 0 1rem; font-weight:600}
+.dh2{font-size:1.25rem; margin:1.6em 0 .5em; font-weight:600}
+.dp{margin:0 0 1em}
+.s{cursor:pointer; border-radius:2px; padding:.05em 0; -webkit-box-decoration-break:clone; box-decoration-break:clone}
+.s.read{color:var(--fg2)}
+.s.active{background:var(--hl); color:var(--hl-fg)}
+.pm{font:.75rem/1.2 var(--sans); color:var(--fg2); user-select:none; white-space:nowrap; position:absolute; left:0; width:calc(var(--gutter) - .75rem); text-align:right; padding-top:.45em}
+
+/* ---------- pill + popover ---------- */
+.pill{position:fixed; left:50%; transform:translateX(-50%); bottom:1rem; display:flex; align-items:center; gap:.3rem; padding:.3rem .4rem; border:1px solid var(--line); background:var(--bg2); border-radius:999px; font-size:.85rem; max-width:calc(100% - 2rem); z-index:10}
+.pill .pillButton{width:36px; height:36px}
+.pill .pillPlay{width:44px; height:44px}
+.status{color:var(--fg2); padding:0 .4rem; max-width:22rem; min-width:0; display:flex; align-items:baseline; white-space:nowrap}
+.status .sep{padding:0 .3em; flex:none}
+@container app (max-width:720px){ .pill{left:1rem; right:1rem; transform:none; max-width:none; justify-content:center} }
+.pop{position:absolute; bottom:calc(100% + .5rem); right:0; width:min(21rem, calc(100cqw - 2rem)); max-height:calc(100cqh - 6rem); overflow-y:auto; background:var(--bg2); border:1px solid var(--line); border-radius:10px; padding:.85rem; display:grid; gap:.65rem; font-size:.875rem; text-align:left; white-space:normal}
+.prow{display:flex; align-items:center; gap:.5rem; flex-wrap:wrap}
+.prow.between{justify-content:space-between}
+.pop input[type="range"]{flex:1 1 8rem; min-width:6rem; margin:0; accent-color:var(--accent)}
+.position{display:grid; gap:.5rem}
+.chline{display:grid; gap:.15rem}
+.chpath{text-align:left; background:none; border:0; padding:0; color:var(--fg); cursor:pointer; line-height:1.35; font-size:.875rem}
+.chprog,.loc{color:var(--fg2); font-size:.8125rem}
+.psettings{display:grid; gap:.6rem}
+.psettings label{display:grid; grid-template-columns:4rem 1fr; align-items:center}
+.psettings label.check{display:flex; gap:.5rem}
+.psettings input[type="checkbox"]{margin:0}
+.xp{display:grid; gap:.5rem; border-top:1px solid var(--line); padding-top:.65rem}
+.xp h3{margin:0; font-size:.875rem; font-weight:600}
+.xp .help{color:var(--fg2)}
+/* P2-A: the popover line */
+.phoneline{display:inline-flex; align-items:center; gap:.4rem; justify-self:start; padding:.15rem 0; border:0; background:none; color:var(--fg2); font-size:.8125rem; cursor:pointer; border-radius:6px; text-align:left}
+.phoneline:hover{text-decoration:underline}
+.phoneline svg{flex:none}
+
+/* ---------- P2: the chip ---------- */
+.chip{display:inline-flex; align-items:center; gap:.35rem; padding:.2rem .6rem; border:1px solid var(--line); background:var(--bg2); border-radius:999px; font-size:.8125rem; line-height:1.5; cursor:pointer; white-space:nowrap; color:var(--fg)}
+.chip svg{flex:none}
+.chip.float{position:absolute; top:1rem; right:1rem; z-index:15}
+
+/* ---------- dialogs (ModalDialog, SettingsDialog) ---------- */
+.backdrop{position:absolute; inset:0; background:var(--backdrop); z-index:30}
+dialog{position:absolute; inset:0; margin:auto; z-index:31; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:12px; padding:1.25rem; width:min(26rem, calc(100% - 2rem)); max-height:calc(100% - 2rem); display:none; flex-direction:column; gap:1rem; font-size:.875rem; line-height:1.5; overflow:hidden}
+dialog[open]{display:flex}
+dialog.settings{width:min(44rem, calc(100% - 2rem)); height:min(34rem, calc(100% - 4rem)); max-height:min(34rem, calc(100% - 4rem))}
+.dh{display:flex; align-items:center; justify-content:space-between; gap:1rem; flex:none}
+.dh h2{margin:0; font-size:1.25rem; font-weight:600}
+.df{display:flex; justify-content:flex-end; gap:.5rem; flex-wrap:wrap; align-items:center; flex:none}
+.sbody{display:grid; grid-template-columns:11rem 1fr; gap:1rem; flex:1; min-height:0}
+.slist{display:grid; align-content:start; gap:.25rem}
+.slist button{text-align:left; padding:.4rem .75rem; border:0; background:none; border-radius:6px; cursor:pointer; font-size:.875rem; line-height:1.5}
+.slist button[aria-selected="true"]{background:var(--bg2); font-weight:600}
+.scontent{min-width:0; overflow-y:auto; display:grid; gap:1rem; align-content:start; padding:2px}
+@container app (max-width:1000px){
+  .sbody{grid-template-columns:1fr; grid-template-rows:auto 1fr}
+  .slist{display:flex; gap:.25rem; align-content:unset}
+  .slist button{border:1px solid var(--line); border-radius:999px; background:var(--bg); padding:.3rem .7rem}
+  .slist button[aria-selected="true"]{background:var(--accent); color:var(--on-accent); border-color:transparent; font-weight:400}
+}
+.mcard{border:1px solid var(--line); border-radius:12px; padding:1rem; display:grid; gap:.5rem}
+.mcard .top-row{display:flex; gap:.75rem; align-items:baseline; flex-wrap:wrap}
+.name{font-size:1rem; font-weight:600}
+.about{display:grid; gap:1rem}
+.about .appname{font-size:1.25rem; font-weight:600}
+
+/* ---------- Phone tab ---------- */
+.ptab{display:grid; gap:1.25rem; align-content:start}
+.swrow{display:grid; gap:.35rem}
+.swrow .line{display:flex; align-items:center; justify-content:space-between; gap:1rem}
+.swrow .line label{font-size:1rem; font-weight:600; cursor:pointer}
+.sub{color:var(--fg2); font-size:.875rem}
+.psec{display:grid; gap:.5rem}
+.psec h3{margin:0; font-size:.875rem; font-weight:600}
+.kv{display:grid; grid-template-columns:5rem 1fr; gap:.15rem .75rem; align-items:center; min-height:2rem}
+.kv .k{color:var(--fg2)}
+.kv .v{display:flex; align-items:center; gap:.4rem; min-width:0; flex-wrap:wrap}
+.kv .also{grid-column:2}
+.mono{font-family:var(--mono)}
+.field{padding:.3rem .5rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); min-width:0}
+.minibtn{width:28px; height:28px; display:inline-grid; place-items:center; padding:0; border:1px solid var(--line); border-radius:6px; background:var(--bg); cursor:pointer; flex:none}
+.statusline{display:inline-flex; align-items:center; gap:.4rem}
+.statusline.spin svg{flex:none}
+.phones{list-style:none; margin:0; padding:0; border-top:1px solid var(--line)}
+.phones li{display:flex; align-items:center; gap:.75rem; padding:.5rem .5rem; border-bottom:1px solid var(--line); border-radius:2px}
+.phones .pmain{display:grid; min-width:0; flex:1}
+.phones .pname{font-size:1rem; font-weight:600}
+.phones li.new{animation:hlfade 1.5s ease-out both}
+@keyframes hlfade{from{background:var(--hl); color:var(--hl-fg)} to{background:transparent}}
+body.shot .phones li.new{animation:none; background:var(--hl); color:var(--hl-fg)}
+body.shot .phones li.new .meta{color:inherit}
+.adv summary{cursor:pointer; font-weight:600}
+.adv .advbody{display:grid; gap:.9rem; padding-top:.75rem}
+.adv .line{display:flex; align-items:center; justify-content:space-between; gap:1rem}
+.adv .line label{cursor:pointer}
+.portrow{display:flex; align-items:center; gap:.5rem; flex-wrap:wrap}
+.portrow input{width:6.5rem; font-family:var(--mono)}
+
+/* ---------- pairing card ---------- */
+.pcard{background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:1.5rem; display:grid; gap:.75rem; justify-items:start}
+.pcard.ontop{border-left:2px solid var(--accent)}
+.pcard h3{margin:0; font-size:1rem; font-weight:600}
+.pcard .code{font-family:var(--mono); font-size:2.25rem; font-weight:600; letter-spacing:.08em; line-height:1.2}
+.pcard.big .code{font-size:3rem}
+.pcard .cd{display:grid; gap:.35rem; width:100%}
+.pcard .cdbar{height:4px; background:var(--line); border-radius:2px; overflow:hidden; width:100%}
+.pcard .cdbar i{display:block; height:100%; background:var(--accent)}
+.pcard .steps{font-size:.875rem}
+.pcard .done{display:inline-flex; align-items:center; gap:.5rem; font-size:1rem; font-weight:600}
+.pcard .done svg{color:var(--accent); flex:none}
+.pcard .tbtn{padding-left:0}
+.backrow .tbtn{padding-left:0}
+
+/* ---------- toast (ExportToast) ---------- */
+.toast{position:fixed; left:1rem; bottom:1rem; width:22rem; max-width:calc(100% - 2rem); background:var(--bg2); border:1px solid var(--line); border-radius:12px; padding:.75rem 1rem; display:grid; gap:.5rem; font-size:.875rem; line-height:1.5; z-index:20}
+.toast .thead{display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem}
+.toast .ttitle{font-weight:600; display:inline-flex; gap:.35rem; align-items:center}
+.toast .ttitle.err{color:var(--err-fg)}
+.toast .x{width:28px; height:28px; border:0; background:none}
+@container app (max-width:1100px){ .toast{left:50%; transform:translateX(-50%); bottom:5rem} }
+.toast.centre{left:50%; transform:translateX(-50%); bottom:5rem}
+
+/* ---------- chapters rail ---------- */
+.rail{position:fixed; left:0; top:0; bottom:0; width:var(--rail-width); display:flex; flex-direction:column; border-right:1px solid var(--line); background:var(--bg); font-size:.8125rem; z-index:5}
+.rail .rhead{display:flex; align-items:center; gap:.15rem; padding:.5rem .4rem .5rem .75rem; border-bottom:1px solid var(--line); flex:none}
+.rail .rbook{font-size:.875rem; margin:0; flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.rail .hbtn{width:32px; height:32px; border-color:transparent; background:none; color:var(--fg2)}
+.rail .rtools{display:flex; gap:.4rem; align-items:center; padding:.5rem .6rem; border-bottom:1px solid var(--line); flex:none}
+.rail .filter{flex:1 1 auto; min-width:0; padding:.3rem .5rem; border:1px solid var(--line); border-radius:6px; background:var(--bg); font-size:inherit}
+.rail .toggleAll{padding:.3rem .55rem; font-size:.78rem}
+.rail .rbody{flex:1; min-height:0; overflow-y:auto; padding:.4rem .5rem 6rem .35rem}
+.toc{list-style:none; margin:0; padding:0}
+.toc .toc{padding-left:1rem}
+.trow{position:relative; display:grid; align-items:start; gap:0 .25rem; padding:.15rem .4rem .15rem .3rem; border-radius:4px; grid-template-columns:1.5rem minmax(0, 1fr) auto}
+.trow.plain{grid-template-columns:minmax(0, 1fr) auto}
+.trow::before{content:""; position:absolute; left:0; top:.3rem; bottom:.3rem; width:3px; border-radius:2px}
+.trow.current::before{background:var(--accent)}
+.trow.current .ttl{font-weight:600}
+.trow.read .ttl{color:var(--fg2)}
+.disc{width:1.5rem; height:1.75rem; display:inline-grid; place-items:center; padding:0; border:0; background:none; color:var(--fg2); border-radius:4px}
+.disc[aria-expanded="true"] svg{transform:rotate(90deg)}
+.ttl{display:block; min-width:0; width:100%; text-align:left; background:none; border:0; padding:.3rem .25rem; color:var(--fg); cursor:pointer; border-radius:4px; line-height:1.3; font-size:inherit}
+.ttl .sz{display:block; color:var(--fg2); font-size:.8rem; font-weight:400; margin-top:.1rem}
+.ttl .tbar{display:block; height:3px; margin-top:.35rem; background:var(--line); border-radius:2px; overflow:hidden}
+.ttl .tfill{display:block; height:100%; background:var(--accent)}
+.tmeta{display:flex; align-items:center; gap:.3rem; padding-top:.4rem; color:var(--fg2); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap}
+.trow.part{margin:.6rem 0 .1rem}
+.trow.part .ttl{font-size:.72rem; letter-spacing:.04em; text-transform:uppercase; color:var(--fg2); padding:.2rem .25rem}
+.besideRail{padding-left:var(--rail-width)}
+@container app (max-width:1150px){
+  .rail{display:none}
+  .besideRail{padding-left:0}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="brand">Lectrice Desktop · Phone helper options</span>
+  <div class="tabs" id="itemTabs" role="tablist" aria-label="Item"></div>
+  <div class="tabs" id="optTabs" role="tablist" aria-label="Option"></div>
+  <div class="tools">
+    <label>State <select id="stateSel"></select></label>
+    <label>Size <select id="sizeSel"><option value="1280">1280×800</option><option value="900">900×700</option></select></label>
+    <label>Theme <select id="themeSel"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label>System <select id="osSel"><option value="linux">Linux</option><option value="windows">Windows</option></select></label>
+    <label><input type="checkbox" id="fitChk" checked> Fit</label>
+  </div>
+  <details class="note" id="note" open></details>
+</header>
+<main class="stage" id="stage">
+  <div class="winbox" id="winbox">
+    <div class="win" id="win">
+      <div class="tb" id="tb"></div>
+      <div class="app" id="app"></div>
+    </div>
+  </div>
+</main>
+<script>
+'use strict';
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------- placeholder facts (brief §5) ---------- */
+const COMPUTER_NAME = "Kia's laptop";
+const DEFAULT_PORT = 47878;
+const PORT_MIN = 1024, PORT_MAX = 65535;
+const LAN_HOSTS = ['192.168.1.20', '10.0.0.5'];
+const CODE = '482913';
+const SECOND_CODE = '705218';
+const PAIR_SECONDS = 120;
+const CHECKING_LEFT_MS = 92000;
+const PAIRED_CLOSE_MS = 2000;
+const HIGHLIGHT_MS = 1500;
+const COPIED_MS = 1500;
+const STARTING_MS = 800;
+const TICK_MS = 250;
+const NAME_MAX = 40;
+const NEW_PHONE = 'Galaxy S10+';
+const FIREWALL_COMMANDS = [
+  'sudo firewall-cmd --add-port=47878/tcp --add-service=mdns --permanent && sudo firewall-cmd --reload',
+  'sudo ufw allow 47878/tcp && sudo ufw allow 5353/udp',
+];
+const MODEL_REQUEST = { displayName: 'Full quality', mb: 326, phoneName: NEW_PHONE };
+const BOOKS = [
+  { title: 'Designing Calm Software', pages: 412, opened: '2 hours ago', pct: 34 },
+  { title: 'A Field Guide to Small Gardens', pages: 188, opened: 'yesterday', pct: 12 },
+  { title: 'Quarterly Notes', pages: 36, opened: '3 days ago', pct: null },
+];
+const BOOK = BOOKS[0].title;
+const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+
+/* ---------- items, options, notes (brief §1, §2) ---------- */
+const ITEMS = {
+  p1: { label: 'P1', title: 'Phone tab + pairing card', rec: 'a', opts: {
+    a: { name: 'Inline card', desc: 'Settings dialog → new tab “Phone” (between “Voice model” and “About”). One column: the switch row “Let my phone use this computer” with its one-sentence explanation; only when on, the “This computer” section (name with inline edit, address + Copy, status line); the “Phones” section (the list, or “No phones paired yet.”); the primary button “Pair a phone”. Clicking it replaces the button (same place, under the list) with the pairing card; the list above stays visible. On success the new phone row appears in the list with a short highlight (1.5 s fade), and the card closes after 2 s. Then Advanced (closed): “Download voices my phone needs” switch, Port field.', rec: 'Recommended: the list of phones stays in view while pairing, so the new phone visibly “arrives”; least movement.' },
+    b: { name: 'Card takes the tab', desc: 'Same tab, but “Pair a phone” replaces the whole tab body with the pairing card (bigger code, 3rem), a “← Back” text button at the top doing Cancel. Success shows the success state in the card for 2 s, then the tab body returns with the new row highlighted.' },
+    c: { name: 'Card on top', desc: 'Same tab; “Pair a phone” stays at the bottom, but the pairing card opens at the top of the tab (above the switch row, in a box with a 2px accent left border), pushing the rest down; the tab body scrolls to the top.' },
+  } },
+  p2: { label: 'P2', title: '“Making audio” status', rec: 'a', opts: {
+    a: { name: 'Header chip + popover line', desc: 'Library: in the library header, just before the Settings button, a chip with the phone icon + the phone name, only while a phone has items in flight; click → Settings on the Phone tab. Reader: in the pill popover, under the existing action buttons, one line with the phone icon + “Making audio for Galaxy S10+” as a text button → Settings on the Phone tab. Nothing in the pill itself. Two or more phones: “Galaxy S10+ and 1 more” (chip), “Making audio for 2 phones” (title / popover line).', rec: 'Recommended: the reader stays calm (text + pill only); the library header already holds the Settings button.' },
+    b: { name: 'Floating chip', desc: 'The same chip, but fixed at the top-right corner of the window (1rem from the top and right) on every screen, library and reader, above the page content (not over the pill, not over dialogs). Click → Phone tab.' },
+  } },
+  p3: { label: 'P3+P4', title: 'Voice-needed card + version toast', rec: null, opts: {
+    a: { name: 'Same in all options', desc: 'P3: when a phone asks for a voice this computer doesn’t have, a ready-card appears on any screen, bottom centre above the pill (also while the chapters rail is open): Download or Not now. P4: when the phone and this computer run different Lectrice versions, an error-title toast says which side should update; ✕ dismisses it.' },
+  } },
+};
+const P1_STATES = ['off', 'off-windows-first', 'on-empty', 'on-phones', 'starting', 'showing', 'wrong-code', 'checking', 'paired', 'expired', 'public-network', 'linux-firewall', 'port-in-use', 'no-network', 'rename', 'forget-confirm', 'advanced-open'];
+const OS_ONLY = { 'off-windows-first': 'windows', 'public-network': 'windows', 'linux-firewall': 'linux' };
+const STATES = {
+  p1: P1_STATES,
+  p2: ['library-one', 'library-two', 'reader-one', 'none'],
+  p3: ['model-card-library', 'model-card-reader', 'model-card-rail', 'toast-update-computer', 'toast-update-phone'],
+};
+const statesFor = (item, os) => STATES[item].filter((s) => !OS_ONLY[s] || OS_ONLY[s] === os);
+
+/* ---------- view (hash) + mock status (brief §3) + local UI state ---------- */
+const V = { item: 'p1', opt: 'a', state: 'off', size: 1280, theme: 'system', os: 'linux', fit: 1, shot: 0 };
+let S = null;   // PhoneHelperStatus
+let U = null;   // what the UI keeps locally
+const timers = new Set();
+const later = (fn, ms) => { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); };
+const clearTimers = () => { timers.forEach(clearTimeout); timers.clear(); };
+
+const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+const phone = (peerId, name, state, msAgo) => ({ peerId, name, state, lastSeenAt: msAgo === null ? null : iso(msAgo) });
+const galaxy = (state) => phone('5c1f09a2b7e4d360', NEW_PHONE, state, 0);
+const pixel = (state) => phone('9a40e1c27d3b58f6', 'Pixel 8', state, 0);
+const tablet = () => phone('03d7b9e65a1c4f82', 'Old tablet', 'offline', 2 * DAY);
+const addressesFor = (port) => LAN_HOSTS.map((h) => `${h}:${port}`);
+
+function baseStatus() {
+  return {
+    enabled: true, listening: 'ready', computerName: COMPUTER_NAME, addresses: addressesFor(DEFAULT_PORT), notice: null,
+    phones: [galaxy('making'), pixel('connected'), tablet()], pairing: { kind: 'none' },
+    modelRequest: null, versionMismatch: null, downloadVoicesForPhone: false, port: DEFAULT_PORT,
+  };
+}
+const showingPairing = (code, wrongCode) => ({ kind: 'showing', code, expiresAt: Date.now() + PAIR_SECONDS * 1000, totalSeconds: PAIR_SECONDS, wrongCode });
+
+function applyPreset() {
+  clearTimers();
+  S = baseStatus();
+  U = { settingsOpen: V.item === 'p1', tab: 'phone', rename: false, forget: null, advOpen: false, copied: null, portDraft: String(DEFAULT_PORT), portErr: false, newPeer: null, cardPaired: null, frozenLeft: CHECKING_LEFT_MS, scroll: null, pop: false, card: true, toast: true };
+  const beforePairing = () => { S.phones = [pixel('connected'), tablet()]; U.scroll = 'card'; };
+  if (V.item === 'p1') switch (V.state) {
+    case 'off': Object.assign(S, { enabled: false, listening: 'off', addresses: [], phones: [] }); break;
+    case 'off-windows-first': Object.assign(S, { enabled: false, listening: 'off', addresses: [], phones: [], notice: { kind: 'windowsFirstListen' } }); break;
+    case 'on-empty': S.phones = []; break;
+    case 'starting': S.listening = 'starting'; break;
+    case 'showing': beforePairing(); S.pairing = showingPairing(CODE, false); break;
+    case 'wrong-code': beforePairing(); S.pairing = showingPairing(SECOND_CODE, true); break;
+    case 'checking': beforePairing(); S.pairing = { kind: 'checking', phoneName: NEW_PHONE }; break;
+    case 'paired': beforePairing(); pairedNow(); break;
+    case 'expired': beforePairing(); S.pairing = { kind: 'expired' }; break;
+    case 'public-network': S.notice = { kind: 'windowsPublicNetwork' }; S.phones = [tablet()]; break;
+    case 'linux-firewall': S.notice = { kind: 'linuxFirewall', commands: FIREWALL_COMMANDS }; S.phones = [tablet()]; break;
+    case 'port-in-use': S.listening = 'failed'; S.notice = { kind: 'portInUse', port: DEFAULT_PORT }; break;
+    case 'no-network': S.notice = { kind: 'noNetwork' }; S.addresses = []; break;
+    case 'rename': U.rename = true; break;
+    case 'forget-confirm': U.forget = S.phones[0].peerId; break;
+    case 'advanced-open': U.advOpen = true; U.scroll = 'bottom'; break;
+    default: break;
+  }
+  if (V.item === 'p2') {
+    if (V.state === 'library-two') S.phones = [galaxy('making'), pixel('making'), tablet()];
+    if (V.state === 'none') S.phones = [pixel('connected'), tablet()];
+    U.pop = V.state === 'reader-one' && V.opt === 'a';
+  }
+  if (V.item === 'p3') {
+    if (V.state.startsWith('model-card')) S.modelRequest = { bundleId: 'kokoro-fp32', displayName: MODEL_REQUEST.displayName, downloadBytes: MODEL_REQUEST.mb * 1024 * 1024, phoneName: MODEL_REQUEST.phoneName };
+    if (V.state === 'toast-update-computer') S.versionMismatch = { update: 'computer', phoneName: NEW_PHONE };
+    if (V.state === 'toast-update-phone') S.versionMismatch = { update: 'phone', phoneName: NEW_PHONE };
+  }
+}
+
+/* The phone finished pairing: the card shows the success for 2 s; the row arrives at once (A, C) or when the body returns (B). */
+function pairedNow() {
+  const added = galaxy('connected');
+  S.pairing = { kind: 'paired', phoneName: added.name, peerId: added.peerId };
+  S.phones = [...S.phones.filter((p) => p.peerId !== added.peerId), added];
+  U.cardPaired = added.name;
+  const highlight = () => { U.newPeer = added.peerId; later(() => { U.newPeer = null; }, HIGHLIGHT_MS); };
+  if (V.opt !== 'b') highlight();
+  if (V.shot === 1) return;
+  later(() => { S.pairing = { kind: 'none' }; U.cardPaired = null; if (V.opt === 'b') highlight(); render(); }, PAIRED_CLOSE_MS);
+}
+
+/* ---------- pure helpers ---------- */
+const groupCode = (code) => `${code.slice(0, 3)} ${code.slice(3)}`;
+const codeLabel = (code) => `Pairing code ${code.split('').join(' ')}`;
+const mss = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function lastSeen(lastSeenAt) {
+  if (lastSeenAt === null) return 'Paired, not connected yet';
+  const ago = Date.now() - Date.parse(lastSeenAt);
+  if (ago < MINUTE) return 'Last seen just now';
+  if (ago < HOUR) return `Last seen ${Math.floor(ago / MINUTE)} min ago`;
+  if (ago < DAY) return `Last seen ${Math.floor(ago / HOUR)} h ago`;
+  const days = Math.floor(ago / DAY);
+  if (days === 1) return 'Last seen yesterday';
+  if (days < 7) return `Last seen ${days} days ago`;
+  return `Last seen ${new Date(lastSeenAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+}
+function phoneMeta(p) {
+  const live = S.enabled && S.listening === 'ready';
+  if (live && p.state === 'making') return 'Connected · making audio';
+  if (live && p.state === 'connected') return 'Connected';
+  return lastSeen(p.lastSeenAt);
+}
+const makingPhones = () => S.phones.filter((p) => p.state === 'making');
+const chipText = (list) => list.length === 1 ? list[0].name : `${list[0].name} and ${list.length - 1} more`;
+const makingTitle = (list) => list.length === 1 ? `Making audio for ${list[0].name}` : `Making audio for ${list.length} phones`;
+const pairingLeft = () => S.pairing.kind === 'showing' ? S.pairing.expiresAt - Date.now() : U.frozenLeft;
+
+/* ---------- icons (the app's icon style) ---------- */
+const svg = (size, inner) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${inner}</svg>`;
+const PHONE_PATH = '<rect x="7" y="2.75" width="10" height="18.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M10.75 18.25h2.5"/>';
+const CHECK_PATH = '<path fill="none" stroke="currentColor" stroke-width="2.2" d="M5 12l5 5 9-10"/>';
+const I = {
+  play: svg(22, '<path fill="currentColor" d="M7 4v16l14-8z"/>'),
+  wait: svg(18, '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="14 8"/>'),
+  prev: svg(20, '<path fill="currentColor" d="M6 5h2v14H6zM20 5v14L9 12z"/>'),
+  next: svg(20, '<path fill="currentColor" d="M16 5h2v14h-2zM4 5v14l11-7z"/>'),
+  more: svg(20, '<circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/>'),
+  list: svg(20, '<path fill="currentColor" d="M4 6h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zM4 16h2v2H4zm4 0h12v2H8z"/>'),
+  chevron: svg(16, '<path fill="none" stroke="currentColor" stroke-width="2" d="M9 6l6 6-6 6"/>'),
+  check: svg(14, CHECK_PATH),
+  check24: svg(24, CHECK_PATH),
+  close: svg(18, '<path stroke="currentColor" stroke-width="2" d="M6 6l12 12M18 6L6 18"/>'),
+  gear: svg(18, '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+  info: svg(20, '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" d="M12 11v6"/><circle cx="12" cy="7.5" r="1.2" fill="currentColor"/>'),
+  warn: svg(20, '<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M12 3l10 18H2z"/><path stroke="currentColor" stroke-width="2" d="M12 10v5"/><circle cx="12" cy="18" r="1.2" fill="currentColor"/>'),
+  copy: svg(16, '<rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="none" stroke="currentColor" stroke-width="1.5" d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3"/>'),
+  phone16: svg(16, PHONE_PATH),
+  phone20: svg(20, PHONE_PATH),
+};
+
+/* ---------- small building blocks ---------- */
+const attrs = (act, arg) => `data-act="${act}"${arg ? ` data-arg="${esc(arg)}"` : ''}`;
+const button = (label, act, { cls = '', arg = '' } = {}) => `<button type="button" class="button ${cls}" ${attrs(act, arg)}>${label}</button>`;
+const tbtn = (label, act, { cls = '', arg = '' } = {}) => `<button type="button" class="tbtn ${cls}" ${attrs(act, arg)}>${label}</button>`;
+const iconButton = (icon, label, act, { cls = '', expanded = null } = {}) =>
+  `<button type="button" class="iconButton ${cls}" aria-label="${esc(label)}" data-act="${act}"${expanded !== null ? ` aria-expanded="${expanded}"` : ''}>${icon}</button>`;
+const box = (icon, inner) => `<div class="box info" role="note">${icon}<div class="body">${inner}</div></div>`;
+const okLine = (text) => `<span class="ok">${I.check}<span>${text}</span></span>`;
+const copyButton = (key) => `<button type="button" class="minibtn" aria-label="Copy" title="Copy" data-act="copy" data-arg="${esc(key)}">${U.copied === key ? I.check : I.copy}</button>${U.copied === key ? '<span class="inline-note" role="status">Copied</span>' : ''}`;
+const switchInput = (id, on, act) => `<input type="checkbox" role="switch" class="switch" id="${id}" data-change="${act}"${on ? ' checked' : ''}>`;
+const titleBar = () => `<span class="tbt">Lectrice</span><button type="button" class="tbb min" tabindex="-1" aria-hidden="true">—</button><button type="button" class="tbb max" tabindex="-1" aria-hidden="true">☐</button><button type="button" class="tbb close" tabindex="-1" aria-hidden="true">✕</button>`;
+
+/* ---------- P2: the chip ---------- */
+function chip(floating) {
+  const list = makingPhones();
+  if (!list.length) return '';
+  const title = makingTitle(list);
+  return `<button type="button" class="chip${floating ? ' float' : ''}" title="${esc(title)}" aria-label="${esc(title)}" data-act="phone-open">${I.phone16}<span>${esc(chipText(list))}</span></button>`;
+}
+const headerChip = () => V.item === 'p2' && V.opt === 'a' ? chip(false) : '';
+const floatingChip = () => V.item === 'p2' && V.opt === 'b' ? chip(true) : '';
+
+/* ---------- library ---------- */
+const libraryHeader = () => `<header class="lhead"><h1 class="brand">Lectrice</h1><span class="tagline">Reads PDFs aloud, locally</span><div class="right">${headerChip()}${tbtn(`${I.gear}Settings`, 'settings-open')}</div></header>`;
+const dropZone = () => `<div class="drop"><h2 class="title">Open a PDF to start listening</h2><p>Lectrice extracts the text, removes running headers, page numbers, footnotes, citation markers and reference lists, and reads what is left aloud with a local voice. Nothing leaves this computer.</p>${button('Open PDF…', 'noop', { cls: 'primary' })}<p class="muted">or drop a file anywhere in this window · PDFs with a text layer, up to 200 MB</p></div>`;
+const recentList = () => `<div class="recent"><section aria-labelledby="recent-h"><h2 id="recent-h">Recent documents</h2><ul>${BOOKS.map((b) => `<li><a class="rrow" href="#" data-act="noop"><span class="rmain"><span class="rtitle">${esc(b.title)}</span><span class="rmeta">${b.pages} pages · opened ${b.opened}</span></span><span class="rside"><span class="raction">${b.pct === null ? 'Start' : `Continue · ${b.pct}%`}</span>${b.pct === null ? '' : `<span class="track" aria-hidden="true"><span class="fill" style="width:${b.pct}%"></span></span>`}</span></a></li>`).join('')}</ul></section></div>`;
+const libraryScreen = (extra = '') => `<div class="screen" id="screen">${libraryHeader()}${dropZone()}${recentList()}${extra}</div>`;
+
+/* ---------- reader (invented text) ---------- */
+const DOC = [
+  ['h1', '3. Quiet Interfaces', '41'],
+  ['p', ['A quiet interface is one that waits.', 'It shows what matters now and keeps the rest a step away, so the eye lands on the text and not on the controls.', 'The best reading apps borrow this from a well-kept garden: paths are clear, the beds are full, and nothing shouts.'], null],
+  ['p', ['Most of the work is in deciding what to leave out.', 'A page number helps you find your place in the printed book, so it stays, but it is never read aloud.', 'A running header repeats the chapter title on every page; it goes.', 'Footnotes become something you can look at, not something you have to hear.'], '42'],
+  ['h2', '3.2 Fewer, better controls', null],
+  ['p', ['Three buttons cover almost everything a listener does: back a sentence, play or pause, and forward a sentence.', 'The rest lives behind one more button, where it does not compete for attention.', 'Speed, voice and export are decisions you make once per book, not once per minute.'], null],
+  ['p', ['The same rule works in a garden shed.', 'Keep the tools you reach for every day by the door, and the ones for a season on the back wall.', 'Nothing is hidden, but nothing is in the way either.', 'That is the whole idea, and it takes a surprising amount of restraint to keep it.'], '43'],
+];
+function docHTML() {
+  let at = 0;
+  return DOC.map(([kind, content, page]) => {
+    const marker = page ? `<span class="pm" aria-hidden="true">p. ${page}</span>` : '';
+    if (kind !== 'p') return `<div class="block"><h${kind === 'h1' ? 2 : 3} class="d${kind}">${marker}${esc(content)}</h${kind === 'h1' ? 2 : 3}></div>`;
+    const spans = content.map((s) => { const cls = at < 4 ? 'read' : at === 4 ? 'active' : ''; at += 1; return `<span class="s ${cls}">${esc(s)}</span>`; }).join(' ');
+    return `<div class="block"><p class="dp">${marker}${spans}</p></div>`;
+  }).join('');
+}
+function popover() {
+  const list = makingPhones();
+  const line = V.item === 'p2' && V.opt === 'a' && list.length ? `<button type="button" class="phoneline" data-act="phone-open">${I.phone16}<span>${esc(makingTitle(list))}</span></button>` : '';
+  return `<div class="pop" id="popover">
+    <div class="position"><div class="prow"><input type="range" min="0" max="7938" value="2914" aria-label="Position"><span class="muted">2 h 10 min left</span></div>
+    <div class="chline"><button type="button" class="chpath" data-act="noop">3. Quiet Interfaces › 3.2 Fewer, better controls</button><div class="chprog">38% of this chapter · 9 min left in it</div></div>
+    <div class="prow between"><span class="loc">Page 41 · PDF page 53 of 412</span>${button('Chapters…', 'noop')}</div></div>
+    <div class="psettings"><label><span>Speed</span><select class="select"><option>0.75×</option><option selected>1×</option><option>1.25×</option><option>1.5×</option></select></label><label><span>Voice</span><select class="select"><option>Heart (US, female)</option><option>Bella (US, female)</option></select></label><label class="check"><input type="checkbox" role="switch"><span>Read code &amp; tables aloud</span></label></div>
+    <section class="xp" aria-label="Export audiobook"><h3>Export audiobook</h3><p>One M4B file with chapter marks. Plays in any audiobook app.</p><div class="actions">${button('Export whole book (M4B)', 'noop')}</div></section>
+    <div class="prow">${button('Open another PDF…', 'noop')}${button('Settings…', 'settings-open')}</div>
+    ${line}</div>`;
+}
+const pill = () => `<div class="pill">${iconButton(I.prev, 'Previous sentence', 'noop', { cls: 'pillButton' })}${iconButton(I.play, 'Play', 'noop', { cls: 'play pillPlay' })}${iconButton(I.next, 'Next sentence', 'noop', { cls: 'pillButton' })}<span role="status" class="status"><span>Ch. 3</span><span class="sep" aria-hidden="true">·</span><span>p. 41</span></span>${iconButton(I.list, 'Chapters', 'noop', { cls: 'pillButton', expanded: false })}${iconButton(I.more, 'More controls', 'pop-toggle', { cls: 'pillButton', expanded: U.pop })}${U.pop ? popover() : ''}</div>`;
+
+const TOC = [
+  { t: 'Part I · Ground', p: '1', part: true },
+  { t: '1. The Garden Path', p: '1', len: 55, read: true },
+  { t: '2. Beds and Borders', p: '17', len: 80, read: true },
+  { t: '3. Quiet Interfaces', p: '41', len: 60, cur: true, kids: [
+    { t: '3.1 What to leave out', p: '41', read: true },
+    { t: '3.2 Fewer, better controls', p: '43', here: true },
+    { t: '3.3 A shed by the door', p: '49' },
+  ] },
+  { t: '4. Paths and Edges', p: '57', len: 50 },
+  { t: 'Part II · Growth', p: '73', part: true },
+  { t: '5. Planting for Shade', p: '73', len: 65 },
+  { t: '6. Watering by Hand', p: '91', len: 60 },
+  { t: '7. Weeds Worth Keeping', p: '108', len: 55 },
+  { t: '8. Hedges and Fences', p: '125', len: 50 },
+  { t: '9. The Compost Heap', p: '141', len: 70 },
+];
+const CHAPTER_PERCENT = 38;
+function tocRow(n) {
+  const prog = n.read ? 'read' : n.cur || n.here ? 'current' : '';
+  const meta = (inner) => `<span class="tmeta">${inner}<span>p. ${n.p}</span></span>`;
+  const title = `<button type="button" class="ttl" data-act="noop"><span>${esc(n.t)}</span>`;
+  if (n.part) return `<li><div class="trow plain part">${title}</button>${meta('')}</div></li>`;
+  const fill = n.read ? 100 : n.cur ? CHAPTER_PERCENT : 0;
+  const lead = n.kids ? `<span class="disc" aria-expanded="true">${I.chevron}</span>` : '<span></span>';
+  const bar = n.len ? `<span class="tbar" style="width:${n.len}%"><span class="tfill" style="width:${fill}%"></span></span>` : '';
+  return `<li><div class="trow ${prog}">${lead}${title}${bar}</button>${meta(`${n.cur ? `<span>${CHAPTER_PERCENT}%</span>` : ''}${n.read ? I.check : ''}`)}</div>${n.kids ? `<ul class="toc">${n.kids.map(tocRow).join('')}</ul>` : ''}</li>`;
+}
+const railHTML = () => `<nav class="rail" aria-label="Chapters"><div class="rhead"><h2 class="rbook">${esc(BOOK)}</h2>${iconButton(I.close, 'Close the chapters rail', 'noop', { cls: 'hbtn' })}</div><div class="rtools"><input type="search" class="filter" placeholder="Filter titles" aria-label="Filter chapters by title">${button('Collapse all', 'noop', { cls: 'toggleAll' })}</div><div class="rbody"><ul class="toc">${TOC.map(tocRow).join('')}</ul></div></nav>`;
+function readerScreen({ rail = false, extra = '' } = {}) {
+  const doc = `<article class="doc" aria-label="Reading view">${docHTML()}</article>`;
+  return `<div class="screen" id="screen">${rail ? `<div class="besideRail">${doc}</div>${railHTML()}` : doc}${pill()}${extra}</div>`;
+}
+
+/* ---------- pairing card (brief §4.2) ---------- */
+const cardOpen = () => S.pairing.kind !== 'none';
+function pairingCard(variant) {
+  const p = S.pairing;
+  const cls = `pcard${variant === 'b' ? ' big' : ''}${variant === 'c' ? ' ontop' : ''}`;
+  const wrap = (inner) => `<section class="${cls}" id="pairing-card" aria-label="Pair a phone">${inner}</section>`;
+  const cancel = variant === 'b' ? '' : tbtn('Cancel', 'pair-cancel');
+  if (p.kind === 'paired') return wrap(`<p class="done" aria-live="polite">${I.check24}<span>Paired with ${esc(p.phoneName)}</span></p>`);
+  if (p.kind === 'expired') return wrap(`<h3>Pair a phone</h3><p>The code expired.</p><div class="actions">${button('New code', 'pair-start', { cls: 'primary' })}${cancel}</div>`);
+  const checking = p.kind === 'checking';
+  const code = checking ? CODE : p.code;
+  const left = pairingLeft();
+  const fraction = Math.max(0, Math.min(1, left / (PAIR_SECONDS * 1000)));
+  const wrong = `<div aria-live="polite">${!checking && p.wrongCode ? '<p class="errline">A wrong code was typed. Here is a new one.</p>' : ''}</div>`;
+  const steps = checking
+    ? `<p class="statusline spin">${I.wait}<span>${p.phoneName === null ? 'A phone is pairing…' : `${esc(p.phoneName)} is pairing…`}</span></p>`
+    : '<p class="steps">On your phone: Settings → Computer helper → Pair with a computer, then type this code.</p>';
+  return wrap(`<h3>Pair a phone</h3>${wrong}
+    <div class="code" aria-label="${codeLabel(code)}">${groupCode(code)}</div>
+    <div class="cd"><div class="cdbar" aria-hidden="true"><i data-bind="cd-bar" style="width:${fraction * 100}%"></i></div><p class="meta">Code for ${esc(S.computerName)} · <span data-bind="cd-text">${mss(left)}</span> left</p></div>
+    ${steps}${cancel}`);
+}
+
+/* ---------- Phone tab (brief §4.1) ---------- */
+function statusLine() {
+  const n = S.notice;
+  if (S.listening === 'failed' || n?.kind === 'portInUse') return `<p class="errline">Port ${n?.kind === 'portInUse' ? n.port : S.port} is in use. Choose another port under Advanced.</p>`;
+  if (n?.kind === 'noNetwork') return '<p>This computer isn’t on a home network right now.</p>';
+  if (n?.kind === 'windowsPublicNetwork') return box(I.warn, `<p>Windows treats this Wi-Fi as a public network, so your phone can’t reach this computer. Set it to Private in Settings → Network &amp; internet → Wi-Fi → (your network).</p>${button('Open network settings', 'noop')}`);
+  if (n?.kind === 'linuxFirewall') return box(I.info, `<p>Your firewall may block your phone. To allow it, run:</p>${n.commands.map((c, i) => `<div class="cmdrow"><code>${esc(c)}</code>${copyButton(`cmd-${i}`)}</div>`).join('')}`);
+  if (S.listening === 'starting') return `<p class="statusline spin">${I.wait}<span>Starting…</span></p>`;
+  return `<p>${okLine('Ready for your phone')}</p>`;
+}
+function computerSection() {
+  const name = U.rename
+    ? `<input type="text" class="field" id="rename-input" maxlength="${NAME_MAX}" value="${esc(S.computerName)}" aria-label="This computer’s name">`
+    : `<span>${esc(S.computerName)}</span>${tbtn('Rename', 'rename')}`;
+  const [first, ...rest] = S.addresses;
+  const address = first ? `<span class="k">Address</span><span class="v"><span class="mono">${esc(first)}</span>${copyButton('address')}</span>${rest.length ? `<span class="meta also">Also: ${rest.map(esc).join(', ')}</span>` : ''}` : '';
+  return `<section class="psec" aria-labelledby="pc-h"><h3 id="pc-h">This computer</h3><div class="kv"><span class="k">Name</span><span class="v">${name}</span>${address}</div>${statusLine()}</section>`;
+}
+function phonesSection() {
+  const rows = S.phones.map((p) => `<li${U.newPeer === p.peerId ? ' class="new"' : ''}><span class="pmain"><span class="pname">${esc(p.name)}</span><span class="meta">${phoneMeta(p)}</span></span>${tbtn('Forget', 'forget', { arg: p.peerId })}</li>`).join('');
+  return `<section class="psec" aria-labelledby="ph-h"><h3 id="ph-h">Phones</h3>${S.phones.length ? `<ul class="phones">${rows}</ul>` : '<p class="muted">No phones paired yet.</p>'}</section>`;
+}
+function advancedSection() {
+  const changed = U.portDraft !== String(S.port);
+  return `<details class="adv" id="advanced"${U.advOpen ? ' open' : ''}><summary>Advanced</summary><div class="advbody">
+    <div><div class="line"><label for="dl-voices">Download voices my phone needs</label>${switchInput('dl-voices', S.downloadVoicesForPhone, 'download-voices')}</div><p class="meta">Download without asking when your phone uses a voice this computer doesn’t have.</p></div>
+    <div><div class="portrow"><label for="port-input">Port</label><input type="number" class="field" id="port-input" min="${PORT_MIN}" max="${PORT_MAX}" value="${esc(U.portDraft)}"><button type="button" class="button" id="port-save" data-act="port-save"${changed ? '' : ' hidden'}>Save</button></div><p class="errline" id="port-err"${U.portErr ? '' : ' hidden'}>Use a number from ${PORT_MIN} to ${PORT_MAX}.</p></div>
+  </div></details>`;
+}
+function phoneTab() {
+  const open = cardOpen();
+  if (V.opt === 'b' && open) return `<div class="ptab"><div class="backrow">${tbtn('← Back', 'pair-cancel')}</div>${pairingCard('b')}</div>`;
+  const switchRow = `<div class="swrow"><div class="line"><label for="helper-on">Let my phone use this computer</label>${switchInput('helper-on', S.enabled, 'enabled')}</div><p class="sub">Your phone sends the sentences it is about to read; this computer turns them into speech and sends the audio back. Nothing leaves your home network, and nothing is saved here.</p></div>`;
+  const firstListen = S.notice?.kind === 'windowsFirstListen' ? box(I.info, '<p>Windows will ask whether Lectrice may use your network. Choose <b>Private networks</b>.</p>') : '';
+  const pair = !S.enabled ? '' : open ? (V.opt === 'a' ? pairingCard('a') : '') : `<div>${button('Pair a phone', 'pair-start', { cls: 'primary' })}</div>`;
+  return `<div class="ptab">${V.opt === 'c' && open ? pairingCard('c') : ''}${switchRow}${firstListen}${S.enabled ? computerSection() : ''}${phonesSection()}${pair}${advancedSection()}<p class="meta">On your phone: Settings → Computer helper. Both must be on the same Wi-Fi, not a guest network.</p></div>`;
+}
+
+/* ---------- settings dialog (UX2 C) ---------- */
+const TABS = [['model', 'Voice model'], ['phone', 'Phone'], ['about', 'About']];
+const VOICE_MODELS = [['Fast', '111 MB', okLine('In use')], ['Full quality', '326 MB', button('Download', 'noop')], ['Small', '111 MB', button('Download', 'noop')]];
+const modelTab = () => VOICE_MODELS.map(([name, size, state]) => `<div class="mcard"><div class="top-row"><span class="name">${name}</span><span class="meta">${size}</span></div><div class="actions">${state}</div></div>`).join('');
+const aboutTab = () => `<div class="about"><p class="appname">Lectrice</p><p>Reads PDFs aloud, locally.</p><p class="meta">Version 0.1.0 · ${V.os === 'windows' ? 'Windows' : 'Linux'} x64</p></div>`;
+function dialogHTML(cls, title, inner, closeAct, footer = '') {
+  return `<div class="backdrop"></div><dialog class="${cls}" open aria-labelledby="dlg-${cls}"><div class="dh"><h2 id="dlg-${cls}">${title}</h2>${closeAct ? iconButton(I.close, 'Close', closeAct, { cls: 'x' }) : ''}</div>${inner}${footer ? `<div class="df">${footer}</div>` : ''}</dialog>`;
+}
+function settingsDialog() {
+  if (!U.settingsOpen) return '';
+  const content = U.tab === 'phone' ? phoneTab() : U.tab === 'about' ? aboutTab() : modelTab();
+  const tabs = `<div class="slist" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" aria-selected="${U.tab === id}" data-act="settings-tab" data-arg="${id}">${label}</button>`).join('')}</div>`;
+  return dialogHTML('settings', 'Settings', `<div class="sbody">${tabs}<div class="scontent" id="settings-content">${content}</div></div>`, 'settings-close');
+}
+function forgetDialog() {
+  const p = S.phones.find((x) => x.peerId === U.forget);
+  if (!p) return '';
+  return dialogHTML('confirm', `Forget ${esc(p.name)}?`, '<p>It will have to pair again to use this computer.</p>', null, `${button('Forget', 'forget-confirm', { cls: 'danger' })}${button('Cancel', 'forget-cancel')}`);
+}
+
+/* ---------- P3 card, P4 toast (brief §4.3, §4.4) ---------- */
+function modelCard() {
+  const r = S.modelRequest;
+  if (!r || !U.card) return '';
+  return `<div class="toast centre" role="status"><p>Your phone uses the ${esc(r.displayName)} voice. Download it here (${Math.round(r.downloadBytes / 1024 / 1024)} MB) so this computer can help?</p><div class="actions">${button('Download', 'card-hide', { cls: 'primary' })}${tbtn('Not now', 'card-hide')}</div></div>`;
+}
+function versionToast() {
+  const m = S.versionMismatch;
+  if (!m || !U.toast) return '';
+  const [title, body] = m.update === 'computer'
+    ? ['Update Lectrice on this computer', `${esc(m.phoneName)} has a newer Lectrice. Update this computer to help it.`]
+    : ['Update Lectrice on your phone', `${esc(m.phoneName)} has an older Lectrice. Update it to use this computer.`];
+  return `<div class="toast" role="status"><div class="thead"><span class="ttitle err">${I.warn}${title}</span>${iconButton(I.close, 'Dismiss', 'toast-hide', { cls: 'x' })}</div><p>${body}</p></div>`;
+}
+
+/* ---------- screens ---------- */
+function screenHTML() {
+  const overlays = settingsDialog() + forgetDialog();
+  if (V.item === 'p1') return libraryScreen() + overlays;
+  if (V.item === 'p2') return (V.state === 'reader-one' ? readerScreen() : libraryScreen()) + floatingChip() + overlays;
+  const extra = modelCard() + versionToast();
+  if (V.state === 'model-card-reader') return readerScreen({ extra }) + overlays;
+  if (V.state === 'model-card-rail') return readerScreen({ rail: true, extra }) + overlays;
+  return libraryScreen(extra) + overlays;
+}
+
+const app = $('#app');
+function render() {
+  const root = document.documentElement;
+  if (V.theme === 'system') root.removeAttribute('data-theme'); else root.dataset.theme = V.theme;
+  document.body.classList.toggle('shot', V.shot === 1);
+  const win = $('#win');
+  win.dataset.os = V.os === 'windows' ? 'win' : 'linux';
+  win.dataset.size = String(V.size);
+  $('#tb').innerHTML = titleBar();
+  const scrollTop = $('#settings-content', app)?.scrollTop ?? 0;
+  app.innerHTML = screenHTML();
+  const dialogs = [...app.querySelectorAll('dialog')];
+  dialogs.forEach((d, i) => { if (i < dialogs.length - 1) d.inert = true; });
+  const screen = $('#screen', app);
+  if (screen && dialogs.length) screen.inert = true;
+  renderChrome();
+  layout();
+  const content = $('#settings-content', app);
+  if (content) {
+    if (U.scroll === 'bottom') content.scrollTop = content.scrollHeight;
+    else if (U.scroll === 'card' && V.opt === 'c') content.scrollTop = 0;
+    else if (U.scroll === 'card' && $('#pairing-card', app)) {
+      const scale = win.getBoundingClientRect().width / win.offsetWidth;
+      const below = ($('#pairing-card', app).getBoundingClientRect().bottom - content.getBoundingClientRect().bottom) / scale;
+      content.scrollTop = scrollTop + Math.max(0, below + 2);
+    } else content.scrollTop = scrollTop;
+  }
+  U.scroll = null;
+  const pop = $('#popover', app);
+  if (pop) pop.scrollTop = pop.scrollHeight;
+  const rename = $('#rename-input', app);
+  if (rename) { rename.focus({ preventScroll: true }); rename.select(); }
+}
+
+function renderChrome() {
+  $('#itemTabs').innerHTML = Object.entries(ITEMS).map(([id, it]) => `<button type="button" role="tab" aria-selected="${V.item === id}" data-item="${id}" title="${esc(it.title)}">${it.label}</button>`).join('');
+  const item = ITEMS[V.item];
+  const optKeys = Object.keys(item.opts);
+  $('#optTabs').hidden = optKeys.length < 2;
+  $('#optTabs').innerHTML = optKeys.map((o) => `<button type="button" role="tab" aria-selected="${V.opt === o}" data-opt="${o}" title="${esc(item.opts[o].name)}">${o.toUpperCase()}${item.rec === o ? '<span class="tag">Recommended</span>' : ''}</button>`).join('');
+  $('#stateSel').innerHTML = statesFor(V.item, V.os).map((s) => `<option value="${s}"${s === V.state ? ' selected' : ''}>${s}</option>`).join('');
+  $('#sizeSel').value = String(V.size);
+  $('#themeSel').value = V.theme;
+  $('#osSel').value = V.os;
+  $('#fitChk').checked = V.fit === 1;
+  const o = item.opts[V.opt];
+  const head = optKeys.length < 2 ? `${item.label} · ${esc(item.title)}` : `${item.label} · ${esc(item.title)} · Option ${V.opt.toUpperCase()} “${esc(o.name)}”`;
+  $('#note').innerHTML = `<summary>${head}</summary><p>${esc(o.desc)}</p>${o.rec ? `<p class="why">${esc(o.rec)}</p>` : ''}`;
+}
+
+function layout() {
+  const W = V.size, H = V.size === 900 ? 700 : 800;
+  const stage = $('#stage');
+  let s = 1;
+  if (V.shot !== 1 && V.fit === 1) s = Math.min(1, (stage.clientWidth - 32) / W, (stage.clientHeight - 32) / H);
+  $('#winbox').style.width = `${W * s}px`;
+  $('#winbox').style.height = `${H * s}px`;
+  $('#win').style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', layout);
+
+/* ---------- the hash ---------- */
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  V.item = ITEMS[p.get('item')] ? p.get('item') : 'p1';
+  V.opt = ITEMS[V.item].opts[p.get('opt')] ? p.get('opt') : 'a';
+  V.size = p.get('size') === '900' ? 900 : 1280;
+  V.theme = ['light', 'dark'].includes(p.get('theme')) ? p.get('theme') : 'system';
+  V.os = p.get('os') === 'windows' ? 'windows' : 'linux';
+  V.fit = p.get('fit') === '0' ? 0 : 1;
+  V.shot = p.get('shot') === '1' ? 1 : 0;
+  const states = statesFor(V.item, V.os);
+  V.state = states.includes(p.get('state')) ? p.get('state') : states[0];
+}
+function writeHash() {
+  const h = `#item=${V.item}&opt=${V.opt}&state=${V.state}&size=${V.size}&theme=${V.theme}&os=${V.os}&fit=${V.fit}&shot=${V.shot}`;
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+window.addEventListener('hashchange', () => { readHash(); applyPreset(); render(); });
+
+function setView(patch, { preset = false } = {}) {
+  Object.assign(V, patch);
+  if (!ITEMS[V.item].opts[V.opt]) V.opt = 'a';
+  const states = statesFor(V.item, V.os);
+  let reset = preset;
+  if (!states.includes(V.state)) { V.state = states[0]; reset = true; }
+  if (reset) applyPreset();
+  writeHash();
+  render();
+}
+
+/* ---------- actions ---------- */
+function saveRename(value) {
+  const name = value.trim().slice(0, NAME_MAX);
+  if (name) S.computerName = name;
+  U.rename = false;
+  render();
+}
+const ACTIONS = {
+  noop() {},
+  'settings-open'() { U.settingsOpen = true; U.pop = false; },
+  'settings-close'() { U.settingsOpen = false; U.rename = false; },
+  'settings-tab'(arg) { U.tab = arg; },
+  'phone-open'() { U.settingsOpen = true; U.tab = 'phone'; U.pop = false; },
+  'pop-toggle'() { U.pop = !U.pop; },
+  rename() { U.rename = true; },
+  copy(arg) {
+    const text = arg === 'address' ? S.addresses[0] : FIREWALL_COMMANDS[Number(arg.slice(4))];
+    try { navigator.clipboard?.writeText(text).catch(() => {}); } catch { /* the prototype still shows "Copied" */ }
+    U.copied = arg;
+    later(() => { if (U.copied === arg) { U.copied = null; render(); } }, COPIED_MS);
+  },
+  'pair-start'() { S.pairing = showingPairing(S.pairing.kind === 'expired' ? SECOND_CODE : CODE, false); U.scroll = 'card'; },
+  'pair-cancel'() { S.pairing = { kind: 'none' }; },
+  forget(arg) { U.forget = arg; },
+  'forget-confirm'() { S.phones = S.phones.filter((p) => p.peerId !== U.forget); U.forget = null; },
+  'forget-cancel'() { U.forget = null; },
+  'port-save'() {
+    const port = Number(U.portDraft);
+    U.portErr = !Number.isInteger(port) || port < PORT_MIN || port > PORT_MAX;
+    if (U.portErr) return;
+    S.port = port;
+    if (S.addresses.length) S.addresses = addressesFor(port);
+    if (S.notice?.kind === 'portInUse') { S.notice = null; S.listening = 'ready'; }
+  },
+  'card-hide'() { U.card = false; },
+  'toast-hide'() { U.toast = false; },
+};
+const CHANGES = {
+  enabled(on) {
+    S.enabled = on;
+    if (!on) { Object.assign(S, { listening: 'off', addresses: [], pairing: { kind: 'none' } }); U.rename = false; return; }
+    S.listening = 'starting';
+    S.addresses = addressesFor(S.port);
+    if (S.notice?.kind === 'windowsFirstListen') S.notice = null;
+    later(() => { if (S.enabled && S.listening === 'starting') { S.listening = 'ready'; render(); } }, STARTING_MS);
+  },
+  'download-voices'(on) { S.downloadVoicesForPhone = on; },
+};
+
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || !app.contains(el)) return;
+  if (el.tagName === 'A') e.preventDefault();
+  ACTIONS[el.dataset.act]?.(el.dataset.arg);
+  if (el.dataset.act !== 'noop') render();
+});
+app.addEventListener('change', (e) => {
+  const act = e.target.dataset?.change;
+  if (!act) return;
+  CHANGES[act](e.target.checked);
+  render();
+});
+app.addEventListener('input', (e) => {
+  if (e.target.id !== 'port-input') return;
+  U.portDraft = e.target.value;
+  U.portErr = false;
+  $('#port-save', app).hidden = U.portDraft === String(S.port);
+  $('#port-err', app).hidden = true;
+});
+app.addEventListener('keydown', (e) => {
+  if (e.target.id !== 'rename-input') return;
+  if (e.key === 'Enter') saveRename(e.target.value);
+  if (e.key === 'Escape') { e.stopPropagation(); U.rename = false; render(); }
+});
+app.addEventListener('toggle', (e) => { if (e.target.id === 'advanced') U.advOpen = e.target.open; }, true);
+
+/* The countdown: a plain timer that only touches the bar and the "left" text (not a live region). */
+setInterval(() => {
+  if (!S || S.pairing.kind !== 'showing') return;
+  const left = pairingLeft();
+  if (left <= 0) { S.pairing = { kind: 'expired' }; render(); return; }
+  const barEl = $('[data-bind="cd-bar"]', app), textEl = $('[data-bind="cd-text"]', app);
+  if (barEl) barEl.style.width = `${(left / (S.pairing.totalSeconds * 1000)) * 100}%`;
+  if (textEl) textEl.textContent = mss(left);
+}, TICK_MS);
+
+/* ---------- chrome events ---------- */
+$('#itemTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-item]'); if (b) setView({ item: b.dataset.item, opt: ITEMS[b.dataset.item].rec || 'a', state: '' }, { preset: true }); });
+$('#optTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-opt]'); if (b) setView({ opt: b.dataset.opt }, { preset: true }); });
+$('#stateSel').addEventListener('change', (e) => setView({ state: e.target.value }, { preset: true }));
+$('#sizeSel').addEventListener('change', (e) => setView({ size: Number(e.target.value) }));
+$('#themeSel').addEventListener('change', (e) => setView({ theme: e.target.value }));
+$('#osSel').addEventListener('change', (e) => setView({ os: e.target.value }));
+$('#fitChk').addEventListener('change', (e) => setView({ fit: e.target.checked ? 1 : 0 }));
+
+readHash();
+applyPreset();
+writeHash();
+render();
+</script>
+</body>
+</html>

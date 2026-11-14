@@ -3,14 +3,19 @@
 pub mod exporter;
 pub mod file_move;
 pub mod folders;
+pub mod fs_util;
+pub mod hex;
 pub mod licenses;
+pub mod link;
 pub mod logging;
 pub mod models;
 pub mod native;
 pub mod platform;
+pub mod speech;
 
 pub use exporter::{SwappableExporter, UnavailableExporter};
 pub use file_move::{Moved, move_file};
 pub use folders::{BaseDirs, DesktopFolders};
 pub use licenses::{LicenseBundle, LicenseText};
 pub use platform::{FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
+pub use speech::{BundleSpeechEngine, CpuGateTurns};

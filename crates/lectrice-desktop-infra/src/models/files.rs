@@ -1,7 +1,6 @@
 //! Copying the kept files of an unpacked bundle folder (the "import a folder" path), with the digest that identifies
 //! them: SHA-256 over one line `<sha256 hex>  <bytes>  <path>\n` per file, sorted by path.
 
-use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Component, Path};
@@ -10,7 +9,8 @@ use lectrice_domain::{AppError, AppResult, ErrorName};
 use sha2::{Digest, Sha256};
 
 use super::manifest::{Bundle, Manifest};
-use super::store::io_error;
+use crate::fs_util::io_error;
+use crate::hex;
 
 const COPY_BUFFER_BYTES: usize = 1024 * 1024;
 const PATH_SEPARATOR: &str = "/";
@@ -31,16 +31,8 @@ impl FilesDigest {
         for (_, line) in &self.lines {
             hasher.update(line.as_bytes());
         }
-        hex(&hasher.finalize())
+        hex::encode(&hasher.finalize())
     }
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(text, "{byte:02x}");
-    }
-    text
 }
 
 /// What [`copy_kept_files`] copied.
@@ -99,7 +91,7 @@ fn copy_one(source: &Path, relative: &str, target: &Path, digest: &mut FilesDige
         copied += read as u64;
     }
     writer.sync_all().map_err(|error| io_error(error, format!("cannot write {relative}")))?;
-    digest.add(relative, copied, &hex(&hasher.finalize()));
+    digest.add(relative, copied, &hex::encode(&hasher.finalize()));
     Ok(copied)
 }
 

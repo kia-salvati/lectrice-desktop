@@ -5,12 +5,21 @@ use serde::{Deserialize, Serialize};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 
 const BUILTIN: &str = include_str!("manifest.json");
+/// The page where the official bundles can be downloaded by hand ("Import a model…").
+pub const MODEL_DOWNLOADS_PAGE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models";
 const PATH_SEPARATOR: char = '/';
 
+/// Which build of Kokoro a bundle holds. `Fp32` is the official model file; the others are named `model.int8.onnx`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ModelVariant {
+    /// Lectrice's own: 39 vocoder layers run in int8.
+    Fast,
+    /// The official sherpa-onnx fp32 model.
     Fp32,
+    /// Lectrice's own: smaller stored weights, fp32 maths.
+    Small,
+    /// The official sherpa-onnx int8 model (dynamic quantization; retired, kept for existing installs).
     Int8,
 }
 
@@ -21,6 +30,8 @@ pub struct Bundle {
     pub variant: ModelVariant,
     /// The name the UI shows ("Full quality").
     pub name: String,
+    /// What the engine reports for this bundle: the key of its cached clips and of its exports, so models never mix.
+    pub engine_id: String,
     pub archive_name: String,
     pub url: String,
     pub archive_bytes: u64,
@@ -32,6 +43,12 @@ pub struct Bundle {
     /// The digest of the kept files ([`super::files::FilesDigest`]), for imports of an unpacked folder.
     pub files_sha256: String,
     pub model_file: String,
+    /// Files kept from this bundle only, next to the shared ones (our bundles' `NOTICE`).
+    #[serde(default)]
+    pub extra_files: Vec<String>,
+    /// No longer offered: shown only while installed or partly downloaded, so existing installs keep working.
+    #[serde(default)]
+    pub retired: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -61,13 +78,14 @@ impl Manifest {
     /// Whether a path inside a bundle (`/`-separated, relative) is one of the files the app keeps.
     pub fn keeps(&self, bundle: &Bundle, path: &str) -> bool {
         path == bundle.model_file
+            || bundle.extra_files.iter().any(|file| file == path)
             || self.shared_files.iter().any(|file| file == path)
             || self.shared_folders.iter().any(|folder| path.strip_prefix(folder.as_str()).is_some_and(|rest| rest.starts_with(PATH_SEPARATOR)))
     }
 
     /// The single files every installed bundle must have.
     pub fn required_files<'a>(&'a self, bundle: &'a Bundle) -> impl Iterator<Item = &'a str> {
-        std::iter::once(bundle.model_file.as_str()).chain(self.shared_files.iter().map(String::as_str))
+        std::iter::once(bundle.model_file.as_str()).chain(bundle.extra_files.iter().map(String::as_str)).chain(self.shared_files.iter().map(String::as_str))
     }
 }
 
@@ -75,21 +93,48 @@ impl Manifest {
 mod tests {
     use super::*;
 
+    const FAST: &str = "kokoro-en-v1_0-fast";
     const FP32: &str = "kokoro-en-v1_0-fp32";
+    const SMALL: &str = "kokoro-en-v1_0-small";
     const INT8: &str = "kokoro-en-v1_0-int8";
+    const DOWNLOAD_HOSTS: [&str; 2] =
+        ["https://github.com/k2-fsa/sherpa-onnx/releases/download/", "https://github.com/kia-salvati/lectrice/releases/download/"];
 
     #[test]
-    fn the_builtin_manifest_has_both_bundles_with_full_hashes() {
+    fn the_builtin_manifest_offers_fast_first_and_keeps_the_old_int8_retired() {
         let manifest = Manifest::builtin().unwrap();
 
-        assert_eq!(manifest.bundle(FP32).unwrap().variant, ModelVariant::Fp32);
+        let offered: Vec<(&str, ModelVariant)> =
+            manifest.bundles.iter().filter(|bundle| !bundle.retired).map(|bundle| (bundle.id.as_str(), bundle.variant)).collect();
+        assert_eq!(offered, [(FAST, ModelVariant::Fast), (FP32, ModelVariant::Fp32), (SMALL, ModelVariant::Small)]);
+        assert!(manifest.bundle(INT8).unwrap().retired);
         assert_eq!(manifest.bundle(INT8).unwrap().variant, ModelVariant::Int8);
+    }
+
+    #[test]
+    fn every_bundle_has_full_hashes_an_allowed_url_and_its_own_ids() {
+        let manifest = Manifest::builtin().unwrap();
+
         for bundle in &manifest.bundles {
             assert_eq!(bundle.archive_sha256.len(), 64);
             assert_eq!(bundle.files_sha256.len(), 64);
-            assert!(bundle.url.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/"));
+            assert!(DOWNLOAD_HOSTS.iter().any(|host| bundle.url.starts_with(host)), "{}", bundle.url);
             assert!(bundle.url.ends_with(&bundle.archive_name));
+            let same_ids = manifest.bundles.iter().filter(|other| other.id == bundle.id || other.engine_id == bundle.engine_id).count();
+            assert_eq!(same_ids, 1, "{}", bundle.id);
         }
+    }
+
+    #[test]
+    fn our_bundles_keep_and_require_their_notice() {
+        let manifest = Manifest::builtin().unwrap();
+
+        for id in [FAST, SMALL] {
+            let bundle = manifest.bundle(id).unwrap();
+            assert!(manifest.keeps(bundle, "NOTICE"), "{id}");
+            assert!(manifest.required_files(bundle).any(|file| file == "NOTICE"), "{id}");
+        }
+        assert!(!manifest.keeps(manifest.bundle(FP32).unwrap(), "NOTICE"));
     }
 
     #[test]

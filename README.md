@@ -4,12 +4,13 @@ The Windows and Linux app for [Lectrice](https://github.com/kia-salvati/lectrice
 cleans PDFs into a reading view and reads them aloud with the Kokoro voice.
 
 - **App:** [Tauri 2](https://v2.tauri.app/) (Rust + the system web view: WebView2 on Windows, WebKitGTK on Linux).
-- **Core:** the shared Rust core from the main Lectrice repo (`lectrice-domain`, `lectrice-app`, `lectrice-infra`)
-  and its HTTP layer (`lectrice-api`), used as Cargo git dependencies pinned to release tags. Nothing is forked.
+- **Core:** the shared Rust core from the main Lectrice repo (`lectrice-domain`, `lectrice-app`, `lectrice-infra`,
+  `lectrice-link`) and its HTTP layer (`lectrice-api`), used as Cargo git dependencies pinned to release tags. Nothing is forked.
 - **UI:** the web UI from the main repo's `frontend/`, built at the same tag.
 - Everything runs on your computer. The only download is the voice model, once.
 
-Status: planning. See `docs/2026-10-24-desktop-spec.md` and `docs/2026-10-24-desktop-plan.md`.
+Status: beta (v0.2.0, core v0.4.0). Installers are on the [releases page](https://github.com/kia-salvati/lectrice-desktop/releases).
+Design notes: `docs/2026-10-24-desktop-spec.md` and `docs/2026-10-24-desktop-plan.md`.
 
 ## License
 

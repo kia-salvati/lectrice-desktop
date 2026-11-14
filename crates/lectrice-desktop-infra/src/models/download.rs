@@ -3,24 +3,24 @@
 //! when it arrives damaged.
 
 use std::collections::VecDeque;
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 use lectrice_domain::{AppError, ErrorName};
 use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
-use super::files::hex;
-use super::installer::{InstallState, Outcome, Shared, Wait, elapsed_ms};
+use super::installer::{InstallState, Outcome, Shared, Wait};
 use super::manifest::Bundle;
 use super::source::SourceError;
-use super::store::{InstallSource, io_error};
+use super::store::InstallSource;
+use crate::fs_util::{elapsed_ms, hash_reader, io_error};
+use crate::hex::encode as hex;
 
 const SERVICE: &str = "model_download";
 /// The second damaged copy ends the download.
 const DAMAGED_LIMIT: u32 = 2;
-const HASH_BUFFER_BYTES: usize = 1024 * 1024;
 const BACKOFF_FACTOR: u32 = 2;
 
 enum FetchError {
@@ -103,7 +103,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         fs::create_dir_all(folder).map_err(storage)?;
     }
     let mut file = OpenOptions::new().create(true).read(true).append(true).open(&part).map_err(storage)?;
-    let (mut hasher, mut done) = hash_existing(&mut file).map_err(storage)?;
+    let (mut hasher, mut done) = hash_reader(&mut file).map_err(storage)?;
     if done > bundle.archive_bytes {
         file.set_len(0).map_err(storage)?;
         (hasher, done) = (Sha256::new(), 0);
@@ -151,20 +151,6 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         return Err(FetchError::Source(SourceError::Network { detail: format!("the connection ended after {done} of {} bytes", bundle.archive_bytes) }));
     }
     Ok(hex(&hasher.finalize()))
-}
-
-fn hash_existing(file: &mut File) -> std::io::Result<(Sha256, u64)> {
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; HASH_BUFFER_BYTES];
-    let mut done = 0;
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            return Ok((hasher, done));
-        }
-        hasher.update(&buffer[..read]);
-        done += read as u64;
-    }
 }
 
 struct Estimate {

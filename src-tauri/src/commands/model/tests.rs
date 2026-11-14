@@ -7,10 +7,10 @@ use super::*;
 use crate::commands::CommandError;
 
 fn overview(download: InstallState, engine: EngineStatus) -> ModelOverview {
-    let bundle = Manifest::builtin().unwrap().bundles[1].clone();
+    let bundle = Manifest::builtin().unwrap().bundle("kokoro-en-v1_0-fast").unwrap().clone();
     let exports = vec![ExportUse { export_id: "e1".into(), title: "Quarterly Notes".into() }];
-    let bundles = vec![BundleOverview { bundle, installed: true, active: true, partial_bytes: 0, needed_bytes: 505, exports }];
-    ModelOverview { bundles, active_bundle: Some("kokoro-en-v1_0-int8".into()), engine, download, free_bytes: Some(1000), setup_dismissed: false }
+    let bundles = vec![BundleOverview { bundle, installed: true, active: true, partial_bytes: 0, needed_bytes: 505, exports, voice_count: 28 }];
+    ModelOverview { bundles, active_bundle: Some("kokoro-en-v1_0-fast".into()), engine, download, free_bytes: Some(1000), setup_dismissed: false }
 }
 
 fn to_json(overview: ModelOverview) -> Value {
@@ -20,7 +20,7 @@ fn to_json(overview: ModelOverview) -> Value {
 #[test]
 fn the_status_has_bundles_engine_and_download() {
     let downloading = InstallState::Downloading {
-        bundle_id: "kokoro-en-v1_0-int8".into(),
+        bundle_id: "kokoro-en-v1_0-fast".into(),
         bytes_done: 10,
         bytes_total: 100,
         bytes_per_second: Some(5),
@@ -28,29 +28,31 @@ fn the_status_has_bundles_engine_and_download() {
         retrying: false,
     };
 
-    let status = to_json(overview(downloading, EngineStatus::Ready { bundle_id: Some("kokoro-en-v1_0-int8".into()) }));
+    let status = to_json(overview(downloading, EngineStatus::Ready { bundle_id: Some("kokoro-en-v1_0-fast".into()) }));
 
     assert_eq!(
         status,
         json!({
             "bundles": [{
-                "id": "kokoro-en-v1_0-int8",
-                "variant": "int8",
-                "name": "Smaller",
-                "archiveName": "kokoro-int8-multi-lang-v1_0.tar.bz2",
-                "downloadBytes": 132_303_094,
-                "installedBytes": 172_732_662,
+                "id": "kokoro-en-v1_0-fast",
+                "variant": "fast",
+                "name": "Fast",
+                "archiveName": "kokoro-lectrice-q8-multi-lang-v1_0.tar.bz2",
+                "downloadBytes": 140_395_500,
+                "installedBytes": 169_233_154,
                 "installed": true,
                 "active": true,
                 "partialBytes": 0,
                 "neededBytes": 505,
-                "usedByExports": [{ "exportId": "e1", "title": "Quarterly Notes" }]
+                "usedByExports": [{ "exportId": "e1", "title": "Quarterly Notes" }],
+                "voiceCount": 28,
+                "folderName": "kokoro-lectrice-q8-multi-lang-v1_0"
             }],
-            "activeBundleId": "kokoro-en-v1_0-int8",
-            "engine": { "state": "ready", "bundleId": "kokoro-en-v1_0-int8" },
+            "activeBundleId": "kokoro-en-v1_0-fast",
+            "engine": { "state": "ready", "bundleId": "kokoro-en-v1_0-fast" },
             "download": {
                 "state": "downloading",
-                "bundleId": "kokoro-en-v1_0-int8",
+                "bundleId": "kokoro-en-v1_0-fast",
                 "bytesDone": 10,
                 "bytesTotal": 100,
                 "bytesPerSecond": 5,

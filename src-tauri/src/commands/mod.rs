@@ -1,10 +1,12 @@
-//! The desktop-only Tauri commands (spec §4.4): thin controllers that call the shell's services and answer the
+//! The desktop-only Tauri commands: thin controllers that call the shell's services and answer the
 //! registry's error shape `{ error: { name, code, message } }`, like the HTTP routes.
 
 pub mod app_info;
 pub mod export;
 pub mod model;
+pub mod phone_helper;
 
+use lectrice_api::error::cause_chain;
 use lectrice_domain::{AppError, ErrorName};
 use serde::Serialize;
 use tracing::{error, warn};
@@ -29,6 +31,17 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         model::model_activate,
         model::model_delete,
         model::model_setup_dismiss,
+        phone_helper::phone_helper_status,
+        phone_helper::phone_helper_set_enabled,
+        phone_helper::phone_helper_pair_start,
+        phone_helper::phone_helper_pair_cancel,
+        phone_helper::phone_helper_forget,
+        phone_helper::phone_helper_rename,
+        phone_helper::phone_helper_set_download_voices,
+        phone_helper::phone_helper_set_port,
+        phone_helper::phone_helper_dismiss_model_request,
+        phone_helper::phone_helper_dismiss_version_mismatch,
+        phone_helper::phone_helper_allow_this_network,
     ]
 }
 
@@ -55,11 +68,13 @@ impl From<ErrorName> for ErrorBody {
 impl From<AppError> for CommandError {
     fn from(failure: AppError) -> Self {
         let name = failure.primary();
+        let spec = name.spec();
         let detail = failure.detail().unwrap_or_default();
-        if name.spec().operational {
-            warn!(service = SERVICE, error.name = name.as_str(), detail, "Command failed");
+        let cause = cause_chain(&failure);
+        if spec.operational {
+            warn!(service = SERVICE, error.name = name.as_str(), error.code = spec.code, detail, cause, "Command failed");
         } else {
-            error!(service = SERVICE, error.name = name.as_str(), detail, "Command failed unexpectedly");
+            error!(service = SERVICE, error.name = name.as_str(), error.code = spec.code, detail, cause, "Command failed unexpectedly");
         }
         Self { error: name.into() }
     }

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 lectrice-domain.workspace = true
+# Only for the speech worker's `SynthesisGate` port, which `CpuGateTurns` implements.
+lectrice-app.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
@@ -23,6 +25,18 @@ fs4 = "=1.1.0"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "http2"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { workspace = true, features = ["rt"] }
+lectrice-link.workspace = true
+# The phone helper: mDNS advertising (pure Rust, no async runtime), the interface list it also uses, and the
+# idle-sleep inhibitor (logind on Linux, SetThreadExecutionState on Windows).
+mdns-sd = { version = "=0.21.7", default-features = false }
+if-addrs = "=0.15.0"
+keepawake = "=0.6.1"
+
+# The phone helper's identity key is wrapped with the Windows user's DPAPI key; the network it is on is known by the
+# gateway's MAC address from Windows' adapter and neighbour tables.
+[target.'cfg(windows)'.dependencies]
+lectrice-desktop-dpapi.workspace = true
+lectrice-desktop-winnet.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

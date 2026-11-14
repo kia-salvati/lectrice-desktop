@@ -2,20 +2,69 @@
 # `cargo tauri build` without this machine's absolute paths (/home/<user>/...) in the app binary: rustc remaps them,
 # like the main repo's backend/build-release.sh (Cargo's trim-paths isn't stable yet). The folder holding this repo
 # (and the main repo next to it, for local builds) becomes /src. Extra arguments go to `cargo tauri build`,
-# e.g. `scripts/build-release.sh --bundles rpm`. The AppImage needs `patchelf` on PATH.
+# e.g. `scripts/build-release.sh --bundles rpm`.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 # rustc applies the last prefix that matches, so the most specific comes last.
 remaps=("--remap-path-prefix=$HOME=/home" "--remap-path-prefix=$cargo_home=/cargo" "--remap-path-prefix=$(dirname "$ROOT")=/src")
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+
+# Tauri downloads its AppImage tools into ~/.cache/tauri on the first AppImage build without checking them. They are
+# fetched here first and checked against GitHub's published digests (names and URLs of tauri-bundler 2.10.x).
+TAURI_TOOLS="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
+APPRUN_URL=https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+APPRUN_SHA256=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+LINUXDEPLOY_URL=https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
+LINUXDEPLOY_SHA256=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
+# A "continuous" build: a newer upload fails the check, and the pin must be updated after checking the new digest.
+APPIMAGE_PLUGIN_URL=https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
+APPIMAGE_PLUGIN_SHA256=49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e
+# Tauri blanks the AppImage magic (bytes 8-10, "AI" 0x02) of its linuxdeploy copy; the check puts it back first.
+APPIMAGE_MAGIC='AI\x02'
+APPIMAGE_MAGIC_OFFSET=8
+
+sha256_of() {
+  local file="$1" restore_magic="$2"
+  if [ "$restore_magic" = yes ]; then
+    cp "$file" "$work_dir/magic-check"
+    printf "$APPIMAGE_MAGIC" | dd of="$work_dir/magic-check" bs=1 seek="$APPIMAGE_MAGIC_OFFSET" conv=notrunc status=none
+    file="$work_dir/magic-check"
+  fi
+  sha256sum "$file" | cut -d' ' -f1
+}
+
+# Downloads `name` when missing; fails when the copy (cached or new) doesn't match its digest.
+checked_tool() {
+  local name="$1" url="$2" sha256="$3" restore_magic="$4" path="$TAURI_TOOLS/$1"
+  if [ ! -f "$path" ]; then
+    mkdir -p "$TAURI_TOOLS"
+    curl -fsSL --proto '=https' -o "$work_dir/$name" "$url"
+    [ "$(sha256_of "$work_dir/$name" no)" = "$sha256" ] || { echo "Downloaded $name doesn't match its SHA-256; not used." >&2; exit 1; }
+    install -m 755 "$work_dir/$name" "$path"
+  fi
+  [ "$(sha256_of "$path" "$restore_magic")" = "$sha256" ] || { echo "$path doesn't match its SHA-256; delete it and run again." >&2; exit 1; }
+}
+checked_tool AppRun-x86_64 "$APPRUN_URL" "$APPRUN_SHA256" no
+checked_tool linuxdeploy-07333c6-x86_64.AppImage "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256" yes
+checked_tool linuxdeploy-plugin-appimage.AppImage "$APPIMAGE_PLUGIN_URL" "$APPIMAGE_PLUGIN_SHA256" no
+
+# Tauri's GStreamer plugin needs `patchelf`. Without a system one, the copy inside the checked linuxdeploy is used.
+if ! command -v patchelf >/dev/null; then
+  (cd "$work_dir" && "$TAURI_TOOLS/linuxdeploy-07333c6-x86_64.AppImage" --appimage-extract usr/bin/patchelf >/dev/null)
+  mkdir -p "$work_dir/bin"
+  mv "$work_dir/squashfs-root/usr/bin/patchelf" "$work_dir/bin/"
+  export PATH="$work_dir/bin:$PATH"
+fi
 
 # The AppImage carries only the GStreamer plugins the page's <audio> needs (WAV, speed without a pitch change, the
 # sound servers), not every plugin of the build system. Debian and Fedora keep them in different folders.
 GST_PLUGINS=(coreelements typefindfunctions playback app wavparse audioconvert audioresample volume audiofx autodetect pulseaudio pipewire alsa)
 first_dir() { for dir in "$@"; do [ -d "$dir" ] && { echo "$dir"; return; }; done; }
 system_plugins="$(first_dir "/usr/lib/$(uname -m)-linux-gnu/gstreamer-1.0" /usr/lib64/gstreamer-1.0 /usr/lib/gstreamer-1.0)"
-gst_plugins_dir="$(mktemp -d)"
-trap 'rm -rf "$gst_plugins_dir"' EXIT
+gst_plugins_dir="$work_dir/gst-plugins"
+mkdir "$gst_plugins_dir"
 for plugin in "${GST_PLUGINS[@]}"; do
   [ -f "$system_plugins/libgst$plugin.so" ] || { echo "GStreamer plugin not installed: $plugin" >&2; exit 1; }
   ln -s "$system_plugins/libgst$plugin.so" "$gst_plugins_dir/"
@@ -23,6 +72,9 @@ done
 export GSTREAMER_PLUGINS_DIR="$gst_plugins_dir"
 GSTREAMER_HELPERS_DIR="$(first_dir "/usr/lib/$(uname -m)-linux-gnu/gstreamer1.0/gstreamer-1.0" /usr/libexec/gstreamer-1.0)"
 export GSTREAMER_HELPERS_DIR
+
+# Checks every pinned Linux input (pdfium, the sherpa-onnx archive), so a changed file never reaches a package.
+"$ROOT/native/fetch.sh" linux-x64
 
 cd "$ROOT"
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${remaps[*]}")" cargo tauri build "$@"

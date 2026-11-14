@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use lectrice_domain::AppResult;
 use serde::{Deserialize, Serialize};
 
-use super::store::{read_json, write_json};
+use crate::fs_util::{read_json, write_json};
 
 const PREFS_FILE: &str = "prefs.json";
 

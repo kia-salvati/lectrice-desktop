@@ -37,7 +37,9 @@ pub enum SaveAsDto {
 /// The dialog opens in the user's Music folder with `{Title} - {Voice}.m4b`; the move can take seconds across disks.
 #[tauri::command]
 pub async fn export_save_as(app: AppHandle, files: Files<'_>, export_id: String) -> CommandResult<SaveAsDto> {
-    let suggested = files.suggested_name(&export_id)?;
+    let worker = files.inner().clone();
+    let id = export_id.clone();
+    let suggested = blocking(move || worker.suggested_name(&id)).await?;
     let mut dialog = app.dialog().file().set_title(SAVE_TITLE).set_file_name(suggested).add_filter(AUDIOBOOK_FILTER_NAME, &AUDIOBOOK_EXTENSIONS);
     if let Ok(music) = app.path().audio_dir() {
         dialog = dialog.set_directory(music);

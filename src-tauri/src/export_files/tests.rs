@@ -63,7 +63,7 @@ fn save_as_moves_the_file_and_marks_the_export_saved() {
     let listed = files.list().unwrap();
     assert_eq!(listed[0].location, Some(ExportLocation::Shared { uri: saved_at }));
     assert_eq!(files.file_path(EXPORT_ID).unwrap(), target, "Show in folder follows the file");
-    assert_eq!(files.suggested_name(EXPORT_ID).unwrap_err().primary(), ErrorName::ExportNotFound, "saved once");
+    assert_eq!(files.suggested_name(EXPORT_ID).unwrap_err().primary(), ErrorName::RequestInvalid, "saved once");
 }
 
 #[test]

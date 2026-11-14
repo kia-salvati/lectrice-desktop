@@ -2,20 +2,20 @@
 //! unpacked bundle folder (identified by its model file and the digest of its kept files).
 
 use std::fs::{self, File};
-use std::io::Read;
 use std::path::Path;
 
 use lectrice_domain::{AppError, ErrorName};
-use sha2::{Digest, Sha256};
+use sha2::Digest;
 use tracing::info;
 
-use super::files::{hex, unreadable};
+use super::files::unreadable;
 use super::installer::{InstallState, Outcome, Shared};
 use super::manifest::Bundle;
 use super::store::InstallSource;
+use crate::fs_util::hash_reader;
+use crate::hex;
 
 const SERVICE: &str = "model_import";
-const HASH_BUFFER_BYTES: usize = 1024 * 1024;
 const PICKED: &str = "the picked file or folder";
 
 pub(super) fn run(shared: &Shared, path: &Path) -> Outcome {
@@ -47,9 +47,10 @@ fn import_archive(shared: &Shared, path: &Path, bytes: u64) -> InstallState {
     shared.install_archive(bundle, path, InstallSource::Import)
 }
 
-/// Tries each bundle whose model file is in the folder.
+/// Tries each bundle whose single files are all in the folder (several bundles share the model file name).
 fn import_folder(shared: &Shared, folder: &Path) -> InstallState {
-    let candidates: Vec<&Bundle> = shared.manifest.bundles.iter().filter(|bundle| folder.join(&bundle.model_file).is_file()).collect();
+    let has_files = |bundle: &&Bundle| shared.manifest.required_files(bundle).all(|file| folder.join(file).is_file());
+    let candidates: Vec<&Bundle> = shared.manifest.bundles.iter().filter(has_files).collect();
     for bundle in candidates {
         if let Err(no_space) = shared.check_space(bundle, InstallSource::Import, shared.space_needed(bundle, 0)) {
             return no_space;
@@ -67,15 +68,8 @@ fn import_folder(shared: &Shared, folder: &Path) -> InstallState {
 
 fn sha256_of(path: &Path) -> Result<String, AppError> {
     let mut file = File::open(path).map_err(|error| unreadable(PICKED, error))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; HASH_BUFFER_BYTES];
-    loop {
-        let read = file.read(&mut buffer).map_err(|error| unreadable(PICKED, error))?;
-        if read == 0 {
-            return Ok(hex(&hasher.finalize()));
-        }
-        hasher.update(&buffer[..read]);
-    }
+    let (hasher, _) = hash_reader(&mut file).map_err(|error| unreadable(PICKED, error))?;
+    Ok(hex::encode(&hasher.finalize()))
 }
 
 fn not_a_model(detail: String) -> InstallState {

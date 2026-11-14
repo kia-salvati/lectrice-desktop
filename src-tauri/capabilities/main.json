@@ -1,10 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: Tauri's core and the app's own commands. Dialogs open from Rust, never from the page.",
+  "description": "The main window: Tauri events (the page only listens) and the app's own commands. Dialogs open from Rust, never from the page.",
   "windows": ["main"],
   "permissions": [
-    "core:default",
+    "core:event:default",
     "allow-app-info",
     "allow-open-link",
     "allow-licenses",
@@ -19,6 +19,17 @@
     "allow-model-import",
     "allow-model-activate",
     "allow-model-delete",
-    "allow-model-setup-dismiss"
+    "allow-model-setup-dismiss",
+    "allow-phone-helper-status",
+    "allow-phone-helper-set-enabled",
+    "allow-phone-helper-pair-start",
+    "allow-phone-helper-pair-cancel",
+    "allow-phone-helper-forget",
+    "allow-phone-helper-rename",
+    "allow-phone-helper-set-download-voices",
+    "allow-phone-helper-set-port",
+    "allow-phone-helper-dismiss-model-request",
+    "allow-phone-helper-dismiss-version-mismatch",
+    "allow-phone-helper-allow-this-network"
   ]
 }

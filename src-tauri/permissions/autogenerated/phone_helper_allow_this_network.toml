@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-helper-allow-this-network"
+description = "Enables the phone_helper_allow_this_network command without any pre-configured scope."
+commands.allow = ["phone_helper_allow_this_network"]
+
+[[permission]]
+identifier = "deny-phone-helper-allow-this-network"
+description = "Denies the phone_helper_allow_this_network command without any pre-configured scope."
+commands.deny = ["phone_helper_allow_this_network"]

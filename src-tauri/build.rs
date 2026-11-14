@@ -15,6 +15,17 @@ const COMMANDS: &[&str] = &[
     "model_activate",
     "model_delete",
     "model_setup_dismiss",
+    "phone_helper_status",
+    "phone_helper_set_enabled",
+    "phone_helper_pair_start",
+    "phone_helper_pair_cancel",
+    "phone_helper_forget",
+    "phone_helper_rename",
+    "phone_helper_set_download_voices",
+    "phone_helper_set_port",
+    "phone_helper_dismiss_model_request",
+    "phone_helper_dismiss_version_mismatch",
+    "phone_helper_allow_this_network",
 ];
 
 fn main() {

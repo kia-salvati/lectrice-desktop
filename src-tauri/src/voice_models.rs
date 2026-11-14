@@ -38,6 +38,7 @@ pub struct BundleOverview {
     pub needed_bytes: u64,
     /// Unfinished exports made with this bundle's engine.
     pub exports: Vec<ExportUse>,
+    pub voice_count: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +67,8 @@ pub struct VoiceModelsDeps {
     pub engine: Arc<EngineHost>,
     pub sink: Arc<dyn StatusSink>,
     pub settings: InstallerSettings,
+    /// How many voices a bundle offers (the speech adapter knows; every bundle has the same ones).
+    pub voice_count: usize,
 }
 
 pub struct VoiceModels {
@@ -75,6 +78,7 @@ pub struct VoiceModels {
     space: Arc<dyn FreeSpace>,
     engine: Arc<EngineHost>,
     sink: Arc<dyn StatusSink>,
+    voice_count: usize,
     /// One activate or delete at a time (a click and a finished install can race), so the saved active bundle is
     /// always the one whose engine loads last, and a bundle being activated isn't deleted.
     switching: Mutex<()>,
@@ -100,16 +104,16 @@ pub fn startup_target(manifest: &Manifest, store: &BundleStore, prefs: &PrefsSto
 }
 
 fn target(store: &BundleStore, bundle: &Bundle) -> EngineTarget {
-    EngineTarget { bundle_id: bundle.id.clone(), choice: composition::engine_choice(store.bundle_dir(&bundle.id), bundle.variant) }
+    EngineTarget { bundle_id: bundle.id.clone(), choice: composition::engine_choice(store.bundle_dir(&bundle.id), bundle) }
 }
 
 impl VoiceModels {
     pub fn start(deps: VoiceModelsDeps) -> AppResult<Arc<Self>> {
-        let VoiceModelsDeps { manifest, store, prefs, source, space, engine, sink, settings } = deps;
+        let VoiceModelsDeps { manifest, store, prefs, source, space, engine, sink, settings, voice_count } = deps;
         let events = Arc::new(InstallerEvents { models: OnceLock::new() });
         let installer =
             ModelInstaller::new(InstallerDeps { manifest, store: store.clone(), source, space: space.clone(), observer: events.clone(), settings })?;
-        let models = Arc::new(Self { installer, store, prefs, space, engine, sink, switching: Mutex::new(()) });
+        let models = Arc::new(Self { installer, store, prefs, space, engine, sink, voice_count, switching: Mutex::new(()) });
         // Set before any job can run: none starts until a command arrives.
         let _ = events.models.set(Arc::downgrade(&models));
         Ok(models)
@@ -132,9 +136,11 @@ impl VoiceModels {
                 active: active_bundle.as_deref() == Some(bundle.id.as_str()),
                 partial_bytes: self.store.partial_bytes(&bundle.id),
                 needed_bytes: self.installer.space_needed(bundle),
-                exports: exports.iter().filter(|(engine_id, _)| *engine_id == composition::engine_id(bundle.variant)).map(|(_, used)| used.clone()).collect(),
+                exports: exports.iter().filter(|(engine_id, _)| *engine_id == bundle.engine_id).map(|(_, used)| used.clone()).collect(),
+                voice_count: self.voice_count,
                 bundle: bundle.clone(),
             })
+            .filter(|overview| !overview.bundle.retired || overview.installed || overview.partial_bytes > 0 || download.is_about(&overview.bundle.id))
             .collect();
         let free_bytes = self.space.available_bytes(self.store.root()).inspect_err(|error| warn!(service = SERVICE, error = %error, "Free space unknown")).ok();
         ModelOverview { bundles, active_bundle, engine: self.engine.status(), download, free_bytes, setup_dismissed: prefs.setup_dismissed }
@@ -204,8 +210,7 @@ impl VoiceModels {
         if self.prefs.get().active_bundle.as_deref() == Some(bundle_id) {
             return Err(AppError::new(ErrorName::RequestInvalid).with_detail(format!("bundle {bundle_id} is the active one")));
         }
-        let engine_id = composition::engine_id(bundle.variant);
-        let in_use: Vec<ExportUse> = self.unfinished_exports().into_iter().filter(|(id, _)| id == engine_id).map(|(_, used)| used).collect();
+        let in_use: Vec<ExportUse> = self.unfinished_exports().into_iter().filter(|(id, _)| *id == bundle.engine_id).map(|(_, used)| used).collect();
         if !in_use.is_empty() {
             info!(service = SERVICE, bundle_id, exports = in_use.len(), "Model delete refused: exports use it");
             return Ok(DeleteOutcome::InUse(in_use));

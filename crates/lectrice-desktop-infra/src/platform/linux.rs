@@ -1,4 +1,8 @@
-//! Linux: the system ffmpeg on `PATH` (not shipped with the app).
+//! Linux: the system ffmpeg on `PATH` (not shipped with the app), and the phone helper's adapters.
+
+pub mod firewall;
+pub mod network;
+pub mod system;
 
 use std::env;
 use std::ffi::OsString;
