@@ -1,12 +1,11 @@
 # Copy to .cargo/config.toml (gitignored) to build against a local checkout of the main repo instead of the pinned tag.
 # The frontend build follows the same idea through LECTRICE_MAIN_DIR (docs/2026-10-24-desktop-spec.md §6).
-# Until core v0.4.0 is tagged, the phone helper needs the core worktree instead: replace `../lectrice/` with
-# `../lectrice-core-android/` in the four paths below (docs/progress/H2.md).
 [patch."https://github.com/kia-salvati/lectrice"]
 lectrice-domain = { path = "../lectrice/backend/crates/lectrice-domain" }
 lectrice-app = { path = "../lectrice/backend/crates/lectrice-app" }
 lectrice-infra = { path = "../lectrice/backend/crates/lectrice-infra" }
 lectrice-api = { path = "../lectrice/backend/crates/lectrice-api" }
+lectrice-link = { path = "../lectrice/backend/crates/lectrice-link" }
 
 # sherpa-onnx is linked from the archive native/fetch.sh downloaded and checked, not fetched again by its build script.
 [env]
