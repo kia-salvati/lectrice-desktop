@@ -1,4 +1,4 @@
-//! Which network the computer is on (security review S5): the default route's gateway, identified by its MAC address
+//! Which network the computer is on: the default route's gateway, identified by its MAC address
 //! (`/proc/net/route` + `/proc/net/arp`), and that interface's home-range IPv4 addresses.
 
 use std::fs;
@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use crate::link::interfaces::{is_home_address, is_skipped_interface};
-use crate::platform::helper::{CurrentNetwork, NetworkId, NetworkIdentity};
+use crate::platform::helper::{CurrentNetwork, GATEWAY_ID_PREFIX, NetworkIdentity};
 
 const PROC_NET: &str = "/proc/net";
 const ROUTE_FILE: &str = "route";
@@ -17,7 +17,6 @@ const RTF_GATEWAY: u32 = 0x2;
 /// `ATF_COM`: the entry's MAC address is known.
 const ATF_COMPLETE: u32 = 0x2;
 const EMPTY_MAC: &str = "00:00:00:00:00:00";
-const NETWORK_ID_PREFIX: &str = "gw-";
 const HEX: u32 = 16;
 
 pub struct ProcNetworkIdentity {
@@ -100,7 +99,7 @@ pub fn current_network(route_table: &str, arp_table: &str, addresses: &[(String,
             return None;
         }
         let mac = gateway_mac(arp_table, route.gateway, &route.interface)?;
-        Some(CurrentNetwork { id: NetworkId::Known(format!("{NETWORK_ID_PREFIX}{mac}")), interface: route.interface, addresses: own })
+        Some(CurrentNetwork { id: format!("{GATEWAY_ID_PREFIX}{mac}"), interface: route.interface, addresses: own })
     })
 }
 
@@ -147,7 +146,7 @@ mod tests {
     fn the_home_network_skips_vpn_routes() {
         let network = current_network(ROUTE, ARP, &addresses()).unwrap();
 
-        assert_eq!(network.id, NetworkId::Known("gw-02:1a:2b:3c:4d:5e".into()));
+        assert_eq!(network.id, "gw-02:1a:2b:3c:4d:5e");
         assert_eq!(network.interface, "wlp2s0");
         assert_eq!(network.addresses, [Ipv4Addr::new(192, 168, 50, 187)]);
     }

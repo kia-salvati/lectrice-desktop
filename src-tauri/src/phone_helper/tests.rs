@@ -14,7 +14,7 @@ use lectrice_infra::SystemClock;
 use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
 use lectrice_link::server::ClipEngine;
 use lectrice_link::testing::RawPhone;
-use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, ServerMessage, StaticKeys};
+use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, PairingFailure, ServerMessage, StaticKeys};
 use tempfile::TempDir;
 
 use super::*;
@@ -188,7 +188,7 @@ struct FakeNetwork(Mutex<Option<CurrentNetwork>>);
 
 impl FakeNetwork {
     fn on(id: &str) -> Option<CurrentNetwork> {
-        Some(CurrentNetwork { id: NetworkId::Known(id.into()), interface: "lo".into(), addresses: vec![Ipv4Addr::LOCALHOST] })
+        Some(CurrentNetwork { id: id.into(), interface: "lo".into(), addresses: vec![Ipv4Addr::LOCALHOST] })
     }
 }
 
@@ -536,7 +536,7 @@ fn a_start_that_cannot_listen_shows_failed_and_is_not_retried_for_nothing() {
 
 #[test]
 fn link_errors_keep_their_registry_names() {
-    assert_eq!(link_error(LinkError::PairingFailed("wrong code")).primary(), ErrorName::HelperPairingFailed);
+    assert_eq!(link_error(LinkError::PairingFailed(PairingFailure::WrongCode)).primary(), ErrorName::HelperPairingFailed);
     assert_eq!(link_error(LinkError::NotPaired).primary(), ErrorName::HelperNotPaired);
     assert_eq!(link_error(LinkError::Timeout("handshake")).primary(), ErrorName::HelperUnreachable);
     let full = AppError::new(ErrorName::StorageFull).with_detail("cannot write peers.json");

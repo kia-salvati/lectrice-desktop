@@ -1,4 +1,4 @@
-//! What the phone helper asks of the OS (desktop phone-helper spec D24): which network the computer is on, whether a
+//! What the phone helper asks of the OS: which network the computer is on, whether a
 //! firewall would block phones, the idle-sleep inhibitor, memory, and this computer's name. The per-OS adapters are
 //! in `linux/` and `windows/`; only the composition root picks them.
 
@@ -14,19 +14,14 @@ const APP_NAME: &str = "Lectrice";
 const APP_REVERSE_DOMAIN: &str = "app.lectrice.desktop";
 const SLEEP_REASON: &str = "Making speech for a phone";
 
-/// How the helper knows it is on a network the user allowed (security review S5).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NetworkId {
-    /// Stable for the network (Linux: the default gateway's MAC address).
-    Known(String),
-    /// The OS adapter can't tell networks apart yet (Windows, until the network-profile GUID is read); there the
-    /// firewall's Public profile is the guard.
-    Unverified,
-}
+/// Starts the id of a network known by its default gateway's MAC address.
+pub const GATEWAY_ID_PREFIX: &str = "gw-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentNetwork {
-    pub id: NetworkId,
+    /// Stable for the network: how the helper knows it is on one the user allowed. Both OS adapters use the default
+    /// gateway's MAC address; a network they can't identify is no network (`NetworkIdentity::current` gives `None`).
+    pub id: String,
     pub interface: String,
     /// The interface's home-range IPv4 addresses: the only ones the helper listens on.
     pub addresses: Vec<Ipv4Addr>,

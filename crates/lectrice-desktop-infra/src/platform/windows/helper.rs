@@ -1,25 +1,24 @@
-//! Windows parts of the phone helper. Several are first versions (checked on the user's PC in H5):
-//! - the network can't be identified yet (TODO: the network-profile GUID through `INetworkListManager`); until then
-//!   Windows Defender Firewall's Public profile is the guard: on a Public network it blocks inbound connections;
-//! - the Public-network notice isn't detected yet (same interface, TODO);
+//! Windows parts of the phone helper. Several are first versions (checked on the user's PC):
+//! - Windows' own Public / Private mark for the network isn't read (TODO: `INetworkListManager`), so there is no
+//!   Public-network notice; the helper's own allow-list and Windows Defender Firewall are the guards;
 //! - memory is unknown (TODO: `GlobalMemoryStatusEx`), so no second engine is loaded for a phone.
 //!
-//! These need Win32 calls, which this workspace's `unsafe_code = "forbid"` rules out in our own crates; they wait for
-//! a safe wrapper or a reviewed exception like the one the identity key got: it is wrapped with DPAPI through the
-//! small `lectrice-desktop-dpapi` crate ([`seal_key`], [`open_key`]).
+//! Win32 calls are ruled out in our own crates by this workspace's `unsafe_code = "forbid"`. The two reviewed
+//! exceptions are small crates of their own: `lectrice-desktop-winnet` reads the adapters and the gateway's MAC
+//! address ([`GatewayNetworkIdentity`]), `lectrice-desktop-dpapi` wraps the identity key ([`seal_key`], [`open_key`]).
 
 use std::env;
 use std::fs;
 use std::io::{self, Write};
-use std::net::IpAddr;
 use std::path::Path;
 
 use tracing::warn;
 
-use crate::link::interfaces::is_usable;
-use crate::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, MemoryInfo, NetworkId, NetworkIdentity, OpenedKey, SystemMemory};
+use crate::platform::adapters::{AdapterFacts, current_network};
+use crate::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, MemoryInfo, NetworkIdentity, OpenedKey, SystemMemory};
 
 const SERVICE: &str = "windows_key";
+const NETWORK_SERVICE: &str = "windows_network";
 const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
 const TEMP_EXTENSION: &str = "tmp";
 /// Starts a key file wrapped with DPAPI ("Lectrice key, DPAPI, format 1").
@@ -27,23 +26,26 @@ const SEALED_MAGIC: &[u8] = b"LKD1";
 /// Mixed into the wrapping, so the blob only unwraps as this key.
 const KEY_PURPOSE: &[u8] = b"lectrice-link identity key v1";
 
-/// Every usable adapter's home-range IPv4 addresses (Windows has no single "default route" file to read).
-pub struct AdapterNetworkIdentity;
+/// The network is known by its default gateway's MAC address, as Windows' neighbour table has it.
+pub struct GatewayNetworkIdentity;
 
-impl NetworkIdentity for AdapterNetworkIdentity {
+impl NetworkIdentity for GatewayNetworkIdentity {
     fn current(&self) -> Option<CurrentNetwork> {
-        let usable: Vec<(String, std::net::Ipv4Addr)> = if_addrs::get_if_addrs()
-            .ok()?
+        let adapters = lectrice_desktop_winnet::adapters()
+            .inspect_err(|error| warn!(service = NETWORK_SERVICE, error = %error, "Cannot list the network adapters"))
+            .ok()?;
+        let facts: Vec<AdapterFacts> = adapters
             .into_iter()
-            .filter(|interface| interface.is_oper_up())
-            .filter_map(|interface| match interface.ip() {
-                IpAddr::V4(address) if is_usable(&interface.name, address) => Some((interface.name, address)),
-                _ => None,
+            .map(|adapter| AdapterFacts {
+                id: adapter.luid,
+                name: adapter.name,
+                up: adapter.up,
+                metric: adapter.ipv4_metric,
+                addresses: adapter.addresses,
+                gateways: adapter.gateways,
             })
             .collect();
-        let interface = usable.first()?.0.clone();
-        let addresses = usable.into_iter().map(|(_, address)| address).collect();
-        Some(CurrentNetwork { id: NetworkId::Unverified, interface, addresses })
+        current_network(&facts, |adapter, gateway| lectrice_desktop_winnet::neighbour_mac(adapter.id, gateway))
     }
 }
 

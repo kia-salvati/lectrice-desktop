@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "src-tauri"]
+members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winnet", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 lectrice-desktop-infra = { path = "crates/lectrice-desktop-infra" }
 lectrice-desktop-dpapi = { path = "crates/lectrice-desktop-dpapi" }
+lectrice-desktop-winnet = { path = "crates/lectrice-desktop-winnet" }
 # The shared core and its web layer, pinned to a main-repo release. Local builds use the .cargo/config.toml override.
 lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }
 lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.3.0" }

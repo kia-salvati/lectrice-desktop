@@ -2772,6 +2772,7 @@ dependencies = [
  "keepawake",
  "lectrice-app",
  "lectrice-desktop-dpapi",
+ "lectrice-desktop-winnet",
  "lectrice-domain",
  "lectrice-link",
  "mdns-sd",
@@ -2786,6 +2787,13 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "lectrice-desktop-winnet"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

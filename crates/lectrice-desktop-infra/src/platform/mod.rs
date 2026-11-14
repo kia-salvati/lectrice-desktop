@@ -1,5 +1,6 @@
 //! What differs per OS. Each OS has its own module; only the composition root picks one.
 
+pub mod adapters;
 pub mod helper;
 #[cfg(target_os = "linux")]
 pub mod linux;

@@ -26,7 +26,7 @@ pub fn ffmpeg_locator(resource_dir: &Path) -> impl FfmpegLocator + use<> {
     lectrice_desktop_infra::platform::windows::BundledFfmpeg::new(resource_dir)
 }
 
-/// The phone helper's OS adapters: network identity (S5), firewall hint, idle-sleep hold, mDNS.
+/// The phone helper's OS adapters: network identity, firewall hint, idle-sleep hold, mDNS.
 #[cfg(target_os = "linux")]
 pub fn helper_platform() -> HelperPlatform {
     use lectrice_desktop_infra::platform::linux::{firewall::LinuxFirewall, network::ProcNetworkIdentity};
@@ -40,9 +40,9 @@ pub fn helper_platform() -> HelperPlatform {
 
 #[cfg(target_os = "windows")]
 pub fn helper_platform() -> HelperPlatform {
-    use lectrice_desktop_infra::platform::windows::helper::{AdapterNetworkIdentity, WindowsFirewall};
+    use lectrice_desktop_infra::platform::windows::helper::{GatewayNetworkIdentity, WindowsFirewall};
     HelperPlatform {
-        network: Arc::new(AdapterNetworkIdentity),
+        network: Arc::new(GatewayNetworkIdentity),
         firewall: Arc::new(WindowsFirewall),
         sleep: Arc::new(KeepAwakeInhibitor),
         advertiser: Arc::new(MdnsAdvertiser),

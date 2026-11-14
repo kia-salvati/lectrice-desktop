@@ -89,6 +89,31 @@ Only once "Let my phone use this computer" has been turned on at least once.
       note it and send the log: Windows couldn't wrap the key.
 - [ ] Close Lectrice and open it again: a phone that was paired still connects without pairing again.
 
+## 10. The phone helper listens only on networks you allowed (v0.2 and later)
+
+Lectrice tells networks apart by the router's hardware (MAC) address. This part reads Windows' network tables and
+was never run on Windows before this test, so every line matters. You need your home Wi-Fi and a second network (a
+phone hotspot is fine).
+
+- [ ] On the home Wi-Fi: Settings → Phone → turn on "Let my phone use this computer". The tab shows the computer's
+      address and "Pair a phone" (not "This computer isn't on a home network right now."). If it does say that while
+      the internet works, note it and send the log (look for `windows_network`).
+- [ ] In PowerShell: `Get-NetTCPConnection -LocalPort 47878 -State Listen`. There is one line, and its `LocalAddress`
+      is the Wi-Fi's own address (`192.168.…` or `10.…`), not `0.0.0.0`.
+- [ ] Pair the phone and listen to a page through the computer: it works as before.
+- [ ] Switch the computer to the second network, wait 15 seconds: the tab shows a notice with the button
+      **Use on this network too** and no "Pair a phone". Run the PowerShell line again: nothing is listening.
+- [ ] Click **Use on this network too**: the computer's address shows again and the PowerShell line shows the new
+      address.
+- [ ] Back on the home Wi-Fi, wait 15 seconds: it listens again without asking.
+- [ ] Turn on a VPN (if you use one) with the helper on: it still shows the home Wi-Fi's address, not the VPN's.
+- [ ] Close Lectrice, open
+      `%LOCALAPPDATA%\app.lectrice.desktop\link\settings.json` in Notepad: `allowedNetworks` holds two entries that
+      look like `gw-xx:xx:xx:xx:xx:xx` (12 hex digits each), one per network you allowed.
+
+Known limit: Lectrice doesn't read whether Windows marks a network as Public or Private. On a network you never
+allowed it doesn't listen at all; on one you allowed, Windows Firewall still blocks phones if the network is Public.
+
 ## What to send back
 
 - The ticked list, with a note for anything that didn't work.

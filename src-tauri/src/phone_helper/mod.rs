@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime};
 use lectrice_desktop_infra::link::{Advertisement, Advertiser, Advertising, FsIdentityStore, FsPeerStore, HelperSettings, HelperSettingsStore};
 use lectrice_desktop_infra::models::Manifest;
 use lectrice_desktop_infra::platform::helper::{
-    CurrentNetwork, FirewallCheck, FirewallNotice, NetworkId, NetworkIdentity, SleepHold, SleepInhibitor, typed_computer_name,
+    CurrentNetwork, FirewallCheck, FirewallNotice, NetworkIdentity, SleepHold, SleepInhibitor, typed_computer_name,
 };
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_link::limits::Timing;
@@ -317,8 +317,8 @@ impl PhoneHelper {
         let network = self.platform.network.current();
         self.settings.update(|settings| {
             settings.phone_helper_enabled = enabled;
-            if enabled && let Some(CurrentNetwork { id: NetworkId::Known(id), .. }) = &network {
-                allow(settings, id);
+            if enabled && let Some(current) = &network {
+                allow(settings, &current.id);
             }
         })?;
         info!(service = SERVICE, enabled, "Phone helper switched");
@@ -329,11 +329,10 @@ impl PhoneHelper {
     /// "Use on this network too".
     pub fn allow_this_network(&self) -> AppResult<()> {
         match self.platform.network.current() {
-            Some(CurrentNetwork { id: NetworkId::Known(id), .. }) => {
-                self.settings.update(|settings| allow(settings, &id))?;
+            Some(current) => {
+                self.settings.update(|settings| allow(settings, &current.id))?;
                 info!(service = SERVICE, "Network allowed for the phone helper");
             }
-            Some(CurrentNetwork { id: NetworkId::Unverified, .. }) => {}
             None => return Err(AppError::new(ErrorName::RequestInvalid).with_detail("no network to allow")),
         }
         self.refresh();
@@ -661,10 +660,7 @@ impl ServerObserver for Observer {
 }
 
 fn is_allowed(network: &CurrentNetwork, settings: &HelperSettings) -> bool {
-    match &network.id {
-        NetworkId::Known(id) => settings.allowed_networks.contains(id),
-        NetworkId::Unverified => true,
-    }
+    settings.allowed_networks.contains(&network.id)
 }
 
 fn allow(settings: &mut HelperSettings, network_id: &str) {

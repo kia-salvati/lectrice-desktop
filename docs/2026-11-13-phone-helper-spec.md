@@ -104,7 +104,14 @@ service in v1.
 - **Network profile check:** if the current network is **Public**, Windows blocks inbound connections even with the rule.
   The tab shows "Windows treats this Wi-Fi as a public network, so your phone can't reach this computer. Set it to Private
   in Settings → Network & internet → Wi-Fi → (your network)." with a button opening `ms-settings:network-wifi`. Read
-  through `INetworkListManager` (the `windows` crate) in `platform/windows`.
+  through `INetworkListManager` (the `windows` crate) in `platform/windows`. **Not built:** the Public / Private mark
+  isn't read, so this notice never shows.
+- **Network identity (built 2026-11-14):** as on Linux, a network is known by its default gateway's MAC address
+  (`gw-<mac>`), and the helper listens only on the networks in `allowed_networks`, only on that adapter's home-range
+  addresses. The small `lectrice-desktop-winnet` crate reads the adapters (`GetAdaptersAddresses`) and the gateway's
+  MAC from Windows' neighbour table (`GetIpNetEntry2`; nothing is sent); the choice of adapter is plain code in
+  `platform/adapters.rs`. No gateway MAC yet = no network = not listening. **Not run on Windows yet**: section 10 of
+  the Windows test checklist.
 - mDNS on Windows: Windows' own mDNS responder also uses UDP 5353; `mdns-sd` shares the port (UNVERIFIED on the user's
   PC; H0). If advertising fails, the phone can still pair by typed address (the tab always shows it).
 
