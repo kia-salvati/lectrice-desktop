@@ -13,6 +13,8 @@ const FULL_ENGINE: &str = "kokoro-v1.0";
 const SMALL_BUNDLE: &str = "kokoro-en-v1_0-small";
 const SMALL_ENGINE: &str = "kokoro-v1.0-lectrice-small-v1";
 const VOICE: &str = "af_heart";
+const KOKORO_FRONTEND_REVISION: &str = "test-frontend-1";
+const KOKORO_SAMPLE_RATE: u32 = 24_000;
 
 struct NamedEngine(String);
 
@@ -93,6 +95,7 @@ fn engines(lender: Arc<FakeLender>, installed: &[&str], memory: Option<MemoryInf
         loader: loader.clone(),
         memory: Arc::new(FixedMemory(memory)),
         manifest: Manifest::builtin().unwrap(),
+        traits: BundleEngineTraits { frontend_revision: KOKORO_FRONTEND_REVISION.into(), sample_rate: KOKORO_SAMPLE_RATE },
         idle_unload,
     });
     (engines, loader)

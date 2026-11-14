@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::net::SocketAddr;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 use lectrice_app::speech::{SpeechPriority, SynthesisGate};
 use lectrice_desktop_infra::CpuGateTurns;
@@ -230,6 +230,16 @@ impl SleepInhibitor for FakeSleep {
 struct FakeAdvertiser {
     started: Mutex<Vec<Advertisement>>,
     live: Arc<AtomicUsize>,
+    /// While true, a start waits: the helper stays in `Starting`.
+    stalled: Mutex<bool>,
+    unstalled: Condvar,
+}
+
+impl FakeAdvertiser {
+    fn stall(&self, stalled: bool) {
+        *self.stalled.lock().unwrap() = stalled;
+        self.unstalled.notify_all();
+    }
 }
 
 struct FakeAdvertising(Arc<AtomicUsize>);
@@ -242,6 +252,7 @@ impl Advertising for FakeAdvertising {
 
 impl Advertiser for FakeAdvertiser {
     fn start(&self, advertisement: &Advertisement) -> AppResult<Box<dyn Advertising>> {
+        drop(self.unstalled.wait_while(self.stalled.lock().unwrap(), |stalled| *stalled).unwrap());
         self.started.lock().unwrap().push(advertisement.clone());
         self.live.fetch_add(1, Ordering::SeqCst);
         Ok(Box::new(FakeAdvertising(self.live.clone())))
@@ -325,6 +336,12 @@ impl Desk {
         self.helper.set_enabled(true).unwrap();
         assert!(wait_until(|| self.helper.status().listening == Listening::Ready));
         self.helper.status().addresses[0].parse().unwrap()
+    }
+
+    /// Waits until the housekeeping loop has run `rounds` more times.
+    fn wait_ticks(&self, rounds: usize) {
+        let target = self.helper.ticks.load(Ordering::SeqCst) + rounds;
+        assert!(wait_until(|| self.helper.ticks.load(Ordering::SeqCst) >= target), "the housekeeping loop stopped");
     }
 
     fn code(&self) -> String {
@@ -462,7 +479,7 @@ fn a_model_switch_ends_the_phones_session_on_that_engine() {
     desk.helper.quit();
 }
 
-/// H5: a phone's engine is loaded when its session opens and isn't let go while the phone stays connected (a long
+/// A phone's engine is loaded when its session opens and isn't let go while the phone stays connected (a long
 /// pause would otherwise make the next sentence a cold load); without a phone it idles out as before.
 #[test]
 fn a_connected_phone_keeps_its_engine_loaded() {
@@ -473,14 +490,58 @@ fn a_connected_phone_keeps_its_engine_loaded() {
 
     let session = phone.open_session(address);
     assert!(wait_until(|| desk.helper.has_active_session()));
-    thread::sleep(Duration::from_millis(100));
+    desk.wait_ticks(1);
     let before = desk.unloads.load(Ordering::SeqCst);
-    thread::sleep(Duration::from_millis(400));
+    desk.wait_ticks(3);
 
     assert_eq!(desk.unloads.load(Ordering::SeqCst), before, "no idle unload while the phone is connected");
     session.close(ByeReason::Idle);
     assert!(wait_until(|| desk.unloads.load(Ordering::SeqCst) > before), "idle unloads again once the phone has gone");
     desk.helper.quit();
+}
+
+#[test]
+fn the_status_shows_starting_while_the_server_starts() {
+    let desk = Arc::new(Desk::start(Duration::ZERO));
+    desk.advertiser.stall(true);
+    let enabling = {
+        let desk = desk.clone();
+        thread::spawn(move || desk.helper.set_enabled(true))
+    };
+
+    assert!(wait_until(|| desk.helper.status().listening == Listening::Starting), "the status isn't blocked by the start");
+    desk.advertiser.stall(false);
+    enabling.join().unwrap().unwrap();
+    assert!(wait_until(|| desk.helper.status().listening == Listening::Ready));
+    desk.helper.quit();
+}
+
+#[test]
+fn a_start_that_cannot_listen_shows_failed_and_is_not_retried_for_nothing() {
+    let desk = Desk::start(Duration::ZERO);
+    // A documentation-only address: never this computer's, so nothing can listen on it.
+    let unreachable = CurrentNetwork { id: HOME.into(), interface: "lo".into(), addresses: vec![Ipv4Addr::new(192, 0, 2, 1)] };
+    *desk.network.0.lock().unwrap() = Some(unreachable);
+
+    desk.helper.set_enabled(true).unwrap();
+
+    assert_eq!(desk.helper.status().listening, Listening::Failed);
+    desk.wait_ticks(2);
+    assert_eq!(desk.helper.status().listening, Listening::Failed);
+    assert!(desk.advertiser.started.lock().unwrap().is_empty());
+    *desk.network.0.lock().unwrap() = FakeNetwork::on(HOME);
+    assert!(wait_until(|| desk.helper.status().listening == Listening::Ready), "a new network is tried again");
+    desk.helper.quit();
+}
+
+#[test]
+fn link_errors_keep_their_registry_names() {
+    assert_eq!(link_error(LinkError::PairingFailed("wrong code")).primary(), ErrorName::HelperPairingFailed);
+    assert_eq!(link_error(LinkError::NotPaired).primary(), ErrorName::HelperNotPaired);
+    assert_eq!(link_error(LinkError::Timeout("handshake")).primary(), ErrorName::HelperUnreachable);
+    let full = AppError::new(ErrorName::StorageFull).with_detail("cannot write peers.json");
+    assert_eq!(link_error(LinkError::Io(io::Error::other(full))).primary(), ErrorName::StorageFull, "a store's error keeps its name");
+    assert_eq!(link_error(LinkError::Io(io::Error::from(io::ErrorKind::PermissionDenied))).primary(), ErrorName::Internal);
 }
 
 #[test]
@@ -494,7 +555,7 @@ fn quitting_says_bye_and_nothing_starts_again() {
     desk.helper.quit();
 
     assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::Quit));
-    thread::sleep(Duration::from_millis(200));
+    desk.helper.refresh();
     assert_eq!(desk.helper.status().listening, Listening::Off);
     assert!(!desk.helper.has_active_session());
 }
@@ -559,11 +620,11 @@ fn a_missing_model_and_an_older_computer_show_in_the_status() {
     );
     desk.helper.dismiss_model_request();
     let _ = session.open(open_request(MISSING_ENGINE_ID, REVISION), WAIT);
-    thread::sleep(Duration::from_millis(100));
-    assert_eq!(desk.helper.status().model_request, None, "\"Not now\" holds");
 
+    // The session's refusals are handled in order: once this one shows, the second "model missing" was handled too.
     let _ = session.open(open_request(ENGINE_ID, "sherpa-onnx-2.0.0/kokoro-2"), WAIT);
     assert!(wait_until(|| desk.helper.status().version_mismatch.is_some()));
+    assert_eq!(desk.helper.status().model_request, None, "\"Not now\" holds");
     assert_eq!(desk.helper.status().version_mismatch, Some(VersionMismatch { update: UpdateSide::Computer, phone_name: PHONE_NAME.into() }));
     desk.helper.dismiss_version_mismatch();
     assert_eq!(desk.helper.status().version_mismatch, None);
@@ -597,7 +658,7 @@ fn forgetting_and_renaming_reach_the_server_and_the_store() {
     desk.helper.quit();
 }
 
-// ---- Malicious peers (security review pass 3) ----
+// ---- Malicious peers ----
 
 const STRANGER_NAME: &str = "Stranger phone";
 
@@ -635,7 +696,7 @@ fn a_stranger_on_the_network_gets_nothing_and_changes_nothing() {
     }
     assert!(wait_until(|| matches!(desk.helper.status().pairing, Pairing::TooManyWrongCodes { .. })));
     assert!(pair(address, &PairingCode::parse(&code).unwrap(), &stranger, &stranger_config).is_err());
-    thread::sleep(Duration::from_millis(200));
+    desk.wait_ticks(3);
     assert!(matches!(desk.helper.status().pairing, Pairing::TooManyWrongCodes { .. }));
 
     let status = desk.helper.status();

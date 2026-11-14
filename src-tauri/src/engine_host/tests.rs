@@ -111,3 +111,30 @@ async fn shutting_down_waits_for_the_engine_to_be_let_go() {
     assert_eq!(speech.strong_count(), 0);
     speaking.await.unwrap();
 }
+
+#[test]
+fn nothing_is_lent_without_an_engine_and_a_reload_says_switching() {
+    let root = tempfile::tempdir().unwrap();
+    let host = test_support::host(&root, None, None);
+    assert!(matches!(host.lend(), Lendable::Nothing));
+
+    *lock(&host.status) = EngineStatus::Loading { bundle_id: Some(BUNDLE.into()) };
+
+    assert!(matches!(host.lend(), Lendable::Switching), "phones wait while the model is switched");
+}
+
+/// The loaded engine is lent until the core shuts down (skipped without the model).
+#[test]
+fn the_loaded_engine_is_lent_until_shut_down() {
+    let Some(fp32) = test_support::sibling_model(FP32_FOLDER, FP32_BUNDLE) else { return };
+    let root = tempfile::tempdir().unwrap();
+    let host = test_support::host(&root, Some(&fp32), Some(FP32_BUNDLE));
+    match host.lend() {
+        Lendable::Engine(engine) => assert_eq!(engine.id(), FP32_ENGINE),
+        _ => panic!("the loaded engine isn't lent"),
+    }
+
+    shut_down(&host);
+
+    assert!(matches!(host.lend(), Lendable::Nothing));
+}

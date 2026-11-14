@@ -1,7 +1,7 @@
-//! Which engine makes a phone's clips (desktop phone-helper spec §2.1, D21): the engine the desktop has loaded when the
+//! Which engine makes a phone's clips: the engine the desktop has loaded when the
 //! ids match (borrowed per item, never held across a reload), else a helper engine loaded from an installed bundle when
 //! memory allows (unloaded after `HELPER_ENGINE_IDLE` without items), else a refusal naming the bundle to download.
-//! The phone's engine id only ever selects a bundle in the desktop's own manifest (security review S15).
+//! The phone's engine id only ever selects a bundle in the desktop's own manifest.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 use lectrice_desktop_infra::models::{Bundle, Manifest};
 use lectrice_desktop_infra::platform::helper::SystemMemory;
 use lectrice_domain::{AppError, AppResult, ErrorName, SpeechEngine, SpeechRequest, VoiceId};
-use lectrice_infra::KokoroSpeechEngine;
 use lectrice_link::server::{ClipEngine, EngineProvider};
 use lectrice_link::{EngineOffer, ItemError, Refusal};
 use tracing::{info, warn};
@@ -17,14 +16,9 @@ use tracing::{info, warn};
 use crate::engine_host::Lendable;
 
 const SERVICE: &str = "helper_engines";
-/// What the core's Kokoro adapter reports as its front-end revision (file 24 C42): offered and checked before a model
-/// is loaded. A loaded engine's own `SpeechEngine::revision()` is what `Ready` reports and must match too.
-pub const KOKORO_FRONTEND_REVISION: &str = KokoroSpeechEngine::REVISION;
-/// Every Kokoro bundle's rate; offered before an engine is loaded.
-const KOKORO_SAMPLE_RATE: u32 = KokoroSpeechEngine::SAMPLE_RATE;
 pub const HELPER_ENGINE_IDLE: Duration = Duration::from_secs(5 * 60);
 const GIB: u64 = 1024 * 1024 * 1024;
-/// H0 §4: a second engine costs ~0.35 GB loaded and ~0.7 GB once used.
+/// A second engine costs ~0.35 GB loaded and ~0.7 GB once used.
 const MIN_TOTAL_MEMORY: u64 = 8 * GIB;
 const MIN_AVAILABLE_MEMORY: u64 = 3 * GIB / 2;
 
@@ -39,11 +33,20 @@ pub trait BundleEngineLoader: Send + Sync {
     fn load(&self, bundle: &Bundle) -> AppResult<Arc<dyn SpeechEngine>>;
 }
 
+/// What every bundle's engine reports, offered and checked before a model is loaded. A loaded engine's own
+/// `SpeechEngine::revision()` is what `Ready` reports and must match too.
+#[derive(Debug, Clone)]
+pub struct BundleEngineTraits {
+    pub frontend_revision: String,
+    pub sample_rate: u32,
+}
+
 pub struct HelperEnginesDeps {
     pub lender: Arc<dyn EngineLender>,
     pub loader: Arc<dyn BundleEngineLoader>,
     pub memory: Arc<dyn SystemMemory>,
     pub manifest: Manifest,
+    pub traits: BundleEngineTraits,
     pub idle_unload: Duration,
 }
 
@@ -64,13 +67,14 @@ struct Slot {
 pub struct HelperEngines {
     lender: Arc<dyn EngineLender>,
     manifest: Manifest,
+    traits: BundleEngineTraits,
     slot: Arc<Slot>,
 }
 
 impl HelperEngines {
     pub fn new(deps: HelperEnginesDeps) -> Self {
-        let HelperEnginesDeps { lender, loader, memory, manifest, idle_unload } = deps;
-        Self { lender, manifest, slot: Arc::new(Slot { loaded: Mutex::new(None), loader, memory, idle_unload }) }
+        let HelperEnginesDeps { lender, loader, memory, manifest, traits, idle_unload } = deps;
+        Self { lender, manifest, traits, slot: Arc::new(Slot { loaded: Mutex::new(None), loader, memory, idle_unload }) }
     }
 
     /// Lets the helper engine go after `idle_unload` without items; the next item loads it again.
@@ -95,16 +99,16 @@ impl EngineProvider for HelperEngines {
             .filter(|bundle| !bundle.retired || self.slot.loader.is_installed(bundle))
             .map(|bundle| EngineOffer {
                 engine_id: bundle.engine_id.clone(),
-                revision: KOKORO_FRONTEND_REVISION.into(),
+                revision: self.traits.frontend_revision.clone(),
                 installed: self.slot.loader.is_installed(bundle),
-                sample_rate: KOKORO_SAMPLE_RATE,
+                sample_rate: self.traits.sample_rate,
             })
             .collect()
     }
 
     fn open(&self, engine_id: &str, revision: &str) -> Result<Arc<dyn ClipEngine>, Refusal> {
-        let ours = || Refusal::RevisionMismatch { revision: KOKORO_FRONTEND_REVISION.into() };
-        if revision != KOKORO_FRONTEND_REVISION {
+        let ours = || Refusal::RevisionMismatch { revision: self.traits.frontend_revision.clone() };
+        if revision != self.traits.frontend_revision {
             return Err(ours());
         }
         match self.lender.lend() {
@@ -129,7 +133,7 @@ impl EngineProvider for HelperEngines {
     }
 }
 
-/// The engine itself says which front end it has; a phone with another one gets no clips (file 24 §3.11).
+/// The engine itself says which front end it has; a phone with another one gets no clips.
 fn check_revision(engine: &dyn SpeechEngine, revision: &str) -> Result<(), Refusal> {
     if engine.revision() == revision {
         return Ok(());
@@ -154,6 +158,8 @@ impl Slot {
             _ => {}
         }
         *loaded = None;
+        // Unknown memory counts as too little. Windows can't read it yet (no safe call in the workspace), so there a
+        // phone on another model than the desktop's is always told `Busy` and uses its own engine.
         if !self.memory.read().is_some_and(|memory| memory.total_bytes >= MIN_TOTAL_MEMORY && memory.available_bytes >= MIN_AVAILABLE_MEMORY) {
             return Err(Refusal::Busy);
         }

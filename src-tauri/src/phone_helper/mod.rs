@@ -1,5 +1,5 @@
-//! "Let my phone use this computer" (desktop phone-helper spec, D21–D27): runs the `lectrice-link` server while the
-//! setting is on and the computer is on a network the user allowed (security review S5), advertises it there, keeps
+//! "Let my phone use this computer": runs the `lectrice-link` server while the
+//! setting is on and the computer is on a network the user allowed, advertises it there, keeps
 //! the computer from idling to sleep while a phone's items are being made, and tells the window what is going on.
 //!
 //! Enabling is the consent for the current network; on any other network nothing listens or advertises until the
@@ -29,7 +29,7 @@ use lectrice_link::server::{CpuGate, EngineProvider, Server, ServerConfig, Serve
 use lectrice_link::{ByeReason, LinkError, PeerId, Refusal};
 use tracing::{info, warn};
 
-pub use engines::{BundleEngineLoader, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps};
+pub use engines::{BundleEngineLoader, BundleEngineTraits, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps};
 use status::{Listening, ModelRequest, Network, Notice, PairedPhoneDto, Pairing, PhoneHelperStatus, PhoneState, UpdateSide, VersionMismatch, iso_time};
 
 use crate::engine_host::EngineSwitchObserver;
@@ -38,7 +38,7 @@ const SERVICE: &str = "phone_helper";
 /// Ports below this need root on Linux.
 const MIN_PORT: u16 = 1024;
 const NETWORK_CHECK: Duration = Duration::from_secs(10);
-/// The idle-sleep hold outlives the last item by this much (desktop phone-helper spec §3).
+/// The idle-sleep hold outlives the last item by this much.
 const SLEEP_RELEASE: Duration = Duration::from_secs(2 * 60);
 /// At most 2 status events per second.
 const MIN_PUBLISH_GAP: Duration = Duration::from_millis(500);
@@ -102,7 +102,7 @@ pub struct PhoneHelperDeps {
     /// The cleaned OS host name, until the user names the computer.
     pub default_computer_name: String,
     pub timings: HelperTimings,
-    /// Tests only: phones on this machine (the app refuses loopback peers, security review S5).
+    /// Tests only: phones on this machine (the app refuses loopback peers).
     pub allow_loopback: bool,
 }
 
@@ -189,6 +189,9 @@ pub struct PhoneHelper {
     state: Mutex<HelperState>,
     pump: Arc<Pump>,
     quitting: AtomicBool,
+    /// Housekeeping rounds done, so a test can wait for rounds instead of guessing a time.
+    #[cfg(test)]
+    ticks: std::sync::atomic::AtomicUsize,
 }
 
 impl PhoneHelper {
@@ -230,6 +233,8 @@ impl PhoneHelper {
             state: Mutex::new(HelperState::default()),
             pump: Arc::new(Pump::default()),
             quitting: AtomicBool::new(false),
+            #[cfg(test)]
+            ticks: std::sync::atomic::AtomicUsize::new(0),
         });
         spawn("phone-helper-tick", housekeeping_loop(Arc::downgrade(&helper)))?;
         spawn("phone-helper-status", status_loop(Arc::downgrade(&helper), helper.pump.clone()))?;
@@ -307,7 +312,7 @@ impl PhoneHelper {
         }
     }
 
-    /// Turning it on allows the current network (the user's consent, security review S5).
+    /// Turning it on allows the current network (the user's consent).
     pub fn set_enabled(&self, enabled: bool) -> AppResult<()> {
         let network = self.platform.network.current();
         self.settings.update(|settings| {
@@ -441,17 +446,21 @@ impl PhoneHelper {
         lock(&self.state).network = network.clone();
         let wanted = network.filter(|current| settings.phone_helper_enabled && is_allowed(current, &settings));
 
-        let mut running = lock(&self.running);
-        let unchanged = matches!((running.as_ref(), wanted.as_ref()), (Some(now), Some(next)) if now.network == *next && now.port_setting == settings.port);
-        if unchanged {
-            return;
-        }
-        if let Some(old) = running.take() {
+        // `running` is only held for quick looks: `status()` needs it, and a start or stop takes seconds. The
+        // lifecycle lock keeps this the only start or stop.
+        let old = {
+            let mut running = lock(&self.running);
+            let unchanged = matches!((running.as_ref(), wanted.as_ref()), (Some(now), Some(next)) if now.network == *next && now.port_setting == settings.port);
+            if unchanged {
+                return;
+            }
+            running.take()
+        };
+        if let Some(old) = old {
             self.stop_running(old, ByeReason::HelperOff);
         }
         let Some(network) = wanted else {
             lock(&self.state).failed = None;
-            drop(running);
             self.pump.mark();
             return;
         };
@@ -467,7 +476,7 @@ impl PhoneHelper {
         let port = match started {
             Ok(started) => {
                 let port = started.addresses.first().map(SocketAddr::port);
-                *running = Some(started);
+                *lock(&self.running) = Some(started);
                 lock(&self.state).failed = None;
                 port
             }
@@ -477,7 +486,6 @@ impl PhoneHelper {
                 None
             }
         };
-        drop(running);
         lock(&self.state).starting = false;
         self.pump.mark();
 
@@ -681,8 +689,14 @@ fn bind(addresses: &[Ipv4Addr], port: u16) -> io::Result<(Vec<TcpListener>, bool
     Ok((listeners, moved))
 }
 
+/// The registry name the link's error ends in (5001–5006). A failure of the desktop's own stores keeps the store's
+/// name (a full disk stays `StorageFull`); other local I/O is `Internal`.
 fn link_error(error: LinkError) -> AppError {
-    AppError::new(ErrorName::Internal).with_detail(format!("helper link: {}", error.name().as_str())).with_source(error)
+    let name = match &error {
+        LinkError::Io(io) => io.get_ref().and_then(|inner| inner.downcast_ref::<AppError>()).map_or(ErrorName::Internal, AppError::primary),
+        other => ErrorName::from_name(other.name().as_str()).unwrap_or(ErrorName::Internal),
+    };
+    AppError::new(name).with_detail("the helper link failed").with_source(error)
 }
 
 fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> AppResult<()> {
@@ -702,11 +716,13 @@ fn housekeeping_loop(helper: Weak<PhoneHelper>) -> impl FnOnce() + Send + 'stati
             }
             current.refresh();
             // A connected phone (playing, or paused for a while) keeps its engine loaded, so the sentence it asks for
-            // after a long pause or a jump isn't a cold load (H5). Its own idle close ends the session first.
+            // after a long pause or a jump isn't a cold load. Its own idle close ends the session first.
             if !current.has_active_session() {
                 current.engines.unload_idle();
             }
             current.release_sleep_when_idle();
+            #[cfg(test)]
+            current.ticks.fetch_add(1, Ordering::SeqCst);
             let pause = current.timings.network_check;
             drop(current);
             thread::sleep(pause);
