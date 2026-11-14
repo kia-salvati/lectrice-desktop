@@ -1,9 +1,9 @@
-//! The running core and its engine reload (spec §3.4): a model download, switch or "try again" loads another
+//! The running core and its engine reload: a model download, switch or "try again" loads another
 //! engine without restarting the app. Two models are never in memory at once: the old services (and with them the
 //! old engine) are gone before the new engine loads. Meanwhile the bridge holds the page's requests. Quitting lets the
 //! services go the same way.
 //!
-//! The phone helper may borrow the loaded engine (desktop phone-helper spec D21) through [`EngineHost::lend`], one
+//! The phone helper may borrow the loaded engine through [`EngineHost::lend`], one
 //! synthesis at a time and never across a reload: before one, the helper is told the engine is leaving, and the reload
 //! waits until the engine's last borrowed use has ended.
 
@@ -34,7 +34,6 @@ pub enum EngineStatus {
     Failed { bundle_id: Option<String>, error: ErrorName },
 }
 
-/// An installed bundle to load.
 pub struct EngineTarget {
     pub bundle_id: String,
     pub choice: EngineChoice,

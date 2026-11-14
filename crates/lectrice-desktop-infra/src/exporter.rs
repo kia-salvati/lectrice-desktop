@@ -50,8 +50,7 @@ impl AudioExporter for SwappableExporter {
         self.current().delete_file(path)
     }
 
-    /// Without this forward the trait's default would add nothing, and desktop audiobooks would carry no sentence map
-    /// (file 23 §3.1).
+    /// Without this forward the trait's default would add nothing, and desktop audiobooks would carry no sentence map.
     fn attach_map(&self, file: &ExportedFile, map: &LectriceMap) -> AppResult<u64> {
         self.current().attach_map(file, map)
     }

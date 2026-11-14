@@ -1,4 +1,4 @@
-//! Window and quit handling (spec §11.1, §11.6): a second launch focuses the window; closing during an export or
+//! Window and quit handling: a second launch focuses the window; closing during an export or
 //! while a phone uses this computer asks first (the export continues on the next start, the phone on its own); only
 //! the app's page loads in the window. Quitting says goodbye to the phones before the engine goes.
 
@@ -24,7 +24,7 @@ const QUIT_BUTTON: &str = "Quit";
 const CANCEL_BUTTON: &str = "Cancel";
 const EXIT_CODE: i32 = 0;
 
-/// Only the app's own page loads in the window (spec §4.5); links elsewhere open through `open_link`. `origin` is
+/// Only the app's own page loads in the window; links elsewhere open through `open_link`. `origin` is
 /// `scheme://host[:port]`, compared by hand because `tauri://` origins are opaque to the URL parser.
 pub fn may_navigate(url: &Url, origin: &str) -> bool {
     let host = url.host_str().unwrap_or_default();

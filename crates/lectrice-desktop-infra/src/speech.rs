@@ -37,15 +37,15 @@ impl SpeechEngine for BundleSpeechEngine {
         self.inner.synthesize(request)
     }
 
-    /// Phones compare it with their own (file 24 §3.11), so it must be the adapter's, not the default.
+    /// Phones compare it with their own, so it must be the adapter's, not the default.
     fn revision(&self) -> &str {
         self.inner.revision()
     }
 }
 
-/// One synthesis at a time on the computer, shared with the phones (desktop phone-helper spec §2.1). The core's
-/// speech worker asks for each job's turn with the job's own priority, ranked against the phones' items (file 24
-/// §3.7): own `Now` > phone urgent > own read-ahead > phone fill > own exports.
+/// One synthesis at a time on the computer, shared with the phones. The core's speech worker asks for each job's turn
+/// with the job's own priority, ranked against the phones' items: own `Now` > phone urgent > own read-ahead > phone
+/// fill > own exports.
 pub struct CpuGateTurns {
     gate: Arc<CpuGate>,
 }

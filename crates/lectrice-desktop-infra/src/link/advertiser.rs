@@ -1,5 +1,5 @@
 //! Tells phones on the allowed network where the helper listens: DNS-SD `_lectrice._tcp` with TXT `v=1` and
-//! `id=<peer id>` (file 24 §3.2; no `pair=` key, security review S5), on the listening addresses' interface only.
+//! `id=<peer id>` (no `pair=` key), on the listening addresses' interface only.
 
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr};

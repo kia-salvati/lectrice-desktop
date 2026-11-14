@@ -1,4 +1,4 @@
-//! Would the Linux firewall block phones (desktop phone-helper spec §5.3)? `firewalld`: the interface's zone must allow
+//! Would the Linux firewall block phones? `firewalld`: the interface's zone must allow
 //! the TCP port and mDNS (Fedora Workstation's zone allows 1025–65535). `ufw`: its rules are readable by root only,
 //! so while it is on the hint is shown. Nothing is changed: the user gets the commands to copy.
 

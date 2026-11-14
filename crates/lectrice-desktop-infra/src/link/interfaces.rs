@@ -1,4 +1,4 @@
-//! Which network interfaces and addresses the helper may use (H0 §5): never loopback, VPN overlays, containers or
+//! Which network interfaces and addresses the helper may use: never loopback, VPN overlays, containers or
 //! virtual machines' bridges, and only RFC 1918 IPv4 (the phone dials IPv4; IPv6 is off in v1).
 
 use std::net::Ipv4Addr;

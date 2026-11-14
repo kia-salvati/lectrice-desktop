@@ -48,7 +48,7 @@ impl DesktopFolders {
 
     /// Creates the folders and makes them the user's only (0700 on Linux, also for folders an older version made):
     /// the books, their cleaned text, the audio and the logs are nobody else's to read, even where home folders are
-    /// open to other users (security review S11). On Windows the folders are under the user's own `%LOCALAPPDATA%`.
+    /// open to other users. On Windows the folders are under the user's own `%LOCALAPPDATA%`.
     pub fn create_all(&self) -> AppResult<()> {
         [&self.data_root, &self.library, &self.models, &self.cache, &self.logs].into_iter().try_for_each(|folder| create(folder))
     }
