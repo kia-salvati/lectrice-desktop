@@ -73,5 +73,8 @@ export GSTREAMER_PLUGINS_DIR="$gst_plugins_dir"
 GSTREAMER_HELPERS_DIR="$(first_dir "/usr/lib/$(uname -m)-linux-gnu/gstreamer1.0/gstreamer-1.0" /usr/libexec/gstreamer-1.0)"
 export GSTREAMER_HELPERS_DIR
 
+# Checks every pinned Linux input (pdfium, the sherpa-onnx archive), so a changed file never reaches a package.
+"$ROOT/native/fetch.sh" linux-x64
+
 cd "$ROOT"
 CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${remaps[*]}")" cargo tauri build "$@"
