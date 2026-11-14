@@ -40,7 +40,6 @@ pub enum Listening {
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Notice {
     WindowsFirstListen,
-    WindowsPublicNetwork,
     LinuxFirewall { commands: Vec<String> },
     NoNetwork,
     PortInUse { port: u16 },
@@ -50,7 +49,6 @@ impl From<FirewallNotice> for Notice {
     fn from(notice: FirewallNotice) -> Self {
         match notice {
             FirewallNotice::WindowsFirstListen => Self::WindowsFirstListen,
-            FirewallNotice::WindowsPublicNetwork => Self::WindowsPublicNetwork,
             FirewallNotice::LinuxFirewall { commands } => Self::LinuxFirewall { commands },
         }
     }
@@ -186,7 +184,6 @@ mod tests {
         assert_eq!(to_json(UpdateSide::Computer), json!("computer"));
 
         assert_eq!(to_json(Notice::WindowsFirstListen), json!({ "kind": "windowsFirstListen" }));
-        assert_eq!(to_json(Notice::WindowsPublicNetwork), json!({ "kind": "windowsPublicNetwork" }));
         assert_eq!(
             to_json(Notice::LinuxFirewall { commands: vec!["sudo ufw allow 1/tcp".into()] }),
             json!({ "kind": "linuxFirewall", "commands": ["sudo ufw allow 1/tcp"] })

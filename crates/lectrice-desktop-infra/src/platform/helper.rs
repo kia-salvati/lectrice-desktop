@@ -36,11 +36,8 @@ pub trait NetworkIdentity: Send + Sync {
 pub enum FirewallNotice {
     /// Windows will ask whether Lectrice may use the network: answer "Private networks".
     WindowsFirstListen,
-    WindowsPublicNetwork,
     /// Copy-paste commands that open the port (nothing is changed automatically).
-    LinuxFirewall {
-        commands: Vec<String>,
-    },
+    LinuxFirewall { commands: Vec<String> },
 }
 
 pub trait FirewallCheck: Send + Sync {
