@@ -55,7 +55,8 @@ pub trait PhoneModelDownloads: Send + Sync {
     fn download(&self, bundle_id: &str) -> AppResult<()>;
 }
 
-/// The engines phones may use; the idle helper engine is let go on the housekeeping tick.
+/// The engines phones may use. A phone's engine is loaded when its session opens (`EngineProvider::open`, before
+/// `Ready`); the idle helper engine is let go on the housekeeping tick once no phone is connected.
 pub trait PhoneEngines: EngineProvider {
     fn unload_idle(&self);
 }
@@ -700,7 +701,11 @@ fn housekeeping_loop(helper: Weak<PhoneHelper>) -> impl FnOnce() + Send + 'stati
                 return;
             }
             current.refresh();
-            current.engines.unload_idle();
+            // A connected phone (playing, or paused for a while) keeps its engine loaded, so the sentence it asks for
+            // after a long pause or a jump isn't a cold load (H5). Its own idle close ends the session first.
+            if !current.has_active_session() {
+                current.engines.unload_idle();
+            }
             current.release_sleep_when_idle();
             let pause = current.timings.network_check;
             drop(current);

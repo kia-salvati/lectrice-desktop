@@ -132,6 +132,8 @@ impl ClipEngine for FakeClipEngine {
 
 struct FakeEngines {
     engine: Arc<FakeClipEngine>,
+    /// Housekeeping ticks that let the idle helper engine go.
+    unloads: Arc<AtomicUsize>,
 }
 
 impl EngineProvider for FakeEngines {
@@ -149,7 +151,9 @@ impl EngineProvider for FakeEngines {
 }
 
 impl PhoneEngines for FakeEngines {
-    fn unload_idle(&self) {}
+    fn unload_idle(&self) {
+        self.unloads.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 /// The desktop's own engine, behind the same gate as in the app.
@@ -267,6 +271,7 @@ struct Desk {
     helper: Arc<PhoneHelper>,
     _root: TempDir,
     made: MadeLog,
+    unloads: Arc<AtomicUsize>,
     gate: Arc<CpuGate>,
     network: Arc<FakeNetwork>,
     sleep: Arc<FakeSleep>,
@@ -284,6 +289,7 @@ impl Desk {
         // Any free port, so the tests can run side by side.
         settings.update(|settings| settings.port = 0).unwrap();
         let made: MadeLog = Arc::default();
+        let unloads = Arc::new(AtomicUsize::new(0));
         let gate = Arc::new(CpuGate::new());
         let network = Arc::new(FakeNetwork(Mutex::new(FakeNetwork::on(HOME))));
         let sleep = Arc::new(FakeSleep::default());
@@ -294,7 +300,7 @@ impl Desk {
             settings,
             peers: Arc::new(FsPeerStore::open(&link_dir, Arc::new(SystemClock))),
             identity: FsIdentityStore::new(&link_dir),
-            engines: Arc::new(FakeEngines { engine: Arc::new(FakeClipEngine { delay: item_delay, made: made.clone() }) }),
+            engines: Arc::new(FakeEngines { engine: Arc::new(FakeClipEngine { delay: item_delay, made: made.clone() }), unloads: unloads.clone() }),
             gate: gate.clone(),
             platform: HelperPlatform { network: network.clone(), firewall: Arc::new(OpenFirewall), sleep: sleep.clone(), advertiser: advertiser.clone() },
             manifest: Manifest::builtin().unwrap(),
@@ -311,7 +317,7 @@ impl Desk {
             allow_loopback: true,
         })
         .unwrap();
-        Self { helper, _root: root, made, gate, network, sleep, advertiser, downloads, sink }
+        Self { helper, _root: root, made, unloads, gate, network, sleep, advertiser, downloads, sink }
     }
 
     /// Turns the helper on and returns where it listens.
@@ -453,6 +459,27 @@ fn a_model_switch_ends_the_phones_session_on_that_engine() {
     desk.helper.engine_leaving(ENGINE_ID);
 
     assert_eq!(closed_reason(&session), ClosedReason::Bye(ByeReason::EngineSwitch));
+    desk.helper.quit();
+}
+
+/// H5: a phone's engine is loaded when its session opens and isn't let go while the phone stays connected (a long
+/// pause would otherwise make the next sentence a cold load); without a phone it idles out as before.
+#[test]
+fn a_connected_phone_keeps_its_engine_loaded() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    assert!(wait_until(|| desk.unloads.load(Ordering::SeqCst) > 0), "with no phone connected the idle engine may go");
+
+    let session = phone.open_session(address);
+    assert!(wait_until(|| desk.helper.has_active_session()));
+    thread::sleep(Duration::from_millis(100));
+    let before = desk.unloads.load(Ordering::SeqCst);
+    thread::sleep(Duration::from_millis(400));
+
+    assert_eq!(desk.unloads.load(Ordering::SeqCst), before, "no idle unload while the phone is connected");
+    session.close(ByeReason::Idle);
+    assert!(wait_until(|| desk.unloads.load(Ordering::SeqCst) > before), "idle unloads again once the phone has gone");
     desk.helper.quit();
 }
 
