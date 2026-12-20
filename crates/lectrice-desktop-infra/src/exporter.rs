@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use lectrice_domain::{
-    AppError, AppResult, AudioExporter, ChapterMark, ErrorName, ExportId, ExportPart, ExportTarget, ExportWriter, ExportedFile, LectriceMap,
+    AppError, AppResult, AudioExporter, ChapterMark, DiskSpace, ErrorName, ExportId, ExportPart, ExportTarget, ExportWriter, ExportedFile, LectriceMap,
 };
 
 /// The exporter the services hold. When ffmpeg is installed while the app runs, the shell puts a working exporter in
@@ -28,6 +28,11 @@ impl SwappableExporter {
 impl AudioExporter for SwappableExporter {
     fn check_available(&self) -> AppResult<()> {
         self.current().check_available()
+    }
+
+    /// Without this forward the trait's default would measure nothing, and an export could start on a full drive.
+    fn space_for(&self, output_ms: u64, sample_rate: u32) -> AppResult<Option<DiskSpace>> {
+        self.current().space_for(output_ms, sample_rate)
     }
 
     fn begin_part(&self, target: &ExportTarget, part_index: u32, sample_rate: u32) -> AppResult<Box<dyn ExportWriter>> {
@@ -189,6 +194,13 @@ mod tests {
         assert_eq!(exporter.attach_map(&file, &map).unwrap(), MAP_BYTES);
     }
 
+    #[test]
+    fn the_space_an_export_needs_is_asked_of_the_current_exporter() {
+        let exporter = SwappableExporter::new(Arc::new(Available));
+
+        assert_eq!(exporter.space_for(7, 24_000).unwrap(), Some(DiskSpace { needed_bytes: 7, free_bytes: 24_000 }));
+    }
+
     const MAP_BYTES: u64 = 321;
 
     /// An exporter whose tooling is there.
@@ -201,6 +213,10 @@ mod tests {
 
         fn begin_part(&self, target: &ExportTarget, part_index: u32, sample_rate: u32) -> AppResult<Box<dyn ExportWriter>> {
             FilesOnly.begin_part(target, part_index, sample_rate)
+        }
+
+        fn space_for(&self, output_ms: u64, sample_rate: u32) -> AppResult<Option<DiskSpace>> {
+            Ok(Some(DiskSpace { needed_bytes: output_ms, free_bytes: sample_rate.into() }))
         }
 
         fn assemble(&self, target: &ExportTarget, parts: &[ExportPart], chapters: &[ChapterMark]) -> AppResult<ExportedFile> {
