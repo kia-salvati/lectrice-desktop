@@ -2035,6 +2035,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
+name = "hayro-ccitt"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7386a71562102ab9cdf8c0d48b30112f0fcd44660539c6b671a1d48a91c58833"
+
+[[package]]
+name = "hayro-jbig2"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6401fb0161ebf988b07b23e5b65589f130b3aa4cc812d474af5792729f468af6"
+dependencies = [
+ "hayro-ccitt",
+]
+
+[[package]]
+name = "hayro-jpeg2000"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776"
+
+[[package]]
+name = "hayro-syntax"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c55fe29b7de834c2dd0f248c06ac6f2d67e6943ddfecfc409bdba7d58fdc4f9e"
+dependencies = [
+ "hayro-ccitt",
+ "hayro-jbig2",
+ "hayro-jpeg2000",
+ "miniz_oxide 0.8.9",
+ "rustc-hash",
+ "smallvec",
+ "zune-jpeg",
+]
+
+[[package]]
 name = "heapless"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2638,6 +2674,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2704,7 +2746,6 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 [[package]]
 name = "lectrice-api"
 version = "0.4.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.4.0#92662192302eb434516217e581c4bb2807b947be"
 dependencies = [
  "axum",
  "futures-core",
@@ -2724,7 +2765,6 @@ dependencies = [
 [[package]]
 name = "lectrice-app"
 version = "0.4.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.4.0#92662192302eb434516217e581c4bb2807b947be"
 dependencies = [
  "lectrice-domain",
  "tracing",
@@ -2809,7 +2849,6 @@ dependencies = [
 [[package]]
 name = "lectrice-domain"
 version = "0.4.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.4.0#92662192302eb434516217e581c4bb2807b947be"
 dependencies = [
  "chrono",
  "regex",
@@ -2820,12 +2859,16 @@ dependencies = [
 [[package]]
 name = "lectrice-infra"
 version = "0.4.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.4.0#92662192302eb434516217e581c4bb2807b947be"
 dependencies = [
  "chrono",
+ "fs4",
+ "hayro-syntax",
  "hound",
+ "jpeg-encoder",
  "lectrice-domain",
+ "miniz_oxide 0.8.9",
  "pdfium-render",
+ "png",
  "sentencex",
  "serde",
  "serde_json",
@@ -2833,12 +2876,12 @@ dependencies = [
  "sherpa-onnx",
  "tempfile",
  "tracing",
+ "ttf-parser",
 ]
 
 [[package]]
 name = "lectrice-link"
 version = "0.4.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.4.0#92662192302eb434516217e581c4bb2807b947be"
 dependencies = [
  "claxon",
  "curve25519-dalek",
@@ -5651,6 +5694,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+
+[[package]]
 name = "typeid"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6827,6 +6876,21 @@ checksum = "481ada9c543b2323cbb7bbdbb5249177fbf0188ed959ed2c15e4b22421c84ed3"
 dependencies = [
  "cc",
  "pkg-config",
+]
+
+[[package]]
+name = "zune-core"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
+dependencies = [
+ "zune-core",
 ]
 
 [[package]]
