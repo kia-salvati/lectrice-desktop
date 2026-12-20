@@ -12,6 +12,7 @@ use super::files::unreadable;
 use super::installer::{InstallState, InstallStep, Outcome, Shared};
 use super::manifest::Bundle;
 use super::store::InstallSource;
+use super::unpack::first_folder;
 use crate::fs_util::hash_reader;
 use crate::hex;
 
@@ -30,14 +31,14 @@ pub(super) fn run(shared: &Shared, path: &Path) -> Outcome {
 
 fn import_archive(shared: &Shared, path: &Path, bytes: u64) -> InstallState {
     if !shared.manifest.bundles.iter().any(|bundle| bundle.archive_bytes == bytes) {
-        return not_a_model(format!("no model archive has {bytes} bytes"));
+        return unknown_archive(shared, path, format!("no model archive has {bytes} bytes"));
     }
     let sha256 = match sha256_of(path) {
         Ok(sha256) => sha256,
         Err(error) => return refused(&error),
     };
     let Some(bundle) = shared.manifest.bundles.iter().find(|bundle| bundle.archive_bytes == bytes && bundle.archive_sha256 == sha256) else {
-        return not_a_model("the archive's SHA-256 matches no model".into());
+        return unknown_archive(shared, path, "the archive's SHA-256 matches no model".into());
     };
     info!(service = SERVICE, bundle_id = %bundle.id, "Model archive identified");
     shared.publish(InstallState::Checking { bundle_id: Some(bundle.id.clone()), source: InstallSource::Import });
@@ -45,6 +46,15 @@ fn import_archive(shared: &Shared, path: &Path, bytes: u64) -> InstallState {
         return no_space;
     }
     shared.install_archive(bundle, path, InstallSource::Import)
+}
+
+/// A file that begins like one of the archives is a cut-off or damaged copy of it: the refusal names that bundle.
+fn unknown_archive(shared: &Shared, path: &Path, detail: String) -> InstallState {
+    let root = first_folder(path);
+    let copied = shared.manifest.bundles.iter().find(|bundle| root.as_deref() == Some(bundle.archive_root.as_str()));
+    let bundle_id = copied.map(|bundle| bundle.id.clone());
+    info!(service = SERVICE, bundle_id, detail, "Model import refused: not a whole model archive");
+    InstallState::Failed { bundle_id, source: InstallSource::Import, step: InstallStep::Check, error: ErrorName::ModelChecksumMismatch }
 }
 
 /// Tries each bundle whose single files are all in the folder (several bundles share the model file name).

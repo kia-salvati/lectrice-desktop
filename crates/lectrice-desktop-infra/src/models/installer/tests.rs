@@ -335,6 +335,21 @@ fn server_errors_are_retried_three_times() {
     assert_eq!(failed_with(&failing.until_settled()), Some(ErrorName::ModelDownloadFailed));
 }
 
+/// The page says that another try isn't likely to help for a file that is gone, and to wait for a server with a problem.
+#[test]
+fn a_refused_request_and_a_failing_server_are_told_apart() {
+    for (code, tries, expected) in [(404, 1, InstallStep::Request), (403, 1, InstallStep::Request), (500, 4, InstallStep::Download)] {
+        let setup = Setup::new(&vec![Plan::Status(code); tries]);
+        setup.installer.download(BUNDLE_ID).unwrap();
+
+        let failed = setup.until_settled().pop();
+
+        let named = matches!(failed, Some(InstallState::Failed { step, error: ErrorName::ModelDownloadFailed, .. }) if step == expected);
+        assert!(named, "{code}: {failed:?}");
+        assert_eq!(setup.source.offsets().len(), tries, "{code}");
+    }
+}
+
 #[test]
 fn cancel_during_a_network_wait_deletes_the_partial_download() {
     let setup = Setup::with(fake_archive(&[]), &[Plan::CutAfter(8192)], PLENTY_OF_SPACE, LONG_RETRY);
@@ -444,6 +459,52 @@ fn a_wrong_or_missing_file_is_refused() {
     assert_eq!(failed_with(&setup.until_settled()), Some(ErrorName::ModelChecksumMismatch));
     setup.installer.import(setup.root.path().join("missing.tar.bz2")).unwrap();
     assert_eq!(failed_with(&setup.until_settled()), Some(ErrorName::FileUnreadable));
+}
+
+/// A cut-off, longer or changed copy names the bundle it is a copy of, so the page can say it isn't whole.
+#[test]
+fn a_broken_copy_of_a_model_is_refused_as_that_model() {
+    let archive = fake_archive(&[]);
+    let changed_end = [&archive[..archive.len() - 1], b"?"].concat();
+    for copy in [archive[..archive.len() - 100].to_vec(), [archive.as_slice(), b"more"].concat(), changed_end] {
+        let setup = Setup::new(&[]);
+
+        setup.installer.import(write_archive(setup.root.path(), &copy)).unwrap();
+
+        let refused = setup.until_settled().pop();
+        let expected = InstallState::Failed {
+            bundle_id: Some(BUNDLE_ID.into()),
+            source: InstallSource::Import,
+            step: InstallStep::Check,
+            error: ErrorName::ModelChecksumMismatch,
+        };
+        assert_eq!(refused, Some(expected), "{} of {} bytes", copy.len(), archive.len());
+        assert!(setup.installed().is_empty());
+    }
+}
+
+#[test]
+fn a_refused_import_can_be_dismissed_and_keeps_a_paused_downloads_bytes() {
+    let setup = Setup::with(fake_archive(&[]), &[Plan::CutAfter(8192)], PLENTY_OF_SPACE, LONG_RETRY);
+    let wrong = setup.root.path().join("notes.tar.bz2");
+    fs::write(&wrong, b"not a model").unwrap();
+
+    setup.installer.import(wrong.clone()).unwrap();
+    setup.until_settled();
+    setup.installer.cancel().unwrap();
+    assert_eq!(setup.installer.state(), InstallState::Idle);
+
+    setup.installer.download(BUNDLE_ID).unwrap();
+    setup.until(|state| matches!(state, InstallState::WaitingForNetwork { .. }));
+    setup.installer.pause();
+    // Once for the request, once when the job has ended.
+    setup.until(|state| matches!(state, InstallState::Paused { .. }));
+    setup.until(|state| matches!(state, InstallState::Paused { .. }));
+    setup.installer.import(wrong).unwrap();
+    setup.until(|state| matches!(state, InstallState::Failed { .. }));
+    setup.installer.cancel().unwrap();
+
+    assert!(matches!(setup.installer.state(), InstallState::Paused { bytes_done: 8192, .. }), "the paused download shows again");
 }
 
 /// The real bundles next to this repo (`../lectrice/models/`): their kept files must match the manifest's digests.

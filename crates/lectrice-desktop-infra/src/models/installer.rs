@@ -101,6 +101,10 @@ impl InstallState {
         matches!(self, Self::Starting { .. } | Self::Downloading { .. } | Self::WaitingForNetwork { .. })
     }
 
+    fn is_refused_import(&self) -> bool {
+        matches!(self, Self::Failed { source: InstallSource::Import, .. } | Self::NoSpace { source: InstallSource::Import, .. })
+    }
+
     /// The bundle whose partial download this state is about.
     fn download_bundle(&self) -> Option<&str> {
         match self {
@@ -129,6 +133,8 @@ impl InstallState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InstallStep {
+    /// The server has no such file or refuses it (4xx); another try isn't likely to help.
+    Request,
     Download,
     /// The archive or folder isn't (exactly) a known model.
     Check,
@@ -245,14 +251,7 @@ impl ModelInstaller {
     pub fn new(deps: InstallerDeps) -> AppResult<Self> {
         let InstallerDeps { manifest, store, source, space, observer, settings } = deps;
         let removed = store.clean_up(&manifest);
-        let state = manifest
-            .bundles
-            .iter()
-            .find_map(|bundle| {
-                let bytes_done = store.partial_bytes(&bundle.id);
-                (bytes_done > 0).then(|| InstallState::Paused { bundle_id: bundle.id.clone(), bytes_done, bytes_total: bundle.archive_bytes })
-            })
-            .unwrap_or(InstallState::Idle);
+        let state = resting_state(&manifest, &store);
         info!(service = SERVICE, removed_leftovers = removed, state = ?state, "Model installer ready");
         let control = Mutex::new(Control { state, job: None });
         Ok(Self { shared: Arc::new(Shared { manifest, store, source, settings, space, observer, control, wake: Condvar::new() }) })
@@ -309,9 +308,15 @@ impl ModelInstaller {
         info!(service = SERVICE, bundle_id, bytes_done, "Model download paused");
     }
 
-    /// Stops the download and deletes its partial file. Does nothing unless the state is about a download.
+    /// Stops the download and deletes its partial file. After a refused import it only clears the refusal, and a
+    /// download paused before it shows again. Does nothing while an import runs.
     pub fn cancel(&self) -> AppResult<()> {
         let mut control = self.shared.lock();
+        if control.job.is_none() && control.state.is_refused_import() {
+            self.shared.set_state(&mut control, resting_state(&self.shared.manifest, &self.shared.store));
+            info!(service = SERVICE, "Refused model import dismissed");
+            return Ok(());
+        }
         let Some(bundle_id) = control.state.download_bundle().map(str::to_string) else { return Ok(()) };
         match control.job.as_mut() {
             Some(job) => job.request = Request::Cancel,
@@ -505,6 +510,15 @@ impl Shared {
         };
         self.set_state(&mut control, state);
     }
+}
+
+/// The state without a job: a partial download on disk is a paused one.
+fn resting_state(manifest: &Manifest, store: &BundleStore) -> InstallState {
+    let partial = manifest.bundles.iter().find_map(|bundle| {
+        let bytes_done = store.partial_bytes(&bundle.id);
+        (bytes_done > 0).then(|| InstallState::Paused { bundle_id: bundle.id.clone(), bytes_done, bytes_total: bundle.archive_bytes })
+    });
+    partial.unwrap_or(InstallState::Idle)
 }
 
 fn busy() -> AppError {

@@ -2,7 +2,7 @@
 //! archive (absolute, `..`) refuses the whole archive.
 
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Read};
 use std::path::{Component, Path};
 
 use bzip2::read::BzDecoder;
@@ -15,6 +15,8 @@ use crate::fs_util::{io_error, is_out_of_space};
 
 const PATH_SEPARATOR: &str = "/";
 const ARCHIVE: &str = "the model archive";
+/// More than any real first entry's headers; a made-up file can't unpack more than this before it is refused.
+const FIRST_ENTRY_MAX_BYTES: u64 = 64 * 1024;
 
 /// Returns the bytes written. `Internal` when a checked archive lacks a required file (a manifest mistake).
 pub fn unpack_archive(archive: &Path, manifest: &Manifest, bundle: &Bundle, target: &Path) -> AppResult<u64> {
@@ -38,6 +40,19 @@ pub fn unpack_archive(archive: &Path, manifest: &Manifest, bundle: &Bundle, targ
     }
     check_required(target, manifest, bundle)?;
     Ok(written)
+}
+
+/// The top folder of an unchecked archive's first entry, from its first bytes only; `None` when it isn't a readable
+/// `.tar.bz2`.
+pub fn first_folder(archive: &Path) -> Option<String> {
+    let unpacked = BzDecoder::new(BufReader::new(File::open(archive).ok()?)).take(FIRST_ENTRY_MAX_BYTES);
+    let mut entries = Archive::new(unpacked);
+    let first = entries.entries().ok()?.next()?.ok()?;
+    let path = first.path().ok()?;
+    path.components().find_map(|component| match component {
+        Component::Normal(name) => name.to_str().map(str::to_string),
+        _ => None,
+    })
 }
 
 /// The path below the archive's root folder, `/`-separated; `None` for the root itself and anything outside it.

@@ -66,7 +66,8 @@ pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
                     matches!(error, SourceError::Network { .. }) || (error.is_transient_status() && transient <= shared.settings.transient_status_retries);
                 if !retryable {
                     warn!(service = SERVICE, bundle_id = %bundle.id, error = %error, "The model download failed");
-                    return Outcome::Done(failed(bundle, InstallStep::Download, ErrorName::ModelDownloadFailed));
+                    let step = if error.is_transient_status() { InstallStep::Download } else { InstallStep::Request };
+                    return Outcome::Done(failed(bundle, step, ErrorName::ModelDownloadFailed));
                 }
                 info!(service = SERVICE, bundle_id = %bundle.id, error = %error, retry_in_seconds = delay.as_secs(), "Model download waiting to retry");
                 let bytes_done = shared.store.partial_bytes(&bundle.id);
