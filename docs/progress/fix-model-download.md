@@ -46,6 +46,8 @@ That this is what happened on the user's Windows PC is likely but not proven: it
 - A server file that ends early goes on while it grows; an attempt that brings nothing new counts as a damaged copy, and
   the file is fetched again from the start.
 - "Try now" or Resume pressed just as a wait began could be lost for the whole wait; fixed.
+- The log records every wait for held files (action, OS error code, how long), also one that ended well, and a failed
+  install with its step and OS error code. The home folder is written as `~`.
 - `failed` carries `step` and `waitingForNetwork` carries `reason`; the page names both (contract updated). Layouts are
   unchanged.
 
@@ -77,6 +79,7 @@ Android: `ModelDownloadOverHttpTest` takes the real Fast archive through real HT
 
 ## Not proven
 
+- A Windows installer was cross-built for the user's own test (local, not a release); its log decides the question.
 - Nothing here ran on Windows; the Windows code is only type-checked (`cargo xwin clippy`). The error codes (5, 32, 33,
   145) are from the documentation. Wine isn't installed, and it wouldn't show a virus scanner's locks either.
 - The cause of the failure on the user's Linux machine.
