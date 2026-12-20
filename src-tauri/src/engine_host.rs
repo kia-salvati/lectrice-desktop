@@ -130,6 +130,13 @@ impl EngineHost {
         self.services.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// Waits (seconds) for a reload under way, so it finds services; `None` only once the core has shut down. Call it
+    /// outside async code.
+    pub fn services_after_reload(&self) -> Option<Services> {
+        let _no_reload = lock(&self.reloads);
+        self.services()
+    }
+
     pub fn status(&self) -> EngineStatus {
         lock(&self.status).clone()
     }

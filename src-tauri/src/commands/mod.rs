@@ -2,6 +2,7 @@
 //! registry's error shape `{ error: { name, code, message } }`, like the HTTP routes.
 
 pub mod app_info;
+pub mod books;
 pub mod export;
 pub mod model;
 pub mod phone_helper;
@@ -19,6 +20,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         app_info::app_info,
         app_info::open_link,
         app_info::licenses,
+        books::book_removal_facts,
+        books::book_remove,
+        books::book_restore,
+        books::book_purge,
         export::export_list,
         export::export_save_as,
         export::export_reveal,

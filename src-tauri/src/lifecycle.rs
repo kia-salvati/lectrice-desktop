@@ -11,6 +11,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tracing::{info, warn};
 
 use crate::MAIN_WINDOW;
+use crate::book_removal::BookRemoval;
 use crate::engine_host::EngineHost;
 use crate::phone_helper::PhoneHelper;
 
@@ -52,6 +53,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     api.prevent_close();
     let app = window.app_handle().clone();
     let host = app.state::<Arc<EngineHost>>().inner().clone();
+    let removal = app.state::<Arc<BookRemoval>>().inner().clone();
     let helper = app.try_state::<Arc<PhoneHelper>>().map(|helper| helper.inner().clone());
     // No services only during an engine reload; the quit waits for it.
     let running = host.services().map_or(0, |services| active_exports(&services));
@@ -60,7 +62,7 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     let lines: Vec<&str> =
         [(running > 0, EXPORT_MESSAGE), (phone_connected, PHONE_MESSAGE)].into_iter().filter(|(show, _)| *show).map(|(_, line)| line).collect();
     if lines.is_empty() {
-        quit(app, host, helper);
+        quit(app, host, removal, helper);
         return;
     }
     app.dialog()
@@ -72,17 +74,21 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         .show(move |answer| {
             info!(service = SERVICE, quit = answer, "Quit while busy answered");
             if answer {
-                quit(app, host, helper);
+                quit(app, host, removal, helper);
             }
         });
 }
 
 /// Exits once the phones were told and the core is shut down: a process that exits while the engine speaks is
-/// aborted by the engine's runtime. Off the main thread, so the window stays responsive meanwhile.
-fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, helper: Option<Arc<PhoneHelper>>) {
+/// aborted by the engine's runtime. A book removed seconds ago is deleted first; if that fails, the next start does it.
+/// Off the main thread, so the window stays responsive meanwhile.
+fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookRemoval>, helper: Option<Arc<PhoneHelper>>) {
     std::thread::spawn(move || {
         if let Some(helper) = helper {
             helper.quit();
+        }
+        if let Err(error) = removal.purge() {
+            warn!(service = SERVICE, error = %error, "Cannot delete the removed book while quitting");
         }
         host.shut_down();
         app.exit(EXIT_CODE);

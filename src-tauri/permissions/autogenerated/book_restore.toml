@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-book-restore"
+description = "Enables the book_restore command without any pre-configured scope."
+commands.allow = ["book_restore"]
+
+[[permission]]
+identifier = "deny-book-restore"
+description = "Denies the book_restore command without any pre-configured scope."
+commands.deny = ["book_restore"]

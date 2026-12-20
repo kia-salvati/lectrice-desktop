@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-book-removal-facts"
+description = "Enables the book_removal_facts command without any pre-configured scope."
+commands.allow = ["book_removal_facts"]
+
+[[permission]]
+identifier = "deny-book-removal-facts"
+description = "Denies the book_removal_facts command without any pre-configured scope."
+commands.deny = ["book_removal_facts"]

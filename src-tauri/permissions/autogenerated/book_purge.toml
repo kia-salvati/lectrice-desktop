@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-book-purge"
+description = "Enables the book_purge command without any pre-configured scope."
+commands.allow = ["book_purge"]
+
+[[permission]]
+identifier = "deny-book-purge"
+description = "Denies the book_purge command without any pre-configured scope."
+commands.deny = ["book_purge"]
