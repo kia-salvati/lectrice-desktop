@@ -4,7 +4,10 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lectrice_domain::{Document, DocumentMeta, DocumentWriter, ExportRecordStore, ListOptions, SentenceId, Timestamp};
+use lectrice_domain::{
+    Block, BlockKind, Document, DocumentMeta, DocumentWriter, EncodedImage, ExportRecordStore, FigureImage, ImageFormat, ImageId, ListOptions, SentenceId,
+    Timestamp,
+};
 use lectrice_infra::{FsDocumentRepository, FsExportRecordStore};
 use serde_json::json;
 use tempfile::TempDir;
@@ -16,6 +19,7 @@ const BOOK: &str = "000000000000000000000000000000000000000000000000000000000000
 const OTHER: &str = "0000000000000000000000000000000000000000000000000000000000000002";
 const PDF: &[u8] = b"%PDF-1.7 invented";
 const AUDIO: &[u8] = b"not really audio";
+const PICTURE: &[u8] = b"not really a picture";
 const READING_PLACE: u32 = 3;
 
 struct Setup {
@@ -35,7 +39,24 @@ fn write(path: PathBuf, bytes: &[u8]) -> PathBuf {
     path
 }
 
+fn picture() -> EncodedImage {
+    EncodedImage { id: ImageId::from_digest(&[7; 32], ImageFormat::Png), width: 30, height: 20, bytes: PICTURE.to_vec() }
+}
+
+/// A book with one figure, whose picture is a file of its own.
 fn save_book(library: &Path, id: &str) {
+    let picture = picture();
+    let figure = Block {
+        id: 0,
+        kind: BlockKind::Figure,
+        level: None,
+        page_index: 1,
+        spoken: false,
+        text: None,
+        sentences: Vec::new(),
+        cue: None,
+        image: Some(FigureImage { id: picture.id.clone(), width: picture.width, height: picture.height, column_share: 1.0 }),
+    };
     let document = Document {
         id: DocumentId::parse(id).unwrap(),
         title: "Notes on Gardens".into(),
@@ -44,10 +65,12 @@ fn save_book(library: &Path, id: &str) {
         cleaner_version: 1,
         pages: Vec::new(),
         toc: Vec::new(),
-        blocks: Vec::new(),
+        blocks: vec![figure],
     };
     let meta = DocumentMeta { added_at: at(1), last_opened_at: at(2), last_sentence_id: Some(SentenceId(READING_PLACE)) };
-    FsDocumentRepository::new(library).save(&document, PDF, &meta).unwrap();
+    let repository = FsDocumentRepository::new(library);
+    repository.save_image(&document.id, &picture).unwrap();
+    repository.save(&document, PDF, &meta).unwrap();
 }
 
 fn save_export(library: &Path, export_id: &str, document_id: &str, status: &str, location: serde_json::Value) {
@@ -64,7 +87,7 @@ fn save_export(library: &Path, export_id: &str, document_id: &str, status: &str,
     FsExportRecordStore::new(library).save(&serde_json::from_value(record).unwrap()).unwrap();
 }
 
-/// Two books, each with a cached clip and a finished export in Lectrice. The first also has an export saved outside and
+/// Two books, each with a picture, a cached clip and a finished export in Lectrice. The first also has an export saved outside and
 /// an unfinished one with a part.
 fn setup() -> Setup {
     let root = tempfile::tempdir().unwrap();
@@ -121,6 +144,7 @@ impl Setup {
             book.join("original.pdf"),
             book.join("document.json"),
             book.join("meta.json"),
+            book.join("images").join(picture().id.as_str()),
             self.cache.join("audio").join(BOOK).join("c1/engine/af_heart/0.wav"),
             self.library.join("exports/parts/unfinished/part-0000.wav"),
             self.library.join("exports/jobs/unfinished.json"),
@@ -138,7 +162,7 @@ fn the_facts_count_what_goes_and_the_audiobooks_still_in_lectrice() {
     let facts = setup.removal.facts(BOOK).unwrap();
 
     let own = |name: &str| fs::metadata(setup.library.join("library").join(BOOK).join(name)).unwrap().len();
-    let book_bytes = own("original.pdf") + own("document.json") + own("meta.json");
+    let book_bytes = own("original.pdf") + own("document.json") + own("meta.json") + PICTURE.len() as u64;
     let audio = AUDIO.len() as u64;
     assert_eq!(facts, RemovalFacts { freed_bytes: book_bytes + audio, has_unfinished_export: true, export_files: 1, export_bytes: audio });
     assert_eq!(setup.removal.facts("../library").unwrap_err().primary(), ErrorName::DocumentNotFound);
