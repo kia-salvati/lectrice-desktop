@@ -57,7 +57,8 @@ type DownloadState =
   | { state: 'checking'; bundleId: BundleId | null; source: InstallSource }  // hashing / identifying an import
   | { state: 'unpacking'; bundleId: BundleId; source: InstallSource }
   | { state: 'failed'; bundleId: BundleId | null; source: InstallSource; error: AppErrorBody;
-      step: 'download' | 'check' | 'unpack' | 'install' }         // the part that failed; the page names it
+      step: 'request' | 'download' | 'check' | 'unpack' | 'install' } // the part that failed; request: a 4xx answer
+                                                                  // (import + check + a bundleId: a broken copy of it)
   | { state: 'noSpace'; bundleId: BundleId; source: InstallSource; neededBytes: number; freeBytes: number };
 
 interface ModelStatus {
@@ -99,6 +100,14 @@ interface Licenses {
   texts: Partial<Record<LicenseTextId, string>>;
   otherPackages: number | null; // Rust crates + npm packages in THIRD-PARTY-LICENSES.html; null when not generated
 }
+
+// 2026-12-20: what the question before "Remove from library" says.
+interface BookRemovalFacts {
+  freedBytes: number;           // the book's folder + its cached audio
+  hasUnfinishedExport: boolean; // it is cancelled by the purge
+  exportFiles: number;          // finished audiobooks still inside Lectrice (saved ones are never touched)
+  exportBytes: number;
+}
 ```
 
 ## 2. Commands
@@ -110,7 +119,7 @@ All are async; a failure rejects with `{ error: AppErrorBody }` (same names and 
 | `model_status` | – | `ModelStatus` | the first-run gate: on start, show UX1 unless `engine.state` is `ready`/`loading` or `setupDismissed` |
 | `model_download_start` | `{ bundleId }` | `ModelStatus` | starts, **resumes** (paused), **tries now** (waiting for network) or **tries again** (failed / no space). `RequestInvalid` while another job runs, or for the bundle that is in use with a ready engine |
 | `model_download_pause` | – | `ModelStatus` | keeps the bytes; no-op unless downloading |
-| `model_download_cancel` | – | `ModelStatus` | stops and deletes the partial file; no-op unless the state is about a download |
+| `model_download_cancel` | – | `ModelStatus` | stops and deletes the partial file; after a refused import it only clears the refusal (a download paused before it shows again); no-op while an import runs |
 | `model_import` | `{ kind: 'archive' \| 'folder' }` | `ModelStatus \| null` | opens the native dialog (filter `*.tar.bz2`, or a folder: an unpacked bundle like `kokoro-multi-lang-v1_0/`); `null` = cancelled. Then runs like a download (`checking` → `unpacking` → idle). `RequestInvalid` while a job runs |
 | `model_activate` | `{ bundleId }` | `ModelStatus` | switch, or "Try again" after `engine.state = failed`; resolves after the engine load (seconds). `ModelMissing` if not installed |
 | `model_delete` | `{ bundleId }` | `ModelDeleteResult` | refused (`deleted: false`) while unfinished exports use it; the active bundle → `RequestInvalid` (UX2 never offers it) |
@@ -118,6 +127,10 @@ All are async; a failure rejects with `{ error: AppErrorBody }` (same names and 
 | `app_info` | – | `AppInfo` | About page |
 | `open_link` | `{ linkId: LinkId }` | – | opens one of the fixed pages in the browser (D5e); never a free-form URL. `thirdPartyLicenses` opens the bundled `licenses/THIRD-PARTY-LICENSES.html` (D7); `Internal` when it isn't bundled |
 | `licenses` | – | `Licenses` | About's license rows and the package count (D7) |
+| `book_removal_facts` | `{ documentId }` | `BookRemovalFacts` | measured when the question opens; `DocumentNotFound` |
+| `book_remove` | `{ documentId, deleteExports }` | – | hides the book and pauses its unfinished export; nothing is deleted yet. A book removed before it is purged first |
+| `book_restore` | `{ documentId }` | – | "Undo"; `DocumentNotFound` once it was purged. A paused export stays paused |
+| `book_purge` | – | – | the undo time (8 s, the page's) is over: deletes the removed book. Quitting does it too, else the next start (then its exports are kept) |
 | `export_list` | – | `AudioExport[]` | every book's exports, newest first, in the HTTP API's export shape (D6; the "ready" toast) |
 | `export_save_as` | `{ exportId }` | `SaveAsResult` | native save dialog in the Music folder with `{Title} - {Voice}.m4b`, then **moves** the file (rename, or copy + delete across disks) and marks the export saved (`location: { kind: 'shared', uri: <path> }`). `ExportNotReady` / `ExportNotFound` (not done, or already saved), `StorageFull` / `StorageFailed` (the move; the file stays in Lectrice) |
 | `export_reveal` | `{ exportId }` | – | shows the file in the file manager, in Lectrice or where it was saved; `ExportNotFound` when the file was moved or deleted |
