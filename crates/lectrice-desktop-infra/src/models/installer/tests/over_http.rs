@@ -82,6 +82,59 @@ fn a_connection_cut_before_the_last_byte_resumes_and_installs() {
     setup.assert_installed();
 }
 
+/// Every state from the press to the end.
+fn states_of(setup: &HttpSetup) -> Vec<InstallState> {
+    setup.installer.download(BUNDLE_ID).unwrap();
+    let mut states = Vec::new();
+    while !matches!(states.last(), Some(InstallState::Idle | InstallState::Failed { .. })) {
+        states.push(setup.states.recv_timeout(WAIT).unwrap_or_else(|_| panic!("timed out; saw {states:?}")));
+    }
+    states
+}
+
+/// A VPN, a proxy or HTTP/2 can deliver everything and never say that it is over.
+#[test]
+fn a_connection_that_stays_open_after_the_last_byte_is_a_finished_download() {
+    let setup = HttpSetup::new(Behaviour::HoldOpen);
+
+    let states = states_of(&setup);
+
+    setup.assert_installed();
+    assert!(!states.iter().any(|state| matches!(state, InstallState::WaitingForNetwork { .. })), "{states:?}");
+    let checking = states.iter().position(|state| matches!(state, InstallState::Checking { source: InstallSource::Download, .. }));
+    let unpacking = states.iter().position(|state| matches!(state, InstallState::Unpacking { .. }));
+    assert!(checking.is_some() && checking < unpacking, "{states:?}");
+}
+
+#[test]
+fn last_bytes_that_hang_come_over_a_new_connection() {
+    let setup = HttpSetup::new(Behaviour::HangBefore { missing: 500, requests: 1 });
+
+    let states = states_of(&setup);
+
+    setup.assert_installed();
+    assert!(states.iter().any(|state| matches!(state, InstallState::WaitingForNetwork { reason: WaitReason::Stalled, .. })), "{states:?}");
+    let ranges: Vec<_> = setup.server.requests.lock().unwrap().iter().filter_map(|headers| headers.iter().find(|(name, _)| name == "range").cloned()).collect();
+    let resumed_at = format!("bytes={}-", fake_archive(&[]).len() - 500);
+    assert_eq!(ranges, vec![("range".to_string(), resumed_at); 2], "the redirect and the file");
+}
+
+#[test]
+fn last_bytes_that_never_come_end_the_download_and_keep_the_rest() {
+    let archive_bytes = fake_archive(&[]).len() as u64;
+    // The limit: the first try brought bytes, but not the last ones.
+    let setup = HttpSetup::new(Behaviour::HangBefore { missing: 500, requests: 8 });
+
+    let states = states_of(&setup);
+
+    assert!(matches!(states.last(), Some(InstallState::Failed { step: InstallStep::Connection, .. })), "{states:?}");
+    assert_eq!(setup.store.partial_bytes(BUNDLE_ID), archive_bytes - 500);
+    assert!(!states.iter().any(|state| matches!(state, InstallState::Downloading { bytes_done, bytes_total, .. } if bytes_done == bytes_total)));
+
+    assert_eq!(setup.download(|| ()), InstallState::Idle, "\"Try again\" goes on once the server does");
+    setup.assert_installed();
+}
+
 /// The server's file ends early: after two copies it is a wrong file, not a missing internet connection.
 #[test]
 fn a_file_that_is_too_short_ends_as_damaged() {

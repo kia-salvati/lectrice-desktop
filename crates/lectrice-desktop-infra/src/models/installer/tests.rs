@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use super::*;
-use crate::models::source::{ModelStream, Opened, SourceError};
+use crate::models::source::{Answer, ModelStream, NetworkFault, Opened, SourceError};
 use crate::models::test_fixtures::{BUNDLE_ID, Extra, FakeBundleFiles, fake_archive, manifest_for, write_archive};
 
 const CHUNK_BYTES: usize = 4096;
 const WAIT: Duration = Duration::from_secs(10);
+const TRIES: usize = 8;
 const PLENTY_OF_SPACE: u64 = u64::MAX / 2;
 /// Long enough that a test acts during the wait.
 const LONG_RETRY: Duration = Duration::from_secs(30);
@@ -58,12 +59,17 @@ impl ModelSource for FakeSource {
             Plan::CutAfter(sent) => (true, self.archive[from..from + sent].to_vec(), true),
             Plan::Corrupt => (true, self.archive[from..].iter().map(|byte| !byte).collect(), false),
             Plan::Status(code) => return Err(SourceError::Status { code }),
-            Plan::NetworkDown => return Err(SourceError::Network { detail: "offline".into() }),
+            Plan::NetworkDown => return Err(network(NetworkFault::Unreachable)),
         };
         let chunks = bytes.chunks(CHUNK_BYTES).map(<[u8]>::to_vec).collect();
         bytes.clear();
-        Ok(Opened { resumed, stream: Box::new(FakeStream { chunks, cut }) })
+        let answer = Answer { status: if resumed { 206 } else { 200 }, content_length: None, protocol: "fake".into() };
+        Ok(Opened { resumed, answer, stream: Box::new(FakeStream { chunks, cut }) })
     }
+}
+
+fn network(fault: NetworkFault) -> SourceError {
+    SourceError::Network { fault, os_error: None, detail: "fake".into() }
 }
 
 struct FakeStream {
@@ -75,7 +81,7 @@ impl ModelStream for FakeStream {
     fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, SourceError> {
         match self.chunks.pop_front() {
             Some(chunk) => Ok(Some(chunk)),
-            None if self.cut => Err(SourceError::Network { detail: "cut".into() }),
+            None if self.cut => Err(network(NetworkFault::Cut)),
             None => Ok(None),
         }
     }
@@ -314,7 +320,7 @@ fn a_failure_names_its_step_and_a_wait_its_reason() {
     unsafe_archive.installer.download(BUNDLE_ID).unwrap();
     assert!(matches!(unsafe_archive.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Unpack, .. })));
 
-    for (plan, expected) in [(Plan::Status(503), WaitReason::Server), (Plan::NetworkDown, WaitReason::Network)] {
+    for (plan, expected) in [(Plan::Status(503), WaitReason::Server), (Plan::NetworkDown, WaitReason::Unreachable), (Plan::CutAfter(10_000), WaitReason::Cut)] {
         let waiting = Setup::new(&[plan]);
         waiting.installer.download(BUNDLE_ID).unwrap();
         let states = waiting.until_settled();
@@ -323,22 +329,60 @@ fn a_failure_names_its_step_and_a_wait_its_reason() {
 }
 
 #[test]
-fn server_errors_are_retried_three_times() {
-    let unavailable = Plan::Status(503);
-    let recovering = Setup::new(&[unavailable, unavailable, unavailable]);
-    recovering.installer.download(BUNDLE_ID).unwrap();
-    recovering.until_settled();
-    recovering.assert_installed(InstallSource::Download);
+fn a_download_ends_after_eight_tries_that_bring_nothing() {
+    for plan in [Plan::Status(503), Plan::NetworkDown, Plan::CutAfter(0)] {
+        let recovering = Setup::new(&[plan; TRIES - 1]);
+        recovering.installer.download(BUNDLE_ID).unwrap();
+        recovering.until_settled();
+        recovering.assert_installed(InstallSource::Download);
 
-    let failing = Setup::new(&[unavailable; 4]);
+        let failing = Setup::new(&[plan; TRIES]);
+        failing.installer.download(BUNDLE_ID).unwrap();
+        assert_eq!(failed_with(&failing.until_settled()), Some(ErrorName::ModelDownloadFailed));
+        assert_eq!(failing.source.offsets().len(), TRIES);
+    }
+}
+
+#[test]
+fn a_try_that_brings_bytes_starts_the_count_again() {
+    let failing = Setup::new(
+        &[[Plan::CutAfter(10_000)].as_slice(), &[Plan::NetworkDown; TRIES - 2], &[Plan::CutAfter(10_000)], &[Plan::NetworkDown; TRIES - 2]].concat(),
+    );
+
     failing.installer.download(BUNDLE_ID).unwrap();
-    assert_eq!(failed_with(&failing.until_settled()), Some(ErrorName::ModelDownloadFailed));
+    failing.until_settled();
+
+    failing.assert_installed(InstallSource::Download);
+}
+
+#[test]
+fn giving_up_keeps_the_bytes_and_another_try_goes_on_from_them() {
+    let setup = Setup::new(&[[Plan::CutAfter(10_000)].as_slice(), &[Plan::NetworkDown; TRIES - 1]].concat());
+    setup.installer.download(BUNDLE_ID).unwrap();
+    let failed = setup.until_settled().pop();
+    assert!(matches!(failed, Some(InstallState::Failed { step: InstallStep::Connection, .. })), "{failed:?}");
+    assert_eq!(setup.store.partial_bytes(BUNDLE_ID), 10_000);
+
+    setup.installer.download(BUNDLE_ID).unwrap();
+    setup.until_settled();
+
+    setup.assert_installed(InstallSource::Download);
+    assert_eq!(setup.source.offsets().last(), Some(&10_000));
+}
+
+#[test]
+fn the_waits_grow_from_one_second_to_thirty() {
+    let InstallerSettings { first_retry_delay, max_retry_delay, tries_without_progress, .. } = InstallerSettings::default();
+    let growing = std::iter::successors(Some(first_retry_delay), |delay| Some((*delay * 2).min(max_retry_delay)));
+    let waits: Vec<u64> = growing.take(tries_without_progress as usize - 1).map(|delay| delay.as_secs()).collect();
+
+    assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
 }
 
 /// The page says that another try isn't likely to help for a file that is gone, and to wait for a server with a problem.
 #[test]
 fn a_refused_request_and_a_failing_server_are_told_apart() {
-    for (code, tries, expected) in [(404, 1, InstallStep::Request), (403, 1, InstallStep::Request), (500, 4, InstallStep::Download)] {
+    for (code, tries, expected) in [(404, 1, InstallStep::Request), (403, 1, InstallStep::Request), (500, TRIES, InstallStep::Download)] {
         let setup = Setup::new(&vec![Plan::Status(code); tries]);
         setup.installer.download(BUNDLE_ID).unwrap();
 
@@ -570,7 +614,7 @@ fn the_real_fast_archive_downloads_resumes_and_unpacks_to_the_pinned_files() {
     let manifest = Manifest::builtin().unwrap();
     let bundle = manifest.bundles.iter().find(|bundle| bundle.variant == crate::models::ModelVariant::Fast).unwrap().clone();
     let settings =
-        crate::models::HttpSettings { user_agent: "Lectrice/0.1.0".into(), connect_timeout: Duration::from_secs(15), read_timeout: Duration::from_secs(30) };
+        crate::models::HttpSettings { user_agent: "Lectrice/0.1.0".into(), connect_timeout: Duration::from_secs(15), read_timeout: Duration::from_secs(10) };
     let root = tempfile::tempdir().unwrap();
     let (installer, states, recorder, store) =
         real_installer(root.path(), Arc::new(crate::models::HttpModelSource::new(settings).unwrap()), Arc::new(crate::models::DiskFreeSpace));

@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use lectrice_desktop_infra::models::files::copy_kept_files;
-use lectrice_desktop_infra::models::{ModelVariant, Opened, SourceError};
+use lectrice_desktop_infra::models::{ModelVariant, NetworkFault, Opened, SourceError};
 use lectrice_domain::ExportRecordStore;
 use lectrice_infra::FsExportRecordStore;
 use tempfile::TempDir;
@@ -27,7 +27,7 @@ struct NoNetwork;
 
 impl ModelSource for NoNetwork {
     fn open(&self, _url: &str, _offset: u64) -> Result<Opened, SourceError> {
-        Err(SourceError::Network { detail: "offline".into() })
+        Err(SourceError::Network { fault: NetworkFault::Unreachable, os_error: None, detail: "offline".into() })
     }
 }
 

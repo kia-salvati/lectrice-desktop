@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -9,6 +10,8 @@ use std::time::Duration;
 pub const FILE_PATH: &str = "/file";
 const REDIRECT_PATH: &str = "/redirect";
 const STALL: Duration = Duration::from_secs(3);
+/// Longer than any test waits.
+const FOR_EVER: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy)]
 pub enum Behaviour {
@@ -23,6 +26,15 @@ pub enum Behaviour {
     AlwaysTooShort(usize),
     /// Sends the headers and a few bytes, then stops talking.
     Stall,
+    /// Takes the request and never answers.
+    Silent,
+    /// Sends every byte without announcing how many, then keeps the connection open.
+    HoldOpen,
+    /// The first `requests` answers stop this many bytes before the end and keep the connection open.
+    HangBefore {
+        missing: usize,
+        requests: usize,
+    },
 }
 
 /// One request's headers, names lower-cased.
@@ -43,18 +55,19 @@ pub fn serve(behaviour: Behaviour, body: Vec<u8>) -> Server {
     let seen = requests.clone();
     let location = format!("{base}{FILE_PATH}");
     let body = Arc::new(body);
+    let answered = Arc::new(AtomicUsize::new(0));
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
             let seen = seen.clone();
-            let (location, body) = (location.clone(), body.clone());
-            thread::spawn(move || answer(stream, behaviour, &body, &seen, &location));
+            let (location, body, answered) = (location.clone(), body.clone(), answered.clone());
+            thread::spawn(move || answer(stream, behaviour, &body, &seen, &location, &answered));
         }
     });
     Server { url: format!("{base}{FILE_PATH}"), redirect_url: format!("{base}{REDIRECT_PATH}"), requests }
 }
 
-fn answer(mut stream: TcpStream, behaviour: Behaviour, body: &[u8], seen: &Mutex<Vec<Headers>>, location: &str) {
+fn answer(mut stream: TcpStream, behaviour: Behaviour, body: &[u8], seen: &Mutex<Vec<Headers>>, location: &str, answered: &AtomicUsize) {
     let mut reader = BufReader::new(stream.try_clone().unwrap());
     let mut request_line = String::new();
     reader.read_line(&mut request_line).unwrap();
@@ -78,6 +91,22 @@ fn answer(mut stream: TcpStream, behaviour: Behaviour, body: &[u8], seen: &Mutex
         return;
     }
     match behaviour {
+        Behaviour::Silent => thread::sleep(FOR_EVER),
+        Behaviour::HoldOpen => {
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").and_then(|()| stream.write_all(body));
+            thread::sleep(FOR_EVER);
+        }
+        Behaviour::HangBefore { missing, requests } => {
+            let start = range_start.unwrap_or(0);
+            let status = if range_start.is_some() { "206 Partial Content" } else { "200 OK" };
+            let hangs = answered.fetch_add(1, Ordering::SeqCst) < requests;
+            let end = if hangs { body.len() - missing } else { body.len() };
+            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len() - start);
+            let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body[start..end]));
+            if hangs {
+                thread::sleep(FOR_EVER);
+            }
+        }
         Behaviour::Ranges | Behaviour::CutAfter(_) | Behaviour::TooShort(_) if range_start.is_some() => {
             let start = range_start.unwrap();
             if let Behaviour::TooShort(_) = behaviour {

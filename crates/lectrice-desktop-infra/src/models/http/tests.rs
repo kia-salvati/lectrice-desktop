@@ -96,25 +96,45 @@ fn a_cut_connection_is_a_network_error() {
 
     let error = read_all(source().open(&server.url, 0).unwrap()).unwrap_err();
 
-    assert!(matches!(error, SourceError::Network { .. }), "{error:?}");
+    assert!(matches!(error, SourceError::Network { fault: NetworkFault::Cut, .. }), "{error:?}");
 }
 
 #[test]
-fn a_stalled_read_times_out_as_a_network_error() {
+fn a_stalled_read_times_out_as_a_stall() {
     let server = serve(Behaviour::Stall, body());
 
     let error = read_all(source().open(&server.url, 0).unwrap()).unwrap_err();
 
-    assert!(matches!(error, SourceError::Network { .. }), "{error:?}");
+    assert!(matches!(error, SourceError::Network { fault: NetworkFault::Stalled, .. }), "{error:?}");
 }
 
 #[test]
-fn nobody_listening_is_a_network_error_without_the_address() {
+fn a_server_that_never_answers_is_a_stall() {
+    let server = serve(Behaviour::Silent, body());
+
+    let error = source().open(&server.url, 0).err().unwrap();
+
+    assert!(matches!(error, SourceError::Network { fault: NetworkFault::Stalled, .. }), "{error:?}");
+}
+
+#[test]
+fn the_answer_is_kept_for_the_log() {
+    let server = serve(Behaviour::Ranges, body());
+
+    let answer = source().open(&server.url, OFFSET).unwrap().answer;
+
+    assert_eq!(answer, Answer { status: 206, content_length: Some(BODY_BYTES as u64 - OFFSET), protocol: "HTTP/1.1".into() });
+}
+
+#[test]
+fn nobody_listening_is_unreachable_with_the_os_code_and_without_the_address() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}{FILE_PATH}", listener.local_addr().unwrap());
     drop(listener);
 
-    let SourceError::Network { detail } = source().open(&url, 0).err().unwrap() else { panic!("not a network error") };
+    let SourceError::Network { fault, os_error, detail } = source().open(&url, 0).err().unwrap() else { panic!("not a network error") };
 
+    assert_eq!(fault, NetworkFault::Unreachable);
+    assert!(os_error.is_some(), "{detail}");
     assert!(!detail.contains(FILE_PATH), "{detail}");
 }

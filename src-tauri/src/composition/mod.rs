@@ -50,9 +50,10 @@ const MIN_ENGINE_THREADS: usize = 2;
 const MAX_ENGINE_THREADS: usize = 8;
 /// Debug builds only: a model folder to use instead of an installed bundle (the fp32 bundle).
 const DEV_MODEL_DIR_VARIABLE: &str = "LECTRICE_DEV_MODEL_DIR";
-/// The same download timeouts as the Android app.
+/// The same download timeouts as the Android app. A connection that brings nothing for the read timeout is given up: a
+/// new one goes on from the same byte, so a short wait costs little.
 const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const DOWNLOAD_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// The only identifying header the downloader sends: the product and its version.
 const USER_AGENT_PRODUCT: &str = "Lectrice";
 /// What phones see when the OS host name is empty or unusable.

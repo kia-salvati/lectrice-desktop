@@ -1,9 +1,9 @@
 //! Gets a voice-model bundle onto disk: download (resumable, checked), or import from an archive or a folder; one job
 //! at a time, on its own thread. The state machine mirrors Android's.
 //!
-//! `Starting → Downloading ⇄ Paused`, `Downloading → WaitingForNetwork → Downloading` (network errors, backoff),
-//! `Downloading (retrying) → Failed` (damaged twice), `→ NoSpace`, then `Checking → Unpacking → Idle` with the bundle
-//! installed. Engine loading is the shell's part ([`InstallObserver::installed`]).
+//! `Starting → Downloading ⇄ Paused`, `Downloading → WaitingForNetwork → Downloading` (network errors, backoff) or
+//! `→ Failed` (too many tries without a new byte; the bytes are kept), `Downloading (retrying) → Failed` (damaged
+//! twice), `→ NoSpace`, then `Checking → Unpacking → Idle` with the bundle installed. Engine loading is the shell's part ([`InstallObserver::installed`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -135,7 +135,10 @@ impl InstallState {
 pub enum InstallStep {
     /// The server has no such file or refuses it (4xx); another try isn't likely to help.
     Request,
+    /// The server answered every try with an error that may pass (5xx).
     Download,
+    /// The connection failed on every try. What was loaded is kept, and another try goes on from there.
+    Connection,
     /// The archive or folder isn't (exactly) a known model.
     Check,
     Unpack,
@@ -147,8 +150,12 @@ pub enum InstallStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WaitReason {
-    /// No connection, or it was cut.
-    Network,
+    /// No connection could be made.
+    Unreachable,
+    /// Connected, but nothing came any more.
+    Stalled,
+    /// The connection ended too early.
+    Cut,
     /// The server answered with an error that may pass.
     Server,
 }
@@ -167,8 +174,8 @@ pub struct InstallerSettings {
     pub space_margin_bytes: u64,
     pub first_retry_delay: Duration,
     pub max_retry_delay: Duration,
-    /// 5xx answers are retried like network errors this many times.
-    pub transient_status_retries: u32,
+    /// The download ends after this many tries in a row that brought no new byte.
+    pub tries_without_progress: u32,
     pub progress_interval: Duration,
     pub speed_window: Duration,
     /// Speed and time left only after this much data, so the first numbers aren't wild.
@@ -176,13 +183,13 @@ pub struct InstallerSettings {
 }
 
 impl Default for InstallerSettings {
-    /// The same limits as the Android app's installer.
+    /// The same limits as the Android app's installer: a minute and a half of waiting in all.
     fn default() -> Self {
         Self {
             space_margin_bytes: 200 * BYTES_PER_MB,
-            first_retry_delay: Duration::from_secs(30),
-            max_retry_delay: Duration::from_secs(5 * 60),
-            transient_status_retries: 3,
+            first_retry_delay: Duration::from_secs(1),
+            max_retry_delay: Duration::from_secs(30),
+            tries_without_progress: 8,
             progress_interval: Duration::from_millis(250),
             speed_window: Duration::from_secs(5),
             estimate_after: Duration::from_secs(3),
@@ -228,6 +235,8 @@ pub(super) enum Outcome {
 
 pub(super) enum Wait {
     Elapsed,
+    /// The user pressed "Try now".
+    TryNow,
     Stop,
 }
 
@@ -391,7 +400,11 @@ impl Shared {
             .wake
             .wait_timeout_while(control, delay, |control| control.job.as_ref().is_some_and(|job| job.request == Request::Run && !job.retry_now))
             .unwrap_or_else(PoisonError::into_inner);
-        if control.job.as_ref().is_some_and(|job| job.request == Request::Run) { Wait::Elapsed } else { Wait::Stop }
+        match control.job.as_ref().filter(|job| job.request == Request::Run) {
+            Some(job) if job.retry_now => Wait::TryNow,
+            Some(_) => Wait::Elapsed,
+            None => Wait::Stop,
+        }
     }
 
     /// `NoSpace` when the models folder's drive has less than `needed_bytes` free.
@@ -436,7 +449,10 @@ impl Shared {
         let started = Instant::now();
         let unpacked = self.store.begin_unpack(&bundle.id).and_then(|target| unpack_archive(archive, &self.manifest, bundle, &target));
         match unpacked {
-            Ok(bytes) => self.commit(bundle, source, bytes, started),
+            Ok(bytes) => {
+                info!(service = SERVICE, bundle_id = %bundle.id, bytes, unpack_ms = elapsed_ms(started), "Model archive unpacked");
+                self.commit(bundle, source, bytes, started)
+            }
             Err(error) => self.discard(bundle, source, InstallStep::Unpack, &error),
         }
     }
