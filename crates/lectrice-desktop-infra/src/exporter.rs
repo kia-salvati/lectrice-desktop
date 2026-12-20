@@ -181,7 +181,7 @@ mod tests {
             engine_id: "kokoro-v1.0".into(),
             voice_id: "af_heart".into(),
             speed_percent: 100,
-            read_skipped: false,
+            read_aloud: lectrice_domain::ReadAloud::default(),
             range: None,
             sample_rate: 24_000,
             duration_ms: 5_000,
