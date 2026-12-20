@@ -6,6 +6,7 @@ use std::sync::Arc;
 use lectrice_desktop_infra::FfmpegLocator;
 use lectrice_desktop_infra::link::MdnsAdvertiser;
 use lectrice_desktop_infra::platform::helper::{KeepAwakeInhibitor, SystemMemory};
+use lectrice_desktop_infra::platform::memory::AvailableMemory;
 
 use crate::phone_helper::HelperPlatform;
 
@@ -57,6 +58,17 @@ pub fn system_memory() -> Arc<dyn SystemMemory> {
 #[cfg(target_os = "windows")]
 pub fn system_memory() -> Arc<dyn SystemMemory> {
     Arc::new(lectrice_desktop_infra::platform::windows::helper::UnknownMemory)
+}
+
+/// What the desktop's own voice engine may still take.
+#[cfg(target_os = "linux")]
+pub fn available_memory() -> Arc<dyn AvailableMemory> {
+    Arc::new(lectrice_desktop_infra::platform::linux::memory::LinuxMemory)
+}
+
+#[cfg(target_os = "windows")]
+pub fn available_memory() -> Arc<dyn AvailableMemory> {
+    Arc::new(lectrice_desktop_infra::platform::windows::memory::WindowsMemory)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

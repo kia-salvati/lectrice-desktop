@@ -2,6 +2,7 @@
 //! `native/SHA256SUMS` before bundling; not hashed again at each start). Also the phone helper's adapters.
 
 pub mod helper;
+pub mod memory;
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};

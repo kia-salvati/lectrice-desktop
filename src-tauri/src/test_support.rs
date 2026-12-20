@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
+use lectrice_desktop_infra::platform::memory::AvailableMemory;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 use lectrice_domain::AppResult;
 use lectrice_infra::PdfiumTextSource;
@@ -44,17 +46,40 @@ pub fn folders(root: &TempDir) -> DesktopFolders {
     DesktopFolders::layout(&BaseDirs { logs: local_data.join("logs"), local_data, cache: root.path().join("cache") })
 }
 
+/// Says the number it holds.
+pub struct FakeMemory(pub AtomicU64);
+
+impl FakeMemory {
+    pub fn plenty() -> Arc<Self> {
+        Arc::new(Self(AtomicU64::new(u64::MAX / 2)))
+    }
+}
+
+impl AvailableMemory for FakeMemory {
+    fn available_bytes(&self) -> Option<u64> {
+        Some(self.0.load(Ordering::SeqCst))
+    }
+}
+
 pub fn start(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, engine: Option<&EngineChoice>) -> AppResult<Core> {
+    start_with(root, ffmpeg, FakeMemory::plenty(), engine)
+}
+
+pub fn start_with(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, memory: Arc<FakeMemory>, engine: Option<&EngineChoice>) -> AppResult<Core> {
     let folders = folders(root);
     folders.create_all()?;
-    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), engine)
+    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), memory, engine)
 }
 
 pub const ORIGIN: &str = "tauri://localhost";
 
 /// The core over the library in `root`, without ffmpeg.
 pub fn host(root: &TempDir, engine: Option<&EngineChoice>, bundle_id: Option<&str>) -> Arc<EngineHost> {
-    let core = start(root, NoFfmpeg, engine).unwrap();
+    host_with(root, FakeMemory::plenty(), engine, bundle_id)
+}
+
+pub fn host_with(root: &TempDir, memory: Arc<FakeMemory>, engine: Option<&EngineChoice>, bundle_id: Option<&str>) -> Arc<EngineHost> {
+    let core = start_with(root, NoFfmpeg, memory, engine).unwrap();
     Arc::new(EngineHost::new(core, bundle_id.map(str::to_string), HeaderValue::from_static(ORIGIN)))
 }
 

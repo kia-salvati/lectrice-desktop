@@ -24,13 +24,19 @@ async fn get(host: &EngineHost, path: &str) -> (StatusCode, Value) {
 
 /// Runs the reload on a plain thread, as the app does, and counts the status changes.
 fn reload(host: &Arc<EngineHost>, target: EngineTarget) -> (EngineStatus, usize) {
+    let (reloaded, changes) = switch(host, target, None);
+    assert_eq!(reloaded.failed_switch, None);
+    (reloaded.status, changes)
+}
+
+fn switch(host: &Arc<EngineHost>, target: EngineTarget, in_use: Option<EngineTarget>) -> (Reloaded, usize) {
     let host = host.clone();
     std::thread::spawn(move || {
         let changes = AtomicUsize::new(0);
-        let status = host.reload(&target, &|| {
+        let reloaded = host.reload(&target, in_use.as_ref(), &|| {
             changes.fetch_add(1, Ordering::SeqCst);
         });
-        (status, changes.load(Ordering::SeqCst))
+        (reloaded, changes.load(Ordering::SeqCst))
     })
     .join()
     .unwrap()
@@ -50,7 +56,7 @@ async fn a_failed_load_leaves_a_working_library_and_says_why() {
 
     let (status, changes) = reload(&host, broken);
 
-    assert_eq!(status, EngineStatus::Failed { bundle_id: Some(BUNDLE.into()), error: ErrorName::SpeechEngineUnavailable });
+    assert_eq!(status, EngineStatus::Failed { bundle_id: Some(BUNDLE.into()), error: ErrorName::SpeechEngineUnavailable, shortage: None });
     assert_eq!((host.status(), changes), (status, 2));
     assert_eq!(get(&host, "/api/health").await.1["speechEngine"], "failed");
     assert_eq!(get(&host, "/api/documents").await.0, StatusCode::OK);
@@ -74,6 +80,38 @@ async fn a_reload_swaps_in_the_other_model() {
     let sample = host.bridge().handle(Request::get(SAMPLE_PATH).body(Vec::new()).unwrap()).await;
     assert_eq!(sample.status(), StatusCode::OK);
     assert!(sample.body().starts_with(b"RIFF"), "the new engine speaks the sample line");
+}
+
+async fn assert_speaks(host: &EngineHost) {
+    let sample = host.bridge().handle(Request::get(SAMPLE_PATH).body(Vec::new()).unwrap()).await;
+    assert_eq!(sample.status(), StatusCode::OK);
+    assert!(sample.body().starts_with(b"RIFF"));
+}
+
+/// A switch that can't work leaves the voice that worked (skipped without the model).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_switch_keeps_the_engine_in_use() {
+    let Some(fast) = test_support::sibling_model(FAST_FOLDER, FAST_BUNDLE) else { return };
+    let root = tempfile::tempdir().unwrap();
+    let memory = test_support::FakeMemory::plenty();
+    let host = test_support::host_with(&root, memory.clone(), Some(&fast), Some(FAST_BUNDLE));
+    let full = Manifest::builtin().unwrap().bundle(FP32_BUNDLE).unwrap().clone();
+    let broken = || EngineTarget { bundle_id: FP32_BUNDLE.into(), choice: composition::engine_choice(root.path().join("no-model"), &full) };
+    let in_use = || Some(EngineTarget { bundle_id: FAST_BUNDLE.into(), choice: fast.clone() });
+    let ready = EngineStatus::Ready { bundle_id: Some(FAST_BUNDLE.into()) };
+
+    let (reloaded, _) = switch(&host, broken(), in_use());
+    assert_eq!(reloaded.status, ready);
+    assert_eq!(reloaded.failed_switch, Some(FailedSwitch { bundle_id: FP32_BUNDLE.into(), shortage: None }));
+    assert_speaks(&host).await;
+
+    let (needed_bytes, held_bytes) = (broken().choice.memory.needed_bytes, fast.memory.held_bytes);
+    memory.0.store(needed_bytes - held_bytes - 1, Ordering::SeqCst);
+    let (reloaded, changes) = switch(&host, broken(), in_use());
+    assert_eq!((reloaded.status, changes), (ready, 0), "refused before the engine in use was touched");
+    let shortage = Some(MemoryShortage { needed_bytes, available_bytes: needed_bytes - 1 });
+    assert_eq!(reloaded.failed_switch, Some(FailedSwitch { bundle_id: FP32_BUNDLE.into(), shortage }));
+    assert_speaks(&host).await;
 }
 
 fn shut_down(host: &Arc<EngineHost>) {

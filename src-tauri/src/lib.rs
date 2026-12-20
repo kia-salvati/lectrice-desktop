@@ -104,7 +104,8 @@ fn setup(app: &mut App) -> AppResult<()> {
         None => voice_models::startup_target(&model_folder.manifest, &model_folder.store, &model_folder.prefs),
     };
     let choice = dev_choice.or_else(|| target.as_ref().map(|target| target.choice.clone()));
-    let core = composition::start(&folders, pdf_source, Arc::new(platform::ffmpeg_locator(&resource_dir)), choice.as_ref())?;
+    let start = || composition::start(&folders, pdf_source, Arc::new(platform::ffmpeg_locator(&resource_dir)), platform::available_memory(), choice.as_ref());
+    let core = if choice.is_some() { voice_models::marked_load(&model_folder.prefs, start) } else { start() }?;
     let origin = page_origin(app);
     let cors_origin = HeaderValue::from_str(&origin).map_err(|error| internal("the page origin is not a header value").with_source(error))?;
     let engine = Arc::new(EngineHost::new(core, target.map(|target| target.bundle_id), cors_origin));

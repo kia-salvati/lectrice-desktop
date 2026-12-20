@@ -18,9 +18,10 @@ use lectrice_desktop_infra::models::{
     Bundle, BundleStore, DiskFreeSpace, HttpModelSource, HttpSettings, InstallerSettings, Manifest, ModelVariant, PrefsStore,
 };
 use lectrice_desktop_infra::platform::helper::clean_computer_name;
+use lectrice_desktop_infra::platform::memory::AvailableMemory;
 use lectrice_desktop_infra::{BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
 use lectrice_domain::cleaning::RuleBasedCleaner;
-use lectrice_domain::{AppError, AppResult, AudioExporter, SpeechEngine, VoiceId};
+use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, SpeechEngine, VoiceId};
 use lectrice_infra::{
     CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, KokoroSettings, KokoroSpeechEngine,
     KokoroVariant, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
@@ -173,6 +174,7 @@ pub struct Storage {
     export_problem: Mutex<Option<FfmpegUnavailable>>,
     /// One synthesis at a time on the computer: every engine the desktop loads and the phones' items share it.
     cpu_gate: Arc<CpuGate>,
+    memory: Arc<dyn AvailableMemory>,
 }
 
 /// pdfium can be bound once per process (pdfium-render keeps the bindings in a global), so the reader is opened
@@ -184,7 +186,12 @@ pub fn open_pdf_reader(pdfium_library: &Path) -> AppResult<Arc<PdfiumTextSource>
 }
 
 impl Storage {
-    pub fn open(folders: &DesktopFolders, pdf_source: Arc<PdfiumTextSource>, ffmpeg: Arc<dyn FfmpegLocator>) -> AppResult<Self> {
+    pub fn open(
+        folders: &DesktopFolders,
+        pdf_source: Arc<PdfiumTextSource>,
+        ffmpeg: Arc<dyn FfmpegLocator>,
+        memory: Arc<dyn AvailableMemory>,
+    ) -> AppResult<Self> {
         let started = Instant::now();
         let audio_cache = FsAudioCache::open(&folders.cache, AUDIO_CACHE_MAX_MB * BYTES_PER_MB)?;
         info!(service = SERVICE, cache_max_mb = AUDIO_CACHE_MAX_MB, scan_ms = elapsed_ms(started), "Audio cache opened");
@@ -200,7 +207,20 @@ impl Storage {
             export_dir: folders.library.clone(),
             export_problem: Mutex::new(export_problem),
             cpu_gate: Arc::new(CpuGate::new()),
+            memory,
         })
+    }
+
+    /// Whether `choice` fits into the memory that is left once an engine that now holds `freed_bytes` is gone. Unknown
+    /// memory counts as enough.
+    pub fn check_memory(&self, choice: &EngineChoice, freed_bytes: u64) -> Result<(), MemoryShortage> {
+        let needed_bytes = choice.memory.needed_bytes;
+        let available = self.memory.available_bytes();
+        info!(service = SERVICE, engine_id = choice.engine_id, needed_bytes, available_bytes = available, freed_bytes, "Memory before the speech engine");
+        match available.map(|available| available + freed_bytes) {
+            Some(available_bytes) if available_bytes < needed_bytes => Err(MemoryShortage { needed_bytes, available_bytes }),
+            _ => Ok(()),
+        }
     }
 
     pub fn cpu_gate(&self) -> &Arc<CpuGate> {
@@ -236,6 +256,23 @@ pub struct EngineChoice {
     pub variant: KokoroVariant,
     /// What the loaded engine reports: the bundle's own id.
     pub engine_id: String,
+    pub memory: EngineMemory,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EngineMemory {
+    /// To load the engine and speak with it.
+    pub needed_bytes: u64,
+    /// What comes back at least when it is let go.
+    pub held_bytes: u64,
+}
+
+/// The engine wasn't loaded: without enough memory the OS or sherpa-onnx would end the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryShortage {
+    pub needed_bytes: u64,
+    /// With what the engine in use would give back.
+    pub available_bytes: u64,
 }
 
 /// The desktop's own engine. It has no gate of its own: the speech worker takes each job's turn at the CPU gate
@@ -247,7 +284,18 @@ pub struct LoadedEngine {
 
 /// An installed bundle's folder, model file and engine id.
 pub fn engine_choice(model_dir: PathBuf, bundle: &Bundle) -> EngineChoice {
-    EngineChoice { model_dir, variant: kokoro_variant(bundle.variant), engine_id: bundle.engine_id.clone() }
+    EngineChoice { model_dir, variant: kokoro_variant(bundle.variant), engine_id: bundle.engine_id.clone(), memory: engine_memory(bundle.variant) }
+}
+
+/// Measured 2026-12-20 (`docs/progress/fix-model-download-2.md`): the peak while speaking a 10 s sentence was 474 MB for
+/// Fast, 486 MB for Small and 637 MB for Full quality, loaded and idle 245 and 400 MB. Longer sentences take more.
+const fn engine_memory(variant: ModelVariant) -> EngineMemory {
+    match variant {
+        ModelVariant::Fast | ModelVariant::Small => EngineMemory { needed_bytes: 650_000_000, held_bytes: 240_000_000 },
+        // Int8 is not measured.
+        ModelVariant::Int8 => EngineMemory { needed_bytes: 850_000_000, held_bytes: 240_000_000 },
+        ModelVariant::Fp32 => EngineMemory { needed_bytes: 850_000_000, held_bytes: 400_000_000 },
+    }
 }
 
 /// Every bundle but the official fp32 one names its model `model.int8.onnx`.
@@ -265,7 +313,7 @@ pub fn dev_engine_choice() -> Option<EngineChoice> {
     }
     let model_dir = std::env::var_os(DEV_MODEL_DIR_VARIABLE)?;
     let variant = KokoroVariant::Fp32;
-    Some(EngineChoice { model_dir: model_dir.into(), variant, engine_id: variant.engine_id().into() })
+    Some(EngineChoice { model_dir: model_dir.into(), variant, engine_id: variant.engine_id().into(), memory: engine_memory(ModelVariant::Fp32) })
 }
 
 pub fn load_engine(choice: &EngineChoice) -> AppResult<LoadedEngine> {
@@ -291,7 +339,13 @@ pub fn load_bundle_engine(choice: &EngineChoice) -> AppResult<Arc<dyn SpeechEngi
 pub enum EngineLoad {
     NotChosen,
     Loaded(LoadedEngine),
-    Failed(AppError),
+    Failed(EngineFailure),
+}
+
+pub struct EngineFailure {
+    pub error: AppError,
+    /// Set when too little memory was the reason.
+    pub shortage: Option<MemoryShortage>,
 }
 
 impl EngineLoad {
@@ -303,16 +357,26 @@ impl EngineLoad {
     }
 }
 
-pub fn load_chosen_engine(choice: Option<&EngineChoice>) -> EngineLoad {
+/// [`load_engine_unchecked`] when there is memory for it.
+pub fn load_chosen_engine(storage: &Storage, choice: Option<&EngineChoice>) -> EngineLoad {
     let Some(choice) = choice else {
         info!(service = SERVICE, "No voice model chosen; speech is unavailable");
         return EngineLoad::NotChosen;
     };
+    if let Err(shortage) = storage.check_memory(choice, 0) {
+        warn!(service = SERVICE, engine_id = choice.engine_id, shortage = ?shortage, "Not enough memory for the speech engine; speech is unavailable");
+        let error = AppError::new(ErrorName::SpeechEngineUnavailable).with_detail("not enough free memory");
+        return EngineLoad::Failed(EngineFailure { error, shortage: Some(shortage) });
+    }
+    load_engine_unchecked(choice)
+}
+
+pub fn load_engine_unchecked(choice: &EngineChoice) -> EngineLoad {
     match load_engine(choice) {
         Ok(loaded) => EngineLoad::Loaded(loaded),
         Err(error) => {
             warn!(service = SERVICE, variant = ?choice.variant, error = %error, "Speech engine failed to load; speech is unavailable");
-            EngineLoad::Failed(error)
+            EngineLoad::Failed(EngineFailure { error, shortage: None })
         }
     }
 }
@@ -360,10 +424,16 @@ pub struct Core {
 
 /// Opens the storage in the (created) folders, loads the engine if one is chosen, purges the books whose undo window
 /// a quit ended, and continues the exports a quit interrupted.
-pub fn start(folders: &DesktopFolders, pdf_source: Arc<PdfiumTextSource>, ffmpeg: Arc<dyn FfmpegLocator>, engine: Option<&EngineChoice>) -> AppResult<Core> {
+pub fn start(
+    folders: &DesktopFolders,
+    pdf_source: Arc<PdfiumTextSource>,
+    ffmpeg: Arc<dyn FfmpegLocator>,
+    memory: Arc<dyn AvailableMemory>,
+    engine: Option<&EngineChoice>,
+) -> AppResult<Core> {
     let started = Instant::now();
-    let storage = Storage::open(folders, pdf_source, ffmpeg)?;
-    let engine = load_chosen_engine(engine);
+    let storage = Storage::open(folders, pdf_source, ffmpeg, memory)?;
+    let engine = load_chosen_engine(&storage, engine);
     let services = assemble_services(&storage, engine.engine())?;
     purge_removed_at_start(&services)?;
     resume_exports(&services)?;

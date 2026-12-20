@@ -11,7 +11,8 @@ use tracing::warn;
 
 use super::{CommandResult, ErrorBody, blocking};
 use crate::MAIN_WINDOW;
-use crate::engine_host::EngineStatus;
+use crate::composition::MemoryShortage;
+use crate::engine_host::{EngineStatus, FailedSwitch};
 use crate::voice_models::{BundleOverview, DeleteOutcome, ExportUse, ModelOverview, StatusSink, VoiceModels};
 
 pub const MODEL_STATUS_EVENT: &str = "model-status";
@@ -143,6 +144,7 @@ pub struct ModelStatusDto {
     bundles: Vec<BundleDto>,
     active_bundle_id: Option<String>,
     engine: EngineDto,
+    failed_switch: Option<FailedSwitchDto>,
     download: DownloadDto,
     free_bytes: Option<u64>,
     setup_dismissed: bool,
@@ -180,7 +182,22 @@ pub enum EngineDto {
     Missing,
     Loading { bundle_id: Option<String> },
     Ready { bundle_id: Option<String> },
-    Failed { bundle_id: Option<String>, error: ErrorBody },
+    Failed { bundle_id: Option<String>, error: ErrorBody, memory: Option<MemoryDto> },
+}
+
+/// Too little memory was the reason.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryDto {
+    needed_bytes: u64,
+    available_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedSwitchDto {
+    bundle_id: String,
+    memory: Option<MemoryDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -211,6 +228,7 @@ impl From<ModelOverview> for ModelStatusDto {
             bundles: overview.bundles.into_iter().map(BundleDto::from).collect(),
             active_bundle_id: overview.active_bundle,
             engine: overview.engine.into(),
+            failed_switch: overview.failed_switch.map(FailedSwitchDto::from),
             download: overview.download.into(),
             free_bytes: overview.free_bytes,
             setup_dismissed: overview.setup_dismissed,
@@ -251,8 +269,21 @@ impl From<EngineStatus> for EngineDto {
             EngineStatus::Missing => Self::Missing,
             EngineStatus::Loading { bundle_id } => Self::Loading { bundle_id },
             EngineStatus::Ready { bundle_id } => Self::Ready { bundle_id },
-            EngineStatus::Failed { bundle_id, error } => Self::Failed { bundle_id, error: error.into() },
+            EngineStatus::Failed { bundle_id, error, shortage } => Self::Failed { bundle_id, error: error.into(), memory: shortage.map(MemoryDto::from) },
         }
+    }
+}
+
+impl From<MemoryShortage> for MemoryDto {
+    fn from(shortage: MemoryShortage) -> Self {
+        let MemoryShortage { needed_bytes, available_bytes } = shortage;
+        Self { needed_bytes, available_bytes }
+    }
+}
+
+impl From<FailedSwitch> for FailedSwitchDto {
+    fn from(failed: FailedSwitch) -> Self {
+        Self { bundle_id: failed.bundle_id, memory: failed.shortage.map(MemoryDto::from) }
     }
 }
 

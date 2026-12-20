@@ -15,6 +15,8 @@ const PREFS_FILE: &str = "prefs.json";
 pub struct ModelPrefs {
     pub active_bundle: Option<String>,
     pub setup_dismissed: bool,
+    /// Runs in a row that ended while a voice engine was loading (killed for memory, or an abort inside the engine).
+    pub interrupted_loads: u32,
 }
 
 pub struct PrefsStore {
@@ -58,7 +60,7 @@ mod tests {
 
         PrefsStore::open(root.path()).update(|prefs| prefs.active_bundle = Some("a".into())).unwrap();
 
-        assert_eq!(PrefsStore::open(root.path()).get(), ModelPrefs { active_bundle: Some("a".into()), setup_dismissed: false });
+        assert_eq!(PrefsStore::open(root.path()).get(), ModelPrefs { active_bundle: Some("a".into()), ..ModelPrefs::default() });
     }
 
     #[test]

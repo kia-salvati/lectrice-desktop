@@ -3,6 +3,9 @@
 //! old engine) are gone before the new engine loads. Meanwhile the bridge holds the page's requests. Quitting lets the
 //! services go the same way.
 //!
+//! An engine that can't load leaves the old one in use: too little memory refuses the switch before anything is touched,
+//! and after any other failure the old one is loaded again.
+//!
 //! The phone helper may borrow the loaded engine through [`EngineHost::lend`], one
 //! synthesis at a time and never across a reload: before one, the helper is told the engine is leaving, and the reload
 //! waits until the engine's last borrowed use has ended.
@@ -17,7 +20,7 @@ use lectrice_domain::{ErrorName, PauseReason, SpeechEngine};
 use tracing::{info, warn};
 
 use crate::bridge::{Bridge, ClosedBridge};
-use crate::composition::{self, Core, EngineChoice, EngineLoad, Storage};
+use crate::composition::{self, Core, EngineChoice, EngineLoad, MemoryShortage, Storage};
 
 const SERVICE: &str = "engine_host";
 const RETIRE_REQUEST_ID: &str = "engine-retire";
@@ -31,7 +34,28 @@ pub enum EngineStatus {
     Missing,
     Loading { bundle_id: Option<String> },
     Ready { bundle_id: Option<String> },
-    Failed { bundle_id: Option<String>, error: ErrorName },
+    Failed { bundle_id: Option<String>, error: ErrorName, shortage: Option<MemoryShortage> },
+}
+
+impl EngineStatus {
+    pub fn bundle_id(&self) -> Option<String> {
+        match self {
+            Self::Missing => None,
+            Self::Loading { bundle_id } | Self::Ready { bundle_id } | Self::Failed { bundle_id, .. } => bundle_id.clone(),
+        }
+    }
+}
+
+/// A switch that didn't work; the engine used before is in use again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedSwitch {
+    pub bundle_id: String,
+    pub shortage: Option<MemoryShortage>,
+}
+
+pub struct Reloaded {
+    pub status: EngineStatus,
+    pub failed_switch: Option<FailedSwitch>,
 }
 
 pub struct EngineTarget {
@@ -74,7 +98,7 @@ impl EngineHost {
         let status = match engine {
             EngineLoad::NotChosen => EngineStatus::Missing,
             EngineLoad::Loaded(_) => EngineStatus::Ready { bundle_id },
-            EngineLoad::Failed(error) => EngineStatus::Failed { bundle_id, error: error.primary() },
+            EngineLoad::Failed(failure) => EngineStatus::Failed { bundle_id, error: failure.error.primary(), shortage: failure.shortage },
         };
         let bridge = Arc::new(Bridge::new(lectrice_api::app::build_app(composition::app_state(services.clone()), origin.clone())));
         Self {
@@ -142,26 +166,32 @@ impl EngineHost {
     }
 
     /// Blocks for the whole load (seconds): call it off the main thread and outside async code. `changed` runs after
-    /// each status change (loading, then ready or failed).
-    pub fn reload(&self, target: &EngineTarget, changed: &dyn Fn()) -> EngineStatus {
+    /// each status change (loading, then ready or failed). `in_use`: the engine that works now, if any.
+    pub fn reload(&self, target: &EngineTarget, in_use: Option<&EngineTarget>, changed: &dyn Fn()) -> Reloaded {
         let _one_at_a_time = lock(&self.reloads);
         let started = Instant::now();
-        let bundle_id = Some(target.bundle_id.clone());
-        *lock(&self.status) = EngineStatus::Loading { bundle_id: bundle_id.clone() };
+        if let Some(in_use) = in_use
+            && let Err(shortage) = self.storage.check_memory(&target.choice, in_use.choice.memory.held_bytes)
+        {
+            warn!(service = SERVICE, bundle_id = %target.bundle_id, shortage = ?shortage, "Not enough memory for the engine switch; nothing changed");
+            return Reloaded { status: self.status(), failed_switch: Some(FailedSwitch { bundle_id: target.bundle_id.clone(), shortage: Some(shortage) }) };
+        }
+        *lock(&self.status) = EngineStatus::Loading { bundle_id: Some(target.bundle_id.clone()) };
         changed();
 
         // Phones on the old engine are told to go first; the reload then waits for their last item.
         let leaving = self.stop_lending(true);
         // Paused for the engine switch, so they continue by themselves once their engine is back.
         let mut gate = self.retire(PauseReason::EngineSwitch);
-        wait_released(leaving);
+        let released = wait_released(leaving);
 
-        let engine = composition::load_chosen_engine(Some(&target.choice));
+        let (engine, loaded, failed_switch) = self.load_or_go_back(target, in_use, released);
+        let bundle_id = Some(loaded.bundle_id.clone());
         *self.lendable.write().unwrap_or_else(PoisonError::into_inner) = engine.engine().map(|loaded| Arc::downgrade(&loaded.engine));
         let (services, status) = match composition::assemble_services(&self.storage, engine.engine()) {
             Ok(services) => {
                 let status = match &engine {
-                    EngineLoad::Failed(error) => EngineStatus::Failed { bundle_id, error: error.primary() },
+                    EngineLoad::Failed(failure) => EngineStatus::Failed { bundle_id, error: failure.error.primary(), shortage: failure.shortage },
                     _ => EngineStatus::Ready { bundle_id },
                 };
                 (Some(services), status)
@@ -171,7 +201,7 @@ impl EngineHost {
                 let without_engine = composition::assemble_services(&self.storage, None)
                     .inspect_err(|error| warn!(service = SERVICE, error = %error, "Services failed to assemble without an engine"))
                     .ok();
-                (without_engine, EngineStatus::Failed { bundle_id, error: error.primary() })
+                (without_engine, EngineStatus::Failed { bundle_id, error: error.primary(), shortage: None })
             }
         };
         if let Some(services) = &services {
@@ -188,7 +218,30 @@ impl EngineHost {
         info!(service = SERVICE, bundle_id = %target.bundle_id, status = ?status, reload_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX), "Engine reloaded");
         *lock(&self.status) = status.clone();
         changed();
-        status
+        Reloaded { status, failed_switch }
+    }
+
+    /// Loads `target`, or else the engine that was `in_use` before; also says which of them it is. With the old engine
+    /// `released`, the memory was checked already: the OS counts what the app keeps for its next engine as used.
+    fn load_or_go_back<'a>(
+        &self,
+        target: &'a EngineTarget,
+        in_use: Option<&'a EngineTarget>,
+        released: bool,
+    ) -> (EngineLoad, &'a EngineTarget, Option<FailedSwitch>) {
+        let load = |choice: &EngineChoice| {
+            if in_use.is_some() && released { composition::load_engine_unchecked(choice) } else { composition::load_chosen_engine(&self.storage, Some(choice)) }
+        };
+        let engine = load(&target.choice);
+        let (EngineLoad::Failed(failure), Some(in_use)) = (&engine, in_use) else { return (engine, target, None) };
+        warn!(service = SERVICE, bundle_id = %target.bundle_id, back_to = %in_use.bundle_id, "The engine switch failed; loading the engine used before");
+        match load(&in_use.choice) {
+            back @ EngineLoad::Loaded(_) => {
+                let failed_switch = FailedSwitch { bundle_id: target.bundle_id.clone(), shortage: failure.shortage };
+                (back, in_use, Some(failed_switch))
+            }
+            _ => (engine, target, None),
+        }
     }
 
     /// Before the app quits: the exports are paused by the system (the next start resumes them) and the services let
@@ -255,17 +308,19 @@ fn release(services: Services) {
     }
 }
 
-/// Waits until a phone's item still being made with the old engine is done, so two models aren't loaded at once.
-fn wait_released(engine: Option<Weak<dyn SpeechEngine>>) {
-    let Some(engine) = engine else { return };
+/// Waits until the old engine is gone (a phone's item can still be made with it), so two models aren't loaded at once;
+/// false when it still isn't.
+fn wait_released(engine: Option<Weak<dyn SpeechEngine>>) -> bool {
+    let Some(engine) = engine else { return true };
     let deadline = Instant::now() + RELEASE_TIMEOUT;
     while engine.strong_count() > 0 {
         if Instant::now() >= deadline {
-            warn!(service = SERVICE, timeout_s = RELEASE_TIMEOUT.as_secs(), "Old engine still lent to a phone; going on anyway");
-            return;
+            warn!(service = SERVICE, timeout_s = RELEASE_TIMEOUT.as_secs(), "Old engine still in use; going on anyway");
+            return false;
         }
         std::thread::sleep(RELEASE_POLL);
     }
+    true
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

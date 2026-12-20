@@ -1,11 +1,12 @@
 //! Windows parts of the phone helper. Several are first versions (checked on the user's PC):
 //! - Windows' own Public / Private mark for the network isn't read (TODO: `INetworkListManager`), so there is no
 //!   Public-network notice; the helper's own allow-list and Windows Defender Firewall are the guards;
-//! - memory is unknown (TODO: `GlobalMemoryStatusEx`), so no second engine is loaded for a phone.
+//! - memory is reported as unknown, so no second engine is loaded for a phone.
 //!
-//! Win32 calls are ruled out in our own crates by this workspace's `unsafe_code = "forbid"`. The two reviewed
+//! Win32 calls are ruled out in our own crates by this workspace's `unsafe_code = "forbid"`. The three reviewed
 //! exceptions are small crates of their own: `lectrice-desktop-winnet` reads the adapters and the gateway's MAC
-//! address ([`GatewayNetworkIdentity`]), `lectrice-desktop-dpapi` wraps the identity key ([`seal_key`], [`open_key`]).
+//! address ([`GatewayNetworkIdentity`]), `lectrice-desktop-dpapi` wraps the identity key ([`seal_key`], [`open_key`]),
+//! `lectrice-desktop-winmem` asks how much memory is left ([`super::memory`]).
 
 use std::env;
 use std::fs;

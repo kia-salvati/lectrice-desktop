@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::platform::helper::{MemoryInfo, OpenedKey, SystemMemory};
 
-const MEMINFO: &str = "/proc/meminfo";
+pub(super) const MEMINFO: &str = "/proc/meminfo";
 const HOSTNAME: &str = "/proc/sys/kernel/hostname";
 const TOTAL_KEY: &str = "MemTotal";
 const AVAILABLE_KEY: &str = "MemAvailable";
@@ -39,13 +39,14 @@ impl SystemMemory for ProcMemory {
 }
 
 pub fn parse_meminfo(meminfo: &str) -> Option<MemoryInfo> {
-    let kib = |key: &str| {
-        meminfo.lines().find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            (name == key).then(|| value.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).flatten()
-        })
-    };
-    Some(MemoryInfo { total_bytes: kib(TOTAL_KEY)? * KIB, available_bytes: kib(AVAILABLE_KEY)? * KIB })
+    Some(MemoryInfo { total_bytes: meminfo_bytes(meminfo, TOTAL_KEY)?, available_bytes: meminfo_bytes(meminfo, AVAILABLE_KEY)? })
+}
+
+pub(super) fn meminfo_bytes(meminfo: &str, key: &str) -> Option<u64> {
+    meminfo.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name == key).then(|| value.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).flatten().map(|kib| kib * KIB)
+    })
 }
 
 pub fn host_name() -> Option<String> {

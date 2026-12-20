@@ -4,6 +4,7 @@ pub mod adapters;
 pub mod helper;
 #[cfg(target_os = "linux")]
 pub mod linux;
+pub mod memory;
 #[cfg(target_os = "windows")]
 pub mod windows;
 

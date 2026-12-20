@@ -1,6 +1,6 @@
 [package]
 name = "lectrice-desktop-dpapi"
-description = "Windows only: wraps a small secret with the signed-in user's DPAPI key. The one crate here that calls Win32 directly."
+description = "Windows only: wraps a small secret with the signed-in user's DPAPI key. One of the three crates here that call Win32 directly."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

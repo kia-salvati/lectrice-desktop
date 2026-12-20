@@ -10,7 +10,15 @@ fn overview(download: InstallState, engine: EngineStatus) -> ModelOverview {
     let bundle = Manifest::builtin().unwrap().bundle("kokoro-en-v1_0-fast").unwrap().clone();
     let exports = vec![ExportUse { export_id: "e1".into(), title: "Quarterly Notes".into() }];
     let bundles = vec![BundleOverview { bundle, installed: true, active: true, partial_bytes: 0, needed_bytes: 505, exports, voice_count: 28 }];
-    ModelOverview { bundles, active_bundle: Some("kokoro-en-v1_0-fast".into()), engine, download, free_bytes: Some(1000), setup_dismissed: false }
+    ModelOverview {
+        bundles,
+        active_bundle: Some("kokoro-en-v1_0-fast".into()),
+        engine,
+        failed_switch: None,
+        download,
+        free_bytes: Some(1000),
+        setup_dismissed: false,
+    }
 }
 
 fn to_json(overview: ModelOverview) -> Value {
@@ -50,6 +58,7 @@ fn the_status_has_bundles_engine_and_download() {
             }],
             "activeBundleId": "kokoro-en-v1_0-fast",
             "engine": { "state": "ready", "bundleId": "kokoro-en-v1_0-fast" },
+            "failedSwitch": null,
             "download": {
                 "state": "downloading",
                 "bundleId": "kokoro-en-v1_0-fast",
@@ -68,9 +77,15 @@ fn the_status_has_bundles_engine_and_download() {
 #[test]
 fn failures_carry_the_registry_error() {
     let failed = InstallState::Failed { bundle_id: None, source: InstallSource::Import, step: InstallStep::Check, error: ErrorName::ModelChecksumMismatch };
-    let engine = EngineStatus::Failed { bundle_id: None, error: ErrorName::SpeechEngineUnavailable };
+    let engine = EngineStatus::Failed {
+        bundle_id: None,
+        error: ErrorName::SpeechEngineUnavailable,
+        shortage: Some(MemoryShortage { needed_bytes: 650, available_bytes: 100 }),
+    };
 
-    let status = to_json(overview(failed, engine));
+    let mut overview = overview(failed, engine);
+    overview.failed_switch = Some(FailedSwitch { bundle_id: "b".into(), shortage: None });
+    let status = to_json(overview);
 
     assert_eq!(
         status["download"],
@@ -78,6 +93,8 @@ fn failures_carry_the_registry_error() {
     );
     assert_eq!(status["engine"]["state"], "failed");
     assert_eq!(status["engine"]["error"]["name"], "SpeechEngineUnavailable");
+    assert_eq!(status["engine"]["memory"], json!({ "neededBytes": 650, "availableBytes": 100 }));
+    assert_eq!(status["failedSwitch"], json!({ "bundleId": "b", "memory": null }));
 }
 
 #[test]

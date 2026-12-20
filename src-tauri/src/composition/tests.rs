@@ -8,7 +8,7 @@ use lectrice_domain::ErrorName;
 use tower::ServiceExt;
 
 use super::*;
-use crate::test_support::{self, NoFfmpeg, ORIGIN};
+use crate::test_support::{self, FakeMemory, NoFfmpeg, ORIGIN};
 
 const HEALTH_PATH: &str = "/api/health";
 /// The fp32 bundle in the main repo checkout next to this one.
@@ -64,12 +64,33 @@ async fn starts_without_an_engine_and_the_router_says_so() {
 #[test]
 fn a_model_that_fails_to_load_only_turns_speech_off() {
     let root = tempfile::tempdir().unwrap();
-    let broken = EngineChoice { model_dir: root.path().join("no-model"), variant: KokoroVariant::Fp32, engine_id: KokoroVariant::Fp32.engine_id().into() };
+    let broken = EngineChoice {
+        model_dir: root.path().join("no-model"),
+        variant: KokoroVariant::Fp32,
+        engine_id: KokoroVariant::Fp32.engine_id().into(),
+        memory: engine_memory(ModelVariant::Fp32),
+    };
 
     let core = test_support::start(&root, NoFfmpeg, Some(&broken)).unwrap();
 
     assert!(core.services.speech.is_none());
-    assert!(matches!(&core.engine, EngineLoad::Failed(error) if error.primary() == ErrorName::SpeechEngineUnavailable));
+    assert!(matches!(&core.engine, EngineLoad::Failed(failure) if failure.shortage.is_none() && failure.error.primary() == ErrorName::SpeechEngineUnavailable));
+}
+
+/// Loading it anyway would end the app: the OS kills it, or sherpa-onnx aborts when an allocation fails.
+#[test]
+fn a_model_that_needs_more_memory_than_is_left_is_not_loaded() {
+    let root = tempfile::tempdir().unwrap();
+    let manifest = Manifest::builtin().unwrap();
+    let choice = engine_choice(root.path().join("no-model"), manifest.bundle("kokoro-en-v1_0-fast").unwrap());
+    let needed_bytes = choice.memory.needed_bytes;
+    let memory = Arc::new(FakeMemory((needed_bytes - 1).into()));
+
+    let core = test_support::start_with(&root, NoFfmpeg, memory, Some(&choice)).unwrap();
+
+    let EngineLoad::Failed(failure) = &core.engine else { panic!("loaded") };
+    assert_eq!(failure.shortage, Some(MemoryShortage { needed_bytes, available_bytes: needed_bytes - 1 }));
+    assert!(core.services.speech.is_none());
 }
 
 #[test]
@@ -102,7 +123,7 @@ const TRUE_PROGRAM: &str = "/usr/bin/true";
 fn check_again_puts_a_working_exporter_in_place_once_ffmpeg_is_there() {
     let root = tempfile::tempdir().unwrap();
     let locator = Arc::new(InstalledLater { installed: AtomicBool::new(false) });
-    let core = start(&test_support::folders(&root), test_support::pdf_reader(), locator.clone(), None).unwrap();
+    let core = start(&test_support::folders(&root), test_support::pdf_reader(), locator.clone(), FakeMemory::plenty(), None).unwrap();
     assert!(core.storage.recheck_exporter().is_some_and(|unavailable| unavailable.problem == FfmpegProblem::NotFound));
 
     locator.installed.store(true, Ordering::SeqCst);
