@@ -113,6 +113,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
     }
 
     shared.publish(InstallState::Starting { bundle_id: bundle.id.clone(), bytes_done: done, bytes_total: bundle.archive_bytes });
+    let before = done;
     let opened = match shared.source.open(&bundle.url, done) {
         Err(error) if done > 0 && error.is_past_the_end() => return Err(FetchError::WrongLength),
         opened => opened.map_err(FetchError::Source)?,
@@ -125,7 +126,6 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
     info!(service = SERVICE, bundle_id = %bundle.id, offset = done, resumed = opened.resumed, "Model archive connection open");
 
     let mut stream = opened.stream;
-    let offset = done;
     let mut meter = ProgressMeter::new(&shared.settings, done);
     loop {
         if shared.stop_requested() {
@@ -151,7 +151,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         }
     }
     file.sync_all().map_err(storage)?;
-    if done < bundle.archive_bytes && done == offset {
+    if done < bundle.archive_bytes && done <= before {
         return Err(FetchError::WrongLength);
     }
     if done < bundle.archive_bytes {

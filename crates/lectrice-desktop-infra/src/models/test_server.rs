@@ -19,6 +19,8 @@ pub enum Behaviour {
     CutAfter(usize),
     /// The server's file is complete at this many bytes; a resumed request gets 416.
     TooShort(usize),
+    /// The same, from a server that ignores the range and sends its short file again.
+    AlwaysTooShort(usize),
     /// Sends the headers and a few bytes, then stops talking.
     Stall,
 }
@@ -95,7 +97,7 @@ fn answer(mut stream: TcpStream, behaviour: Behaviour, body: &[u8], seen: &Mutex
             let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body));
         }
-        Behaviour::TooShort(bytes) => {
+        Behaviour::TooShort(bytes) | Behaviour::AlwaysTooShort(bytes) => {
             let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n");
             let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body[..bytes]));
         }

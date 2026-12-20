@@ -85,12 +85,15 @@ fn a_connection_cut_before_the_last_byte_resumes_and_installs() {
 /// The server's file ends early: after two copies it is a wrong file, not a missing internet connection.
 #[test]
 fn a_file_that_is_too_short_ends_as_damaged() {
-    let setup = HttpSetup::new(Behaviour::TooShort(fake_archive(&[]).len() - 1000));
+    let bytes = fake_archive(&[]).len() - 1000;
+    for behaviour in [Behaviour::TooShort(bytes), Behaviour::AlwaysTooShort(bytes)] {
+        let setup = HttpSetup::new(behaviour);
 
-    let state = setup.download(|| ());
+        let state = setup.download(|| ());
 
-    assert!(matches!(state, InstallState::Failed { error: ErrorName::ModelChecksumMismatch, .. }), "{state:?}");
-    assert_eq!(setup.store.partial_bytes(BUNDLE_ID), 0, "a retry starts from a clean file");
+        assert!(matches!(state, InstallState::Failed { error: ErrorName::ModelChecksumMismatch, .. }), "{state:?}");
+        assert_eq!(setup.store.partial_bytes(BUNDLE_ID), 0, "a retry starts from a clean file");
+    }
 }
 
 /// File locks, played with folder permissions: what a virus scanner does on Windows to files just written.
