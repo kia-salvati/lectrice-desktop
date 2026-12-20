@@ -1,6 +1,7 @@
 //! [`ModelSource`] over HTTPS: follows redirects (GitHub sends release assets to its asset host), resumes with
 //! `Range`, gives up on a read that stalls. TLS uses the OS certificate store; `HTTPS_PROXY` is honoured.
 
+use std::error::Error;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -72,9 +73,11 @@ impl ModelStream for HttpStream {
     }
 }
 
-/// Without the URL: the logs never carry addresses.
+/// With its causes ("connection reset", a refused certificate) but without the URL: the logs never carry addresses.
 fn network(error: reqwest::Error) -> SourceError {
-    SourceError::Network { detail: error.without_url().to_string() }
+    let error = error.without_url();
+    let causes = std::iter::successors(Some(&error as &dyn Error), |&cause| cause.source()).map(ToString::to_string).collect::<Vec<_>>();
+    SourceError::Network { detail: causes.join(": ") }
 }
 
 #[cfg(test)]

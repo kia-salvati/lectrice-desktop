@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use tracing::warn;
 
 use super::manifest::{Bundle, Manifest, ModelVariant};
-use crate::fs_util::{io_error, read_json, retry_while_in_use, write_json};
+use crate::fs_util::{io_error, os_error_code, read_json, retry_while_in_use, write_json};
 
 const SERVICE: &str = "model_store";
 
@@ -152,19 +152,20 @@ impl BundleStore {
 }
 
 fn rename(from: &Path, to: &Path) -> AppResult<()> {
-    retry_while_in_use(IN_USE_WAIT, || fs::rename(from, to)).map_err(|error| io_error(error, format!("cannot move {} to {}", from.display(), to.display())))
+    retry_while_in_use("move", IN_USE_WAIT, || fs::rename(from, to))
+        .map_err(|error| io_error(error, format!("cannot move {} to {}", from.display(), to.display())))
 }
 
 /// Whether it was there and is gone; a failure is only logged.
 fn remove_leftover(dir: &Path, wait: Duration) -> bool {
     remove_dir_if_present(dir, wait).unwrap_or_else(|error| {
-        warn!(service = SERVICE, error = %error, "A leftover model folder stays until the next start");
+        warn!(service = SERVICE, os_error = os_error_code(&error), error = %error, "A leftover model folder stays until the next start");
         false
     })
 }
 
 fn remove_dir_if_present(dir: &Path, wait: Duration) -> AppResult<bool> {
-    match retry_while_in_use(wait, || fs::remove_dir_all(dir)) {
+    match retry_while_in_use("remove folder", wait, || fs::remove_dir_all(dir)) {
         Ok(()) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(io_error(error, format!("cannot remove {}", dir.display()))),
@@ -172,7 +173,7 @@ fn remove_dir_if_present(dir: &Path, wait: Duration) -> AppResult<bool> {
 }
 
 fn remove_file_if_present(file: &Path, wait: Duration) -> AppResult<()> {
-    match retry_while_in_use(wait, || fs::remove_file(file)) {
+    match retry_while_in_use("remove file", wait, || fs::remove_file(file)) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_error(error, format!("cannot remove {}", file.display()))),
         _ => Ok(()),
     }

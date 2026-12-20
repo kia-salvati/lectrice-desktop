@@ -20,7 +20,7 @@ use super::space::FreeSpace;
 use super::store::{BundleStore, InstallSource};
 use super::unpack::unpack_archive;
 use super::{download, import};
-use crate::fs_util::{BYTES_PER_MB, elapsed_ms};
+use crate::fs_util::{BYTES_PER_MB, elapsed_ms, os_error_code};
 
 const SERVICE: &str = "model_installer";
 const THREAD_NAME: &str = "model-installer";
@@ -411,7 +411,7 @@ impl Shared {
 
     /// A failure as a state; a full disk becomes `NoSpace` with the numbers measured now.
     pub fn failed(&self, bundle: &Bundle, source: InstallSource, step: InstallStep, error: &AppError) -> InstallState {
-        warn!(service = SERVICE, bundle_id = %bundle.id, source = ?source, step = ?step, error = %error, "Model install failed");
+        warn!(service = SERVICE, bundle_id = %bundle.id, source = ?source, step = ?step, os_error = os_error_code(error), error = %error, "Model install failed");
         if error.primary() == ErrorName::StorageFull {
             let archive_left = match source {
                 InstallSource::Download => bundle.archive_bytes.saturating_sub(self.store.partial_bytes(&bundle.id)),
