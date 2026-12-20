@@ -13,10 +13,12 @@ pub mod space;
 pub mod store;
 #[cfg(test)]
 mod test_fixtures;
+#[cfg(test)]
+mod test_server;
 mod unpack;
 
 pub use http::{HttpModelSource, HttpSettings};
-pub use installer::{InstallObserver, InstallState, InstallerDeps, InstallerSettings, ModelInstaller};
+pub use installer::{InstallObserver, InstallState, InstallStep, InstallerDeps, InstallerSettings, ModelInstaller, WaitReason};
 pub use manifest::{Bundle, Manifest, ModelVariant};
 pub use prefs::{ModelPrefs, PrefsStore};
 pub use source::{ModelSource, ModelStream, Opened, SourceError};

@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+const RANGE_NOT_SATISFIABLE: u16 = 416;
+
 /// Reads a model archive from where it is published.
 pub trait ModelSource: Send + Sync {
     /// Starts reading `url` at byte `offset` (a `Range` request when it is above 0).
@@ -28,6 +30,11 @@ pub enum SourceError {
 }
 
 impl SourceError {
+    /// 416: the server's file has nothing after the bytes already here, so those can't be the start of the archive.
+    pub fn is_past_the_end(&self) -> bool {
+        matches!(self, Self::Status { code: RANGE_NOT_SATISFIABLE })
+    }
+
     /// 5xx answers may pass; 4xx won't.
     pub fn is_transient_status(&self) -> bool {
         matches!(self, Self::Status { code } if (500..600).contains(code))

@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use lectrice_domain::{AppError, AppResult, ErrorName};
+use serde::Serialize;
 use tracing::{info, warn};
 
 use super::files::copy_kept_files;
@@ -52,6 +53,7 @@ pub enum InstallState {
         bytes_done: u64,
         bytes_total: u64,
         retry_in_seconds: u64,
+        reason: WaitReason,
     },
     /// Hashing an archive, or finding out which bundle an import is.
     Checking {
@@ -67,6 +69,7 @@ pub enum InstallState {
     Failed {
         bundle_id: Option<String>,
         source: InstallSource,
+        step: InstallStep,
         error: ErrorName,
     },
     NoSpace {
@@ -120,6 +123,28 @@ impl InstallState {
             _ => None,
         }
     }
+}
+
+/// The part of an install that failed, so the page can name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InstallStep {
+    Download,
+    /// The archive or folder isn't (exactly) a known model.
+    Check,
+    Unpack,
+    /// Moving the unpacked files into place.
+    Install,
+}
+
+/// Why a download waits before it tries again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WaitReason {
+    /// No connection, or it was cut.
+    Network,
+    /// The server answered with an error that may pass.
+    Server,
 }
 
 /// Told about every change, so the shell can show it and load the engine.
@@ -219,7 +244,7 @@ impl ModelInstaller {
     /// Removes what a crash left behind; a partial download found on disk shows as paused.
     pub fn new(deps: InstallerDeps) -> AppResult<Self> {
         let InstallerDeps { manifest, store, source, space, observer, settings } = deps;
-        let removed = store.clean_up(&manifest)?;
+        let removed = store.clean_up(&manifest);
         let state = manifest
             .bundles
             .iter()
@@ -349,11 +374,13 @@ impl Shared {
         self.lock().job.as_ref().is_some_and(|job| job.request != Request::Run)
     }
 
-    /// Waits out a retry delay; a pause, cancel or "try now" ends it early.
-    pub fn wait_retry(&self, delay: Duration) -> Wait {
+    /// Shows `waiting` and waits out the retry delay; a pause, cancel or "try now" ends it early. One lock for both, so
+    /// a "try now" pressed as soon as the wait shows isn't lost.
+    pub fn wait_retry(&self, waiting: InstallState, delay: Duration) -> Wait {
         let mut control = self.lock();
-        if let Some(job) = control.job.as_mut() {
+        if let Some(job) = control.job.as_mut().filter(|job| job.request == Request::Run) {
             job.retry_now = false;
+            self.set_state(&mut control, waiting);
         }
         let (control, _) = self
             .wake
@@ -383,8 +410,8 @@ impl Shared {
     }
 
     /// A failure as a state; a full disk becomes `NoSpace` with the numbers measured now.
-    pub fn failed(&self, bundle: &Bundle, source: InstallSource, error: &AppError) -> InstallState {
-        warn!(service = SERVICE, bundle_id = %bundle.id, source = ?source, error = %error, "Model install failed");
+    pub fn failed(&self, bundle: &Bundle, source: InstallSource, step: InstallStep, error: &AppError) -> InstallState {
+        warn!(service = SERVICE, bundle_id = %bundle.id, source = ?source, step = ?step, error = %error, "Model install failed");
         if error.primary() == ErrorName::StorageFull {
             let archive_left = match source {
                 InstallSource::Download => bundle.archive_bytes.saturating_sub(self.store.partial_bytes(&bundle.id)),
@@ -395,7 +422,7 @@ impl Shared {
                 return no_space;
             }
         }
-        InstallState::Failed { bundle_id: Some(bundle.id.clone()), source, error: error.primary() }
+        InstallState::Failed { bundle_id: Some(bundle.id.clone()), source, step, error: error.primary() }
     }
 
     /// Unpacks a checked archive and installs it.
@@ -405,7 +432,7 @@ impl Shared {
         let unpacked = self.store.begin_unpack(&bundle.id).and_then(|target| unpack_archive(archive, &self.manifest, bundle, &target));
         match unpacked {
             Ok(bytes) => self.commit(bundle, source, bytes, started),
-            Err(error) => self.discard(bundle, source, &error),
+            Err(error) => self.discard(bundle, source, InstallStep::Unpack, &error),
         }
     }
 
@@ -423,26 +450,29 @@ impl Shared {
         match copied {
             Ok(bytes) => Ok(self.commit(bundle, InstallSource::Import, bytes, started)),
             Err(error) => {
-                self.store.discard_unpack(&bundle.id)?;
+                if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
+                    warn!(service = SERVICE, bundle_id = %bundle.id, error = %cleanup, "Cannot remove the unpack folder");
+                }
                 Err(error)
             }
         }
     }
 
     fn commit(&self, bundle: &Bundle, source: InstallSource, bytes: u64, started: Instant) -> InstallState {
-        if let Err(error) = self.store.commit(bundle, source).and_then(|_| self.store.delete_download(&bundle.id)) {
-            return self.discard(bundle, source, &error);
+        if let Err(error) = self.store.commit(bundle, source) {
+            return self.discard(bundle, source, InstallStep::Install, &error);
         }
+        self.store.discard_download(&bundle.id);
         info!(service = SERVICE, bundle_id = %bundle.id, source = ?source, bytes, install_ms = elapsed_ms(started), "Model installed");
         self.observer.installed(&bundle.id);
         InstallState::Idle
     }
 
-    fn discard(&self, bundle: &Bundle, source: InstallSource, error: &AppError) -> InstallState {
+    fn discard(&self, bundle: &Bundle, source: InstallSource, step: InstallStep, error: &AppError) -> InstallState {
         if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
             warn!(service = SERVICE, bundle_id = %bundle.id, error = %cleanup, "Cannot remove the unpack folder");
         }
-        self.failed(bundle, source, error)
+        self.failed(bundle, source, step, error)
     }
 
     /// Ends the job: a pause or cancel asked meanwhile wins over what the thread ended with. A download resumed while

@@ -21,6 +21,11 @@ const SERVICE: &str = "windows_key";
 const NETWORK_SERVICE: &str = "windows_network";
 const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
 const TEMP_EXTENSION: &str = "tmp";
+const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_SHARING_VIOLATION: i32 = 32;
+const ERROR_LOCK_VIOLATION: i32 = 33;
+/// Also answered while a deleted file inside is still open somewhere.
+const ERROR_DIR_NOT_EMPTY: i32 = 145;
 /// Starts a key file wrapped with DPAPI ("Lectrice key, DPAPI, format 1").
 const SEALED_MAGIC: &[u8] = b"LKD1";
 /// Mixed into the wrapping, so the blob only unwraps as this key.
@@ -67,6 +72,12 @@ impl SystemMemory for UnknownMemory {
 
 pub fn host_name() -> Option<String> {
     env::var(COMPUTER_NAME_VARIABLE).ok()
+}
+
+/// What Windows answers while another program has the file, or one inside the folder, open: a virus scanner reading
+/// files just written, the search indexer, a backup. It passes within seconds.
+pub fn is_file_in_use(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_DIR_NOT_EMPTY))
 }
 
 /// `%LOCALAPPDATA%` is the user's own by its default ACL.

@@ -4,17 +4,21 @@
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
-use crate::platform::write_private_file;
+use crate::platform::{is_file_in_use, write_private_file};
 
 pub const BYTES_PER_MB: u64 = 1024 * 1024;
 const HASH_BUFFER_BYTES: usize = 1024 * 1024;
+const FIRST_IN_USE_DELAY: Duration = Duration::from_millis(50);
+const MAX_IN_USE_DELAY: Duration = Duration::from_secs(1);
+/// How long a small JSON file may stay held by another program before its write fails.
+const WRITE_WAIT: Duration = Duration::from_secs(3);
 
 /// `StorageFull` when the disk (or the user's disk quota) is full, `StorageFailed` otherwise.
 pub fn io_error(error: io::Error, detail: String) -> AppError {
@@ -26,6 +30,21 @@ pub fn is_out_of_space(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded)
 }
 
+/// Tries `operation` again while another program holds the file, for at most `wait`. Other errors end it at once.
+pub fn retry_while_in_use<T>(wait: Duration, mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let deadline = Instant::now() + wait;
+    let mut delay = FIRST_IN_USE_DELAY;
+    loop {
+        match operation() {
+            Err(error) if is_file_in_use(&error) && Instant::now() < deadline => {
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(MAX_IN_USE_DELAY);
+            }
+            result => return result,
+        }
+    }
+}
+
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> AppResult<T> {
     let bytes = fs::read(path).map_err(|error| io_error(error, format!("cannot read {}", path.display())))?;
     serde_json::from_slice(&bytes)
@@ -35,7 +54,7 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> AppResult<T> {
 /// Written to a temporary file first and renamed, so a crash never leaves half a file.
 pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     let bytes = serde_json::to_vec_pretty(value).map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot encode JSON").with_source(error))?;
-    write_private_file(path, &bytes).map_err(|error| io_error(error, format!("cannot write {}", path.display())))
+    retry_while_in_use(WRITE_WAIT, || write_private_file(path, &bytes)).map_err(|error| io_error(error, format!("cannot write {}", path.display())))
 }
 
 /// Hashes what's left to read; also returns how many bytes that was.
@@ -67,6 +86,25 @@ mod tests {
             assert_eq!(io_error(io::Error::from(kind), "x".into()).primary(), ErrorName::StorageFull, "{kind:?}");
         }
         assert_eq!(io_error(io::Error::from(io::ErrorKind::PermissionDenied), "x".into()).primary(), ErrorName::StorageFailed);
+    }
+
+    #[test]
+    fn a_file_in_use_is_tried_again_until_it_is_free_or_the_wait_is_over() {
+        let held = || io::Error::from(io::ErrorKind::ResourceBusy);
+        let mut tries = 0;
+        let freed = retry_while_in_use(Duration::from_secs(10), || {
+            tries += 1;
+            if tries < 3 { Err(held()) } else { Ok(tries) }
+        });
+        assert_eq!(freed.unwrap(), 3);
+
+        let mut tries = 0;
+        let missing = retry_while_in_use(Duration::from_secs(10), || -> io::Result<()> {
+            tries += 1;
+            Err(io::ErrorKind::NotFound.into())
+        });
+        assert_eq!((missing.unwrap_err().kind(), tries), (io::ErrorKind::NotFound, 1));
+        assert!(retry_while_in_use(Duration::ZERO, || -> io::Result<()> { Err(held()) }).is_err());
     }
 
     #[test]

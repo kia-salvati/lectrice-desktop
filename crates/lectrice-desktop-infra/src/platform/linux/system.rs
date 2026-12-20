@@ -52,6 +52,12 @@ pub fn host_name() -> Option<String> {
     fs::read_to_string(HOSTNAME).ok()
 }
 
+/// Linux lets a file be moved or deleted while it is open; a network or Windows-formatted drive may still refuse for a
+/// moment.
+pub fn is_file_in_use(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy | io::ErrorKind::DirectoryNotEmpty)
+}
+
 /// Creates the folder (and its parents) and makes it the user's only.
 pub fn create_private_dir(dir: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(PRIVATE_DIR_MODE).create(dir)?;

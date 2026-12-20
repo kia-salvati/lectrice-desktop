@@ -9,7 +9,7 @@ use sha2::Digest;
 use tracing::info;
 
 use super::files::unreadable;
-use super::installer::{InstallState, Outcome, Shared};
+use super::installer::{InstallState, InstallStep, Outcome, Shared};
 use super::manifest::Bundle;
 use super::store::InstallSource;
 use crate::fs_util::hash_reader;
@@ -60,7 +60,7 @@ fn import_folder(shared: &Shared, folder: &Path) -> InstallState {
             Err(error) if error.primary() == ErrorName::ModelChecksumMismatch => {
                 info!(service = SERVICE, bundle_id = %bundle.id, detail = error.detail().unwrap_or_default(), "The folder isn't this bundle");
             }
-            Err(error) => return shared.failed(bundle, InstallSource::Import, &error),
+            Err(error) => return shared.failed(bundle, InstallSource::Import, InstallStep::Unpack, &error),
         }
     }
     not_a_model("the folder holds no known bundle".into())
@@ -79,5 +79,5 @@ fn not_a_model(detail: String) -> InstallState {
 /// Before the bundle is known.
 fn refused(error: &AppError) -> InstallState {
     info!(service = SERVICE, error = %error, "Model import refused");
-    InstallState::Failed { bundle_id: None, source: InstallSource::Import, error: error.primary() }
+    InstallState::Failed { bundle_id: None, source: InstallSource::Import, step: InstallStep::Check, error: error.primary() }
 }

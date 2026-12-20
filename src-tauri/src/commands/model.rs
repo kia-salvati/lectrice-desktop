@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use lectrice_desktop_infra::models::{InstallSource, InstallState, ModelVariant};
+use lectrice_desktop_infra::models::{InstallSource, InstallState, InstallStep, ModelVariant, WaitReason};
 use lectrice_domain::{AppError, ErrorName};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -190,10 +190,10 @@ pub enum DownloadDto {
     Starting { bundle_id: String, bytes_done: u64, bytes_total: u64 },
     Downloading { bundle_id: String, bytes_done: u64, bytes_total: u64, bytes_per_second: Option<u64>, seconds_left: Option<u64>, retrying: bool },
     Paused { bundle_id: String, bytes_done: u64, bytes_total: u64 },
-    WaitingForNetwork { bundle_id: String, bytes_done: u64, bytes_total: u64, retry_in_seconds: u64 },
+    WaitingForNetwork { bundle_id: String, bytes_done: u64, bytes_total: u64, retry_in_seconds: u64, reason: WaitReason },
     Checking { bundle_id: Option<String>, source: InstallSource },
     Unpacking { bundle_id: String, source: InstallSource },
-    Failed { bundle_id: Option<String>, source: InstallSource, error: ErrorBody },
+    Failed { bundle_id: Option<String>, source: InstallSource, step: InstallStep, error: ErrorBody },
     NoSpace { bundle_id: String, source: InstallSource, needed_bytes: u64, free_bytes: u64 },
 }
 
@@ -265,12 +265,12 @@ impl From<InstallState> for DownloadDto {
                 Self::Downloading { bundle_id, bytes_done, bytes_total, bytes_per_second, seconds_left, retrying }
             }
             InstallState::Paused { bundle_id, bytes_done, bytes_total } => Self::Paused { bundle_id, bytes_done, bytes_total },
-            InstallState::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds } => {
-                Self::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds }
+            InstallState::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds, reason } => {
+                Self::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds, reason }
             }
             InstallState::Checking { bundle_id, source } => Self::Checking { bundle_id, source },
             InstallState::Unpacking { bundle_id, source } => Self::Unpacking { bundle_id, source },
-            InstallState::Failed { bundle_id, source, error } => Self::Failed { bundle_id, source, error: error.into() },
+            InstallState::Failed { bundle_id, source, step, error } => Self::Failed { bundle_id, source, step, error: error.into() },
             InstallState::NoSpace { bundle_id, source, needed_bytes, free_bytes } => Self::NoSpace { bundle_id, source, needed_bytes, free_bytes },
         }
     }

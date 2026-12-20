@@ -1,4 +1,7 @@
 //! The state machine against a fake source and fake free space, with a tiny fake archive (no network, no model).
+//! [`over_http`] goes through the real HTTP client against a local server.
+
+mod over_http;
 
 use std::collections::VecDeque;
 use std::fs;
@@ -295,6 +298,28 @@ fn a_client_error_fails_at_once() {
     setup.installer.download(BUNDLE_ID).unwrap();
 
     assert_eq!(failed_with(&setup.until_settled()), Some(ErrorName::ModelDownloadFailed));
+}
+
+#[test]
+fn a_failure_names_its_step_and_a_wait_its_reason() {
+    let refused = Setup::new(&[Plan::Status(404)]);
+    refused.installer.download(BUNDLE_ID).unwrap();
+    assert!(matches!(refused.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Download, .. })));
+
+    let damaged = Setup::new(&[Plan::Corrupt, Plan::Corrupt]);
+    damaged.installer.download(BUNDLE_ID).unwrap();
+    assert!(matches!(damaged.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Check, .. })));
+
+    let unsafe_archive = Setup::with(fake_archive(&[Extra::Symlink]), &[], PLENTY_OF_SPACE, Duration::from_millis(1));
+    unsafe_archive.installer.download(BUNDLE_ID).unwrap();
+    assert!(matches!(unsafe_archive.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Unpack, .. })));
+
+    for (plan, expected) in [(Plan::Status(503), WaitReason::Server), (Plan::NetworkDown, WaitReason::Network)] {
+        let waiting = Setup::new(&[plan]);
+        waiting.installer.download(BUNDLE_ID).unwrap();
+        let states = waiting.until_settled();
+        assert!(states.iter().any(|state| matches!(state, InstallState::WaitingForNetwork { reason, .. } if *reason == expected)), "{expected:?}");
+    }
 }
 
 #[test]

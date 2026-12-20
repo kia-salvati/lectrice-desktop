@@ -11,7 +11,7 @@ use lectrice_domain::{AppError, ErrorName};
 use sha2::{Digest, Sha256};
 use tracing::{info, warn};
 
-use super::installer::{InstallState, Outcome, Shared, Wait};
+use super::installer::{InstallState, InstallStep, Outcome, Shared, Wait, WaitReason};
 use super::manifest::Bundle;
 use super::source::SourceError;
 use super::store::InstallSource;
@@ -26,8 +26,8 @@ const BACKOFF_FACTOR: u32 = 2;
 enum FetchError {
     Source(SourceError),
     Stopped,
-    /// More bytes than the archive has: not the file we want.
-    TooLong,
+    /// More bytes than the archive has, or no more although some are missing: not the file we want.
+    WrongLength,
     Storage(AppError),
 }
 
@@ -48,25 +48,25 @@ pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
         }
         match fetched {
             Ok(sha256) if sha256 == bundle.archive_sha256 => break,
-            Ok(_) | Err(FetchError::TooLong) => {
+            Ok(_) | Err(FetchError::WrongLength) => {
                 damaged += 1;
                 warn!(service = SERVICE, bundle_id = %bundle.id, damaged, "The downloaded model archive is damaged");
                 if let Err(error) = shared.store.delete_download(&bundle.id) {
-                    return Outcome::Done(shared.failed(bundle, InstallSource::Download, &error));
+                    return Outcome::Done(shared.failed(bundle, InstallSource::Download, InstallStep::Check, &error));
                 }
                 if damaged >= DAMAGED_LIMIT {
-                    return Outcome::Done(failed(bundle, ErrorName::ModelChecksumMismatch));
+                    return Outcome::Done(failed(bundle, InstallStep::Check, ErrorName::ModelChecksumMismatch));
                 }
             }
             Err(FetchError::Stopped) => return Outcome::Stopped,
-            Err(FetchError::Storage(error)) => return Outcome::Done(shared.failed(bundle, InstallSource::Download, &error)),
+            Err(FetchError::Storage(error)) => return Outcome::Done(shared.failed(bundle, InstallSource::Download, InstallStep::Download, &error)),
             Err(FetchError::Source(error)) => {
                 transient += u32::from(error.is_transient_status());
                 let retryable =
                     matches!(error, SourceError::Network { .. }) || (error.is_transient_status() && transient <= shared.settings.transient_status_retries);
                 if !retryable {
                     warn!(service = SERVICE, bundle_id = %bundle.id, error = %error, "The model download failed");
-                    return Outcome::Done(failed(bundle, ErrorName::ModelDownloadFailed));
+                    return Outcome::Done(failed(bundle, InstallStep::Download, ErrorName::ModelDownloadFailed));
                 }
                 info!(service = SERVICE, bundle_id = %bundle.id, error = %error, retry_in_seconds = delay.as_secs(), "Model download waiting to retry");
                 let bytes_done = shared.store.partial_bytes(&bundle.id);
@@ -75,9 +75,9 @@ pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
                     bytes_done,
                     bytes_total: bundle.archive_bytes,
                     retry_in_seconds: delay.as_secs(),
+                    reason: if matches!(error, SourceError::Network { .. }) { WaitReason::Network } else { WaitReason::Server },
                 };
-                shared.publish(waiting);
-                if let Wait::Stop = shared.wait_retry(delay) {
+                if let Wait::Stop = shared.wait_retry(waiting, delay) {
                     return Outcome::Stopped;
                 }
                 delay = (delay * BACKOFF_FACTOR).min(shared.settings.max_retry_delay);
@@ -91,8 +91,8 @@ pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
     Outcome::Done(shared.install_archive(bundle, &shared.store.part_path(&bundle.id), InstallSource::Download))
 }
 
-fn failed(bundle: &Bundle, error: ErrorName) -> InstallState {
-    InstallState::Failed { bundle_id: Some(bundle.id.clone()), source: InstallSource::Download, error }
+fn failed(bundle: &Bundle, step: InstallStep, error: ErrorName) -> InstallState {
+    InstallState::Failed { bundle_id: Some(bundle.id.clone()), source: InstallSource::Download, step, error }
 }
 
 /// Appends to the partial file until the archive is complete; returns the SHA-256 of the whole file.
@@ -113,7 +113,10 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
     }
 
     shared.publish(InstallState::Starting { bundle_id: bundle.id.clone(), bytes_done: done, bytes_total: bundle.archive_bytes });
-    let opened = shared.source.open(&bundle.url, done).map_err(FetchError::Source)?;
+    let opened = match shared.source.open(&bundle.url, done) {
+        Err(error) if done > 0 && error.is_past_the_end() => return Err(FetchError::WrongLength),
+        opened => opened.map_err(FetchError::Source)?,
+    };
     if !opened.resumed && done > 0 {
         info!(service = SERVICE, bundle_id = %bundle.id, discarded_bytes = done, "The server ignored the range; downloading from the start");
         file.set_len(0).map_err(storage)?;
@@ -122,6 +125,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
     info!(service = SERVICE, bundle_id = %bundle.id, offset = done, resumed = opened.resumed, "Model archive connection open");
 
     let mut stream = opened.stream;
+    let offset = done;
     let mut meter = ProgressMeter::new(&shared.settings, done);
     loop {
         if shared.stop_requested() {
@@ -130,7 +134,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         }
         let Some(chunk) = stream.next_chunk().map_err(FetchError::Source)? else { break };
         if done + chunk.len() as u64 > bundle.archive_bytes {
-            return Err(FetchError::TooLong);
+            return Err(FetchError::WrongLength);
         }
         file.write_all(&chunk).map_err(storage)?;
         hasher.update(&chunk);
@@ -147,6 +151,9 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         }
     }
     file.sync_all().map_err(storage)?;
+    if done < bundle.archive_bytes && done == offset {
+        return Err(FetchError::WrongLength);
+    }
     if done < bundle.archive_bytes {
         return Err(FetchError::Source(SourceError::Network { detail: format!("the connection ended after {done} of {} bytes", bundle.archive_bytes) }));
     }

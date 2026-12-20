@@ -67,14 +67,14 @@ fn the_status_has_bundles_engine_and_download() {
 
 #[test]
 fn failures_carry_the_registry_error() {
-    let failed = InstallState::Failed { bundle_id: None, source: InstallSource::Import, error: ErrorName::ModelChecksumMismatch };
+    let failed = InstallState::Failed { bundle_id: None, source: InstallSource::Import, step: InstallStep::Check, error: ErrorName::ModelChecksumMismatch };
     let engine = EngineStatus::Failed { bundle_id: None, error: ErrorName::SpeechEngineUnavailable };
 
     let status = to_json(overview(failed, engine));
 
     assert_eq!(
         status["download"],
-        json!({ "state": "failed", "bundleId": null, "source": "import", "error": { "name": "ModelChecksumMismatch", "code": 4003, "message": "The downloaded voice model is damaged." } })
+        json!({ "state": "failed", "bundleId": null, "source": "import", "step": "check", "error": { "name": "ModelChecksumMismatch", "code": 4003, "message": "The downloaded voice model is damaged." } })
     );
     assert_eq!(status["engine"]["state"], "failed");
     assert_eq!(status["engine"]["error"]["name"], "SpeechEngineUnavailable");
@@ -87,7 +87,10 @@ fn every_download_state_has_its_name() {
         (InstallState::Idle, "idle"),
         (InstallState::Starting { bundle_id: id(), bytes_done: 0, bytes_total: 1 }, "starting"),
         (InstallState::Paused { bundle_id: id(), bytes_done: 0, bytes_total: 1 }, "paused"),
-        (InstallState::WaitingForNetwork { bundle_id: id(), bytes_done: 0, bytes_total: 1, retry_in_seconds: 30 }, "waitingForNetwork"),
+        (
+            InstallState::WaitingForNetwork { bundle_id: id(), bytes_done: 0, bytes_total: 1, retry_in_seconds: 30, reason: WaitReason::Server },
+            "waitingForNetwork",
+        ),
         (InstallState::Checking { bundle_id: None, source: InstallSource::Import }, "checking"),
         (InstallState::Unpacking { bundle_id: id(), source: InstallSource::Download }, "unpacking"),
         (InstallState::NoSpace { bundle_id: id(), source: InstallSource::Download, needed_bytes: 2, free_bytes: 1 }, "noSpace"),

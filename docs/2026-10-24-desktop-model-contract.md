@@ -52,10 +52,12 @@ type DownloadState =
       retrying: boolean }                                         // true after the first damaged copy
   | { state: 'paused'; bundleId: BundleId; bytesDone: number; bytesTotal: number }
   | { state: 'waitingForNetwork'; bundleId: BundleId; bytesDone: number; bytesTotal: number;
-      retryInSeconds: number }                                    // 30, 60, 120, 240, 300, 300 …
+      retryInSeconds: number;                                     // 30, 60, 120, 240, 300, 300 …
+      reason: 'network' | 'server' }                              // no connection or a cut | a 5xx answer
   | { state: 'checking'; bundleId: BundleId | null; source: InstallSource }  // hashing / identifying an import
   | { state: 'unpacking'; bundleId: BundleId; source: InstallSource }
-  | { state: 'failed'; bundleId: BundleId | null; source: InstallSource; error: AppErrorBody }
+  | { state: 'failed'; bundleId: BundleId | null; source: InstallSource; error: AppErrorBody;
+      step: 'download' | 'check' | 'unpack' | 'install' }         // the part that failed; the page names it
   | { state: 'noSpace'; bundleId: BundleId; source: InstallSource; neededBytes: number; freeBytes: number };
 
 interface ModelStatus {
@@ -139,7 +141,8 @@ one `model_status` call at start.
 | No internet + "Trying again in 30 s" + "Try now" | `waitingForNetwork` (`retryInSeconds`, counted down by the page); "Try now" = `model_download_start` |
 | Retrying (1st damaged part) | `downloading` with `retrying: true` (the archive is fetched again from 0) |
 | Failed checksum (damaged twice) | `failed`, `error.name = ModelChecksumMismatch`, `source = download` |
-| Failed (HTTP) | `failed`, `error.name = ModelDownloadFailed` (a 4xx, or a 5xx three times) |
+| Failed (HTTP) | `failed`, `step = download`, `error.name = ModelDownloadFailed` (a 4xx, or a 5xx three times) |
+| Downloaded, but not installed | `failed`, `step = unpack` or `install` (usually `StorageFailed`): "The download is complete, but installing it failed…"; trying again doesn't download again |
 | Disk full / no space | `noSpace` (`neededBytes`, `freeBytes`); "Fast needs … and fits" = the recommended (fast) bundle's `neededBytes` ≤ `freeBytes`, offered only when it needs less than the bundle that didn't fit |
 | Verifying: "Checking the download…" / "Unpacking…" | `checking` (imports) / `unpacking` |
 | Engine loading "Starting the voice…" | `engine.state = loading` |
@@ -180,9 +183,12 @@ one `model_status` call at start.
 - **Download:** `<models>/<id>.download/archive.part`, `Range: bytes=<size>-` on resume (206 → append, 200 → start
   over), SHA-256 while streaming (the bytes already on disk are hashed first), 15 s connect / 30 s read timeout,
   network errors → `waitingForNetwork` with backoff 30 s → 5 min. Free space is checked before each attempt.
+  A server whose file ends early (416, or no new bytes after the offset) counts as a damaged copy.
   Headers sent: `User-Agent: Lectrice/<version>` and nothing about the user.
 - **Install:** unpack into `<id>.unpack/` (an entry that is a link or leaves the folder refuses the archive), rename
-  to `<id>/`, write `installed.json` last. Leftovers of a crash are removed at the next start.
+  to `<id>/`, write `installed.json` last. Files another program holds (a virus scanner on Windows) are waited for, up
+  to 30 s. Once `installed.json` is written the bundle is installed: an archive or older copy that can't be deleted yet
+  is only logged and removed at the next start, and so are the leftovers of a crash.
 - **Import:** an archive must have a manifest size and SHA-256; a folder must have a bundle's required files and kept
   files whose digest equals the manifest's `filesSha256` (bundles sharing `model.int8.onnx` are tried in manifest
   order).
