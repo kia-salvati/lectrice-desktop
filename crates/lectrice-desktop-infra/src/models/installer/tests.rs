@@ -304,7 +304,7 @@ fn a_client_error_fails_at_once() {
 fn a_failure_names_its_step_and_a_wait_its_reason() {
     let refused = Setup::new(&[Plan::Status(404)]);
     refused.installer.download(BUNDLE_ID).unwrap();
-    assert!(matches!(refused.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Download, .. })));
+    assert!(matches!(refused.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Request, .. })));
 
     let damaged = Setup::new(&[Plan::Corrupt, Plan::Corrupt]);
     damaged.installer.download(BUNDLE_ID).unwrap();
