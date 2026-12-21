@@ -2833,6 +2833,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lectrice-desktop-pdf-worker"
+version = "0.2.0"
+dependencies = [
+ "lectrice-pdf-worker",
+]
+
+[[package]]
 name = "lectrice-desktop-winmem"
 version = "0.2.0"
 dependencies = [
@@ -2869,6 +2876,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "pdfium-render",
  "png",
+ "postcard",
  "sentencex",
  "serde",
  "serde_json",
@@ -2895,6 +2903,16 @@ dependencies = [
  "spake2",
  "thiserror 2.0.21",
  "tracing",
+]
+
+[[package]]
+name = "lectrice-pdf-worker"
+version = "0.4.0"
+dependencies = [
+ "lectrice-domain",
+ "lectrice-infra",
+ "rustix",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

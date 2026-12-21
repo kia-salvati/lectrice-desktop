@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winmem", "crates/lectrice-desktop-winnet", "src-tauri"]
+members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winmem", "crates/lectrice-desktop-winnet", "crates/lectrice-desktop-pdf-worker", "src-tauri"]
 
 [workspace.package]
 version = "0.2.0"
@@ -21,6 +21,8 @@ lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.
 lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }
 # The phone helper link (file 24).
 lectrice-link = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0", features = ["server"] }
+# Reads PDFs in a program of its own, with memory and time limits (docs/2026-12-21-pdf-process-spec.md in the main repo).
+lectrice-pdf-worker = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }
 
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["json", "env-filter"] }
