@@ -30,4 +30,10 @@ chmod +x "$nsis_bin/makensis"
 export PATH="$nsis_bin:$PATH"
 
 cd "$ROOT"
-RUSTFLAGS="${remaps[*]} -Lnative=$lib_aliases" cargo tauri build --runner cargo-xwin --target "$TARGET" "$@"
+export RUSTFLAGS="${remaps[*]} -Lnative=$lib_aliases"
+# The PDF worker program goes beside the app in the installer (a Tauri sidecar, named with the target triple here),
+# with the C runtime linked in like the app's (`staticVCRuntime`).
+RUSTFLAGS="$RUSTFLAGS -C target-feature=+crt-static" cargo xwin build --release --target "$TARGET" -p lectrice-desktop-pdf-worker
+mkdir -p src-tauri/binaries
+install -m 755 "target/$TARGET/release/lectrice-pdf-worker.exe" "src-tauri/binaries/lectrice-pdf-worker-$TARGET.exe"
+cargo tauri build --runner cargo-xwin --target "$TARGET" --config src-tauri/tauri.worker.conf.json "$@"

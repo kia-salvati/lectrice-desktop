@@ -77,4 +77,10 @@ export GSTREAMER_HELPERS_DIR
 "$ROOT/native/fetch.sh" linux-x64
 
 cd "$ROOT"
-CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${remaps[*]}")" cargo tauri build "$@"
+rustflags="$(IFS=$'\x1f'; echo "${remaps[*]}")"
+# The PDF worker program goes beside the app in every bundle (a Tauri sidecar, named with the target triple here).
+CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo build --release -p lectrice-desktop-pdf-worker
+triple="$(rustc -vV | sed -n 's/^host: //p')"
+mkdir -p src-tauri/binaries
+install -m 755 target/release/lectrice-pdf-worker "src-tauri/binaries/lectrice-pdf-worker-$triple"
+CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --config src-tauri/tauri.worker.conf.json "$@"

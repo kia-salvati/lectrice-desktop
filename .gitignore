@@ -17,6 +17,8 @@
 
 # Tauri generated files
 /src-tauri/gen/schemas/
+# The PDF worker program, built and copied here by the build scripts for bundling (tauri.worker.conf.json)
+/src-tauri/binaries/
 
 # Installers and bundles
 *.AppImage
