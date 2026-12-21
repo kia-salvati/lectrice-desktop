@@ -482,6 +482,40 @@ fn imports_an_unpacked_folder() {
 }
 
 #[test]
+fn an_installed_model_imported_again_changes_nothing_and_says_so() {
+    let setup = Setup::new(&[]);
+    let archive = write_archive(setup.root.path(), &fake_archive(&[]));
+    setup.installer.import(archive.clone()).unwrap();
+    setup.until_settled();
+    let folder = FakeBundleFiles::write(setup.root.path().join("unpacked"));
+
+    for again in [archive, folder] {
+        setup.installer.import(again).unwrap();
+        let states = setup.until(|state| matches!(state, InstallState::AlreadyInstalled { .. }));
+        assert_eq!(states.last(), Some(&InstallState::AlreadyInstalled { bundle_id: BUNDLE_ID.into() }));
+        setup.installer.cancel().unwrap();
+        assert_eq!(setup.installer.state(), InstallState::Idle, "the message is dismissed");
+    }
+    assert_eq!(setup.installed(), [BUNDLE_ID]);
+}
+
+#[test]
+fn an_import_cancelled_while_it_runs_installs_nothing_or_had_finished() {
+    let setup = Setup::new(&[]);
+    let archive = write_archive(setup.root.path(), &fake_archive(&[]));
+
+    setup.installer.import(archive).unwrap();
+    setup.installer.cancel().unwrap();
+    assert_eq!(setup.installer.state(), InstallState::Idle);
+    setup.until_settled();
+
+    // A cancel after the last step is too late; any other leaves nothing behind.
+    let installed = setup.installed();
+    assert!(installed.is_empty() || installed == [BUNDLE_ID], "{installed:?}");
+    assert_eq!(setup.installer.state(), InstallState::Idle);
+}
+
+#[test]
 fn a_changed_folder_is_not_a_model() {
     let setup = Setup::new(&[]);
     let folder = FakeBundleFiles::write(setup.root.path().join("unpacked"));
@@ -637,7 +671,7 @@ fn the_real_fast_archive_downloads_resumes_and_unpacks_to_the_pinned_files() {
     assert!(first_progress >= paused_bytes, "the server ignored the range: {first_progress} < {paused_bytes}");
     assert_eq!(next_settled(&states, DOWNLOAD_WAIT), InstallState::Idle);
     assert_eq!(*recorder.installed.lock().unwrap(), vec![bundle.id.clone()]);
-    let copied = copy_kept_files(&store.bundle_dir(&bundle.id), &manifest, &bundle, &root.path().join("check")).unwrap();
+    let copied = copy_kept_files(&store.bundle_dir(&bundle.id), &manifest, &bundle, &root.path().join("check"), &|| false).unwrap();
     assert_eq!((copied.digest, copied.bytes), (bundle.files_sha256.clone(), bundle.installed_bytes));
     eprintln!("paused at {paused_bytes} bytes, resumed at {first_progress}");
 }

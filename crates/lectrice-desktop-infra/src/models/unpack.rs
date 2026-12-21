@@ -2,14 +2,14 @@
 //! archive (absolute, `..`) refuses the whole archive.
 
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Component, Path};
 
 use bzip2::read::BzDecoder;
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use tar::{Archive, EntryType};
 
-use super::files::{create_file, not_a_model, unreadable};
+use super::files::{Stop, cancelled, create_file, not_a_model, unreadable};
 use super::manifest::{Bundle, Manifest};
 use crate::fs_util::{io_error, is_out_of_space};
 
@@ -17,9 +17,12 @@ const PATH_SEPARATOR: &str = "/";
 const ARCHIVE: &str = "the model archive";
 /// More than any real first entry's headers; a made-up file can't unpack more than this before it is refused.
 const FIRST_ENTRY_MAX_BYTES: u64 = 64 * 1024;
+/// A cancel is noticed after at most this much more is unpacked.
+const STOP_CHECK_BYTES: usize = 4 * 1024 * 1024;
 
-/// Returns the bytes written. `Internal` when a checked archive lacks a required file (a manifest mistake).
-pub fn unpack_archive(archive: &Path, manifest: &Manifest, bundle: &Bundle, target: &Path) -> AppResult<u64> {
+/// Returns the bytes written. `Internal` when a checked archive lacks a required file (a manifest mistake);
+/// `RequestCancelled` when `stop` says yes (it is asked every few megabytes).
+pub fn unpack_archive(archive: &Path, manifest: &Manifest, bundle: &Bundle, target: &Path, stop: Stop<'_>) -> AppResult<u64> {
     let file = File::open(archive).map_err(|error| unreadable(ARCHIVE, error))?;
     let mut entries = Archive::new(BzDecoder::new(BufReader::new(file)));
     let mut written = 0;
@@ -35,7 +38,8 @@ pub fn unpack_archive(archive: &Path, manifest: &Manifest, bundle: &Bundle, targ
             continue;
         }
         let mut output = create_file(target, &relative)?;
-        written += io::copy(&mut entry, &mut output).map_err(|error| write_or_read_error(error, &relative))?;
+        written +=
+            copy_until_stopped(&mut entry, &mut output, stop).map_err(|error| if stop() { cancelled() } else { write_or_read_error(error, &relative) })?;
         output.sync_all().map_err(|error| io_error(error, format!("cannot write {relative}")))?;
     }
     check_required(target, manifest, bundle)?;
@@ -80,6 +84,23 @@ fn check_required(target: &Path, manifest: &Manifest, bundle: &Bundle) -> AppRes
     Err(AppError::new(ErrorName::Internal).with_detail(format!("bundle {} unpacked without {:?}", bundle.id, [missing, missing_folders].concat())))
 }
 
+/// `io::copy` that stops between chunks when `stop` says yes.
+fn copy_until_stopped(from: &mut impl Read, to: &mut impl Write, stop: Stop<'_>) -> io::Result<u64> {
+    let mut buffer = vec![0; STOP_CHECK_BYTES];
+    let mut copied = 0;
+    loop {
+        if stop() {
+            return Err(io::Error::other("cancelled"));
+        }
+        let read = from.read(&mut buffer)?;
+        if read == 0 {
+            return Ok(copied);
+        }
+        to.write_all(&buffer[..read])?;
+        copied += read as u64;
+    }
+}
+
 /// A decode error means the archive is bad; a write error is about the disk.
 fn write_or_read_error(error: io::Error, relative: &str) -> AppError {
     if is_out_of_space(&error) {
@@ -98,7 +119,7 @@ mod tests {
         let manifest = fake_manifest();
         let archive = write_archive(root.path(), &fake_archive(extra));
         let target = root.path().join("target");
-        let result = unpack_archive(&archive, &manifest, &manifest.bundles[0], &target);
+        let result = unpack_archive(&archive, &manifest, &manifest.bundles[0], &target, &|| false);
         (root, result)
     }
 
@@ -134,5 +155,15 @@ mod tests {
         assert_eq!(inside_root(Path::new(ROOT), ROOT).unwrap(), None);
         assert_eq!(inside_root(Path::new("other/x"), ROOT).unwrap(), None);
         assert!(inside_root(Path::new("/abs/x"), ROOT).is_err());
+    }
+
+    #[test]
+    fn a_cancel_stops_the_unpack() {
+        let root = tempfile::tempdir().unwrap();
+        let manifest = fake_manifest();
+        let archive = write_archive(root.path(), &fake_archive(&[]));
+        let target = root.path().join("target");
+        let error = unpack_archive(&archive, &manifest, &manifest.bundles[0], &target, &|| true).unwrap_err();
+        assert_eq!(error.primary(), ErrorName::RequestCancelled);
     }
 }

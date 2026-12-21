@@ -41,6 +41,12 @@ fn import_archive(shared: &Shared, path: &Path, bytes: u64) -> InstallState {
         return unknown_archive(shared, path, "the archive's SHA-256 matches no model".into());
     };
     info!(service = SERVICE, bundle_id = %bundle.id, "Model archive identified");
+    if shared.stop_requested() {
+        return InstallState::Idle;
+    }
+    if shared.store.installed(bundle).is_some() {
+        return already_installed(bundle);
+    }
     shared.publish(InstallState::Checking { bundle_id: Some(bundle.id.clone()), source: InstallSource::Import });
     if let Err(no_space) = shared.check_space(bundle, InstallSource::Import, shared.space_needed(bundle, 0)) {
         return no_space;
@@ -62,6 +68,9 @@ fn import_folder(shared: &Shared, folder: &Path) -> InstallState {
     let has_files = |bundle: &&Bundle| shared.manifest.required_files(bundle).all(|file| folder.join(file).is_file());
     let candidates: Vec<&Bundle> = shared.manifest.bundles.iter().filter(has_files).collect();
     for bundle in candidates {
+        if shared.stop_requested() {
+            return InstallState::Idle;
+        }
         if let Err(no_space) = shared.check_space(bundle, InstallSource::Import, shared.space_needed(bundle, 0)) {
             return no_space;
         }
@@ -70,6 +79,7 @@ fn import_folder(shared: &Shared, folder: &Path) -> InstallState {
             Err(error) if error.primary() == ErrorName::ModelChecksumMismatch => {
                 info!(service = SERVICE, bundle_id = %bundle.id, detail = error.detail().unwrap_or_default(), "The folder isn't this bundle");
             }
+            Err(error) if error.primary() == ErrorName::RequestCancelled => return InstallState::Idle,
             Err(error) => return shared.failed(bundle, InstallSource::Import, InstallStep::Unpack, &error),
         }
     }
@@ -80,6 +90,12 @@ fn sha256_of(path: &Path) -> Result<String, AppError> {
     let mut file = File::open(path).map_err(|error| unreadable(PICKED, error))?;
     let (hasher, _) = hash_reader(&mut file).map_err(|error| unreadable(PICKED, error))?;
     Ok(hex::encode(&hasher.finalize()))
+}
+
+/// Installing it again would change nothing: the screen says so.
+pub(super) fn already_installed(bundle: &Bundle) -> InstallState {
+    info!(service = SERVICE, bundle_id = %bundle.id, "Imported model is installed already; nothing changed");
+    InstallState::AlreadyInstalled { bundle_id: bundle.id.clone() }
 }
 
 fn not_a_model(detail: String) -> InstallState {

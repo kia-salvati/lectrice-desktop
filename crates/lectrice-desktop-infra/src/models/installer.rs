@@ -78,6 +78,10 @@ pub enum InstallState {
         needed_bytes: u64,
         free_bytes: u64,
     },
+    /// An import of a model that is installed already: nothing was changed.
+    AlreadyInstalled {
+        bundle_id: String,
+    },
 }
 
 impl InstallState {
@@ -90,7 +94,8 @@ impl InstallState {
             | Self::Paused { bundle_id, .. }
             | Self::WaitingForNetwork { bundle_id, .. }
             | Self::Unpacking { bundle_id, .. }
-            | Self::NoSpace { bundle_id, .. } => Some(bundle_id.as_str()),
+            | Self::NoSpace { bundle_id, .. }
+            | Self::AlreadyInstalled { bundle_id } => Some(bundle_id.as_str()),
             Self::Checking { bundle_id, .. } | Self::Failed { bundle_id, .. } => bundle_id.as_deref(),
         };
         named == Some(bundle_id)
@@ -102,7 +107,7 @@ impl InstallState {
     }
 
     fn is_refused_import(&self) -> bool {
-        matches!(self, Self::Failed { source: InstallSource::Import, .. } | Self::NoSpace { source: InstallSource::Import, .. })
+        matches!(self, Self::Failed { source: InstallSource::Import, .. } | Self::NoSpace { source: InstallSource::Import, .. } | Self::AlreadyInstalled { .. })
     }
 
     /// The bundle whose partial download this state is about.
@@ -318,12 +323,22 @@ impl ModelInstaller {
     }
 
     /// Stops the download and deletes its partial file. After a refused import it only clears the refusal, and a
-    /// download paused before it shows again. Does nothing while an import runs.
+    /// download paused before it shows again. A running import stops at its next check: nothing is installed, unless
+    /// it was already done.
     pub fn cancel(&self) -> AppResult<()> {
         let mut control = self.shared.lock();
         if control.job.is_none() && control.state.is_refused_import() {
             self.shared.set_state(&mut control, resting_state(&self.shared.manifest, &self.shared.store));
             info!(service = SERVICE, "Refused model import dismissed");
+            return Ok(());
+        }
+        if let Some(job) = control.job.as_mut().filter(|job| job.download.is_none()) {
+            job.request = Request::Cancel;
+            let resting = resting_state(&self.shared.manifest, &self.shared.store);
+            self.shared.set_state(&mut control, resting);
+            drop(control);
+            self.shared.wake.notify_all();
+            info!(service = SERVICE, "Model import cancelled");
             return Ok(());
         }
         let Some(bundle_id) = control.state.download_bundle().map(str::to_string) else { return Ok(()) };
@@ -447,7 +462,8 @@ impl Shared {
     pub fn install_archive(&self, bundle: &Bundle, archive: &Path, source: InstallSource) -> InstallState {
         self.publish(InstallState::Unpacking { bundle_id: bundle.id.clone(), source });
         let started = Instant::now();
-        let unpacked = self.store.begin_unpack(&bundle.id).and_then(|target| unpack_archive(archive, &self.manifest, bundle, &target));
+        let unpacked =
+            self.store.begin_unpack(&bundle.id).and_then(|target| unpack_archive(archive, &self.manifest, bundle, &target, &|| self.stop_requested()));
         match unpacked {
             Ok(bytes) => {
                 info!(service = SERVICE, bundle_id = %bundle.id, bytes, unpack_ms = elapsed_ms(started), "Model archive unpacked");
@@ -462,13 +478,19 @@ impl Shared {
         self.publish(InstallState::Unpacking { bundle_id: bundle.id.clone(), source: InstallSource::Import });
         let started = Instant::now();
         let target = self.store.begin_unpack(&bundle.id)?;
-        let copied = copy_kept_files(folder, &self.manifest, bundle, &target).and_then(|copied| {
+        let copied = copy_kept_files(folder, &self.manifest, bundle, &target, &|| self.stop_requested()).and_then(|copied| {
             if copied.digest == bundle.files_sha256 {
                 return Ok(copied.bytes);
             }
             Err(AppError::new(ErrorName::ModelChecksumMismatch).with_detail(format!("the folder's files don't match bundle {}", bundle.id)))
         });
         match copied {
+            Ok(_) if self.store.installed(bundle).is_some() => {
+                if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
+                    warn!(service = SERVICE, bundle_id = %bundle.id, error = %cleanup, "Cannot remove the unpack folder");
+                }
+                Ok(import::already_installed(bundle))
+            }
             Ok(bytes) => Ok(self.commit(bundle, InstallSource::Import, bytes, started)),
             Err(error) => {
                 if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
@@ -508,14 +530,16 @@ impl Shared {
             }
         }
         let state = match (request, outcome) {
-            (Request::Cancel, _) => {
-                if let Some(bundle_id) = &bundle_id
-                    && let Err(error) = self.store.delete_download(bundle_id)
-                {
-                    warn!(service = SERVICE, bundle_id, error = %error, "Cannot delete the cancelled download");
+            (Request::Cancel, _) => match &bundle_id {
+                Some(bundle_id) => {
+                    if let Err(error) = self.store.delete_download(bundle_id) {
+                        warn!(service = SERVICE, bundle_id, error = %error, "Cannot delete the cancelled download");
+                    }
+                    InstallState::Idle
                 }
-                InstallState::Idle
-            }
+                // An import: a download paused before it shows again.
+                None => resting_state(&self.manifest, &self.store),
+            },
             (Request::Pause, _) | (Request::Run, Outcome::Stopped) => match bundle_id.and_then(|id| self.manifest.bundle(&id).ok().cloned()) {
                 Some(bundle) => {
                     InstallState::Paused { bytes_done: self.store.partial_bytes(&bundle.id), bytes_total: bundle.archive_bytes, bundle_id: bundle.id }

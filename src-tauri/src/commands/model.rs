@@ -212,6 +212,7 @@ pub enum DownloadDto {
     Unpacking { bundle_id: String, source: InstallSource },
     Failed { bundle_id: Option<String>, source: InstallSource, step: InstallStep, error: ErrorBody },
     NoSpace { bundle_id: String, source: InstallSource, needed_bytes: u64, free_bytes: u64 },
+    AlreadyInstalled { bundle_id: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -303,6 +304,7 @@ impl From<InstallState> for DownloadDto {
             InstallState::Unpacking { bundle_id, source } => Self::Unpacking { bundle_id, source },
             InstallState::Failed { bundle_id, source, step, error } => Self::Failed { bundle_id, source, step, error: error.into() },
             InstallState::NoSpace { bundle_id, source, needed_bytes, free_bytes } => Self::NoSpace { bundle_id, source, needed_bytes, free_bytes },
+            InstallState::AlreadyInstalled { bundle_id } => Self::AlreadyInstalled { bundle_id },
         }
     }
 }

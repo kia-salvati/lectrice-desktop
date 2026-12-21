@@ -58,7 +58,7 @@ impl HttpSetup {
         let bundle = &self.manifest.bundles[0];
         assert_eq!(*self.recorder.installed.lock().unwrap(), [BUNDLE_ID], "the engine load was never asked for");
         assert!(self.store.installed(bundle).is_some());
-        let copied = copy_kept_files(&self.store.bundle_dir(BUNDLE_ID), &self.manifest, bundle, &self.root.path().join("check")).unwrap();
+        let copied = copy_kept_files(&self.store.bundle_dir(BUNDLE_ID), &self.manifest, bundle, &self.root.path().join("check"), &|| false).unwrap();
         assert_eq!(copied.digest, bundle.files_sha256);
     }
 }
