@@ -62,7 +62,7 @@ fn fake_bundle(root: &Path, id: &str, variant: ModelVariant, model_file: &str) -
     bundle.model_file = model_file.into();
     bundle.extra_files = Vec::new();
     let single = Manifest { bundles: vec![bundle.clone()], ..builtin };
-    let copied = copy_kept_files(&folder, &single, &bundle, &root.join(format!("{id}-digest"))).unwrap();
+    let copied = copy_kept_files(&folder, &single, &bundle, &root.join(format!("{id}-digest")), &|| false).unwrap();
     bundle.files_sha256 = copied.digest;
     bundle.installed_bytes = copied.bytes;
     (bundle, folder)
