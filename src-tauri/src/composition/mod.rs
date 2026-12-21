@@ -24,8 +24,10 @@ use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, SpeechEngine, VoiceId};
 use lectrice_infra::{
     CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, KokoroSettings, KokoroSpeechEngine,
-    KokoroVariant, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
+    IsolatedPdfReader, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
+    WavDecoder, WavEncoder,
 };
+use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
@@ -163,7 +165,7 @@ impl BundleEngineLoader for InstalledBundles {
 pub struct Storage {
     library: Arc<Library>,
     audio_cache: Arc<FsAudioCache>,
-    pdf_source: Arc<PdfiumTextSource>,
+    pdf_source: Arc<dyn PdfReader>,
     voice_samples: Arc<FsVoiceSampleCache>,
     export_records: Arc<FsExportRecordStore>,
     exporter: Arc<SwappableExporter>,
@@ -177,18 +179,45 @@ pub struct Storage {
     memory: Arc<dyn AvailableMemory>,
 }
 
-/// pdfium can be bound once per process (pdfium-render keeps the bindings in a global), so the reader is opened
-/// once and handed to [`Storage::open`].
-pub fn open_pdf_reader(pdfium_library: &Path) -> AppResult<Arc<PdfiumTextSource>> {
-    let pdf_source = PdfiumTextSource::new(pdfium_library)?;
-    info!(service = SERVICE, pdfium = %pdfium_library.display(), "PDF reader loaded");
-    Ok(Arc::new(pdf_source))
+/// Where the app reads PDFs (main repo `docs/2026-12-21-pdf-process-spec.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfReaderChoice {
+    /// The worker program beside the app, with memory and time limits: a PDF that exhausts PDFium can't take the app
+    /// down.
+    Worker,
+    InProcess,
+}
+
+/// What the app ships with. `InProcess` (and no worker in the bundles) is the build without the separate process.
+pub const PDF_READER: PdfReaderChoice = PdfReaderChoice::Worker;
+
+/// The reader `choice` names, opened once and handed to [`Storage::open`]. In process, pdfium can be bound only once
+/// (pdfium-render keeps the bindings in a global). A missing worker program is logged here and named on the first
+/// import (`PdfReaderMissing`); the app still starts.
+pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path) -> AppResult<Arc<dyn PdfReader>> {
+    match choice {
+        PdfReaderChoice::InProcess => {
+            let pdf_source = PdfiumTextSource::new(pdfium_library)?;
+            info!(service = SERVICE, pdfium = %pdfium_library.display(), "PDF reader loaded in the app");
+            Ok(Arc::new(pdf_source))
+        }
+        PdfReaderChoice::Worker => {
+            let program = WorkerProgram::beside_current_exe(PROGRAM_NAME)?;
+            if program.is_file() {
+                info!(service = SERVICE, worker = %program.display(), "PDFs are read in the worker program");
+            } else {
+                warn!(service = SERVICE, worker = %program.display(), "the PDF worker program is missing; imports will fail");
+            }
+            let launcher = WorkerProgram::new(&program, pdfium_library, WorkerBudget::DESKTOP);
+            Ok(Arc::new(IsolatedPdfReader::new(Arc::new(launcher), PdfLimits::DEFAULT)))
+        }
+    }
 }
 
 impl Storage {
     pub fn open(
         folders: &DesktopFolders,
-        pdf_source: Arc<PdfiumTextSource>,
+        pdf_source: Arc<dyn PdfReader>,
         ffmpeg: Arc<dyn FfmpegLocator>,
         memory: Arc<dyn AvailableMemory>,
     ) -> AppResult<Self> {
@@ -426,7 +455,7 @@ pub struct Core {
 /// a quit ended, and continues the exports a quit interrupted.
 pub fn start(
     folders: &DesktopFolders,
-    pdf_source: Arc<PdfiumTextSource>,
+    pdf_source: Arc<dyn PdfReader>,
     ffmpeg: Arc<dyn FfmpegLocator>,
     memory: Arc<dyn AvailableMemory>,
     engine: Option<&EngineChoice>,

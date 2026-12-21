@@ -7,7 +7,7 @@ use lectrice_desktop_infra::models::Manifest;
 use lectrice_desktop_infra::platform::memory::AvailableMemory;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 use lectrice_domain::AppResult;
-use lectrice_infra::PdfiumTextSource;
+use lectrice_infra::PdfReader;
 use tempfile::TempDir;
 
 use crate::composition::{self, Core, EngineChoice};
@@ -19,7 +19,7 @@ const NATIVE_TARGET: &str = "linux-x64";
 const NATIVE_TARGET: &str = "win-x64";
 
 /// pdfium binds once per process, so every test shares one reader.
-static PDF_READER: OnceLock<Arc<PdfiumTextSource>> = OnceLock::new();
+static PDF_READER: OnceLock<Arc<dyn PdfReader>> = OnceLock::new();
 
 pub struct NoFfmpeg;
 
@@ -30,13 +30,13 @@ impl FfmpegLocator for NoFfmpeg {
 }
 
 /// `native/fetch.sh` puts it there.
-pub fn pdf_reader() -> Arc<PdfiumTextSource> {
+pub fn pdf_reader() -> Arc<dyn PdfReader> {
     PDF_READER
         .get_or_init(|| {
             let library =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/lib").join(NATIVE_TARGET).join(lectrice_desktop_infra::native::pdfium_file_name());
             assert!(library.is_file(), "{} is missing: run native/fetch.sh", library.display());
-            composition::open_pdf_reader(&library).unwrap()
+            composition::open_pdf_reader(composition::PdfReaderChoice::InProcess, &library).unwrap()
         })
         .clone()
 }

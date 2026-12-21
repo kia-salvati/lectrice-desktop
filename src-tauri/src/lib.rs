@@ -95,7 +95,7 @@ fn setup(app: &mut App) -> AppResult<()> {
 
     let resource_dir = app.path().resource_dir().map_err(path_error)?;
     let pdfium = lectrice_desktop_infra::native::pdfium_library(&resource_dir);
-    let pdf_source = composition::open_pdf_reader(&pdfium)?;
+    let pdf_source = composition::open_pdf_reader(composition::PDF_READER, &pdfium)?;
     app.manage(LicenseBundle::new(&resource_dir));
     let model_folder = composition::open_model_folder(&folders)?;
     let dev_choice = composition::dev_engine_choice();
