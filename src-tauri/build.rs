@@ -31,6 +31,7 @@ const COMMANDS: &[&str] = &[
     "phone_helper_dismiss_model_request",
     "phone_helper_dismiss_version_mismatch",
     "phone_helper_allow_this_network",
+    "window_theme",
 ];
 
 fn main() {

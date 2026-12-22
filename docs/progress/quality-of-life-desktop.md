@@ -78,3 +78,48 @@ running on battery such requests end 5 minutes after the sleep time.
 
 To add "awake while listening": an `AwakeReason::Listening` and a caller that knows when the page plays. Ports and
 adapters stay as they are.
+
+## The window's colours before the page's first paint (2026-12-23)
+
+With the dark theme the web view showed its own near-white (`#f5f5f5` in the measurements) until the page painted.
+
+**Chosen: the window opens in the page's background colour**, not "show it once the page has loaded". It appears as
+early as before, needs no time limit, and also appears when the page is slow or broken. Waiting for the page would make
+every start look slower, and the web view could still show its own colour in its first frame.
+
+- `src-tauri/src/window_look.rs`: the window is made hidden, gets its colours and is shown in the same step of the start.
+- The theme is the system's, or the one picked in the page. The page's own setting can only be read once the page runs,
+  so the shell keeps a copy (`window.json` in the data folder), told by the new command `window_theme`.
+- The window-state plugin no longer decides whether the window is shown.
+- **Title bar:** the picked theme also goes to the window. Windows draws a dark or light bar, and so should GNOME, where
+  the app draws its own. KDE draws the bar in the system's colours whatever the app says; following there would take
+  KDE's own window palette protocol, which our toolkit doesn't speak.
+
+**Measured** in the sandbox with about 70 pictures a second (Wayland):
+
+| Start | Text area |
+|---|---|
+| Before, system dark | fades in near-white (up to `#f5f5f5`), then `#121417` |
+| Now, system dark | only shades of `#121417` |
+| Now, "Dark" picked, system light, next start | only shades of `#121417` |
+| Now, system light | white, as before |
+| Now, the page's process killed again and again | the dark window appears all the same |
+| First picture with the window, three starts each in turn | before 0.75–0.81 s, now 0.70–1.18 s (0.73 s in the middle) |
+
+Also tried: Dark, the system changing meanwhile (Dark stays), back to System, the system changing again (the page
+follows). A second start behaves as before my change: Lectrice comes to the front on Wayland; under X11 on KWin the
+other window stays in front, before and after.
+
+**Until the page calls `window_theme`** (at its start and at each change of the setting), only the system's theme is
+followed. Tested with that call added to a copy of the page.
+
+**On a Windows PC:** no white flash with a dark system and with "Dark" picked, also with a window that was maximised;
+the title bar follows; the window appears where it was closed.
+
+## Gates
+
+fmt; clippy `-D warnings` for Linux and for the Windows target; `cargo test --workspace`. One test of the phone helper
+(`a_paired_phone_that_floods_and_never_reads_…`) is close to its own 10 s limit (8.6–9.1 s alone, 6 of 6 passed) and
+failed once in a full run on the busy machine; nothing here touches it.
+
+`page_source` of the core is `None` here: page pictures (feature 7) aren't wired on the desktop yet.

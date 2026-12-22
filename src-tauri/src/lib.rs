@@ -13,15 +13,18 @@ pub mod phone_helper;
 #[cfg(test)]
 mod test_support;
 pub mod voice_models;
+pub mod window_look;
 
 use std::sync::Arc;
 
 use axum::http::HeaderValue;
 use lectrice_api::error::cause_chain;
+use lectrice_desktop_infra::window_theme::ThemeStore;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, LicenseBundle, logging};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use tauri::{App, Manager, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_window_state::StateFlags;
 use tracing::{error, info};
 
 use crate::book_removal::BookRemoval;
@@ -33,6 +36,7 @@ use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
 use crate::lifecycle::MainWindowFocus;
+use crate::window_look::WindowLook;
 
 const SERVICE: &str = "shell";
 const MAIN_WINDOW: &str = "main";
@@ -44,7 +48,8 @@ const FAILED_START_CLOSING: &str = "Lectrice will close now.";
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| lifecycle::focus_main_window(app)))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Not whether it is shown: `setup` does that, once the window has its colours.
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(bridge::SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
@@ -131,9 +136,16 @@ fn setup(app: &mut App) -> AppResult<()> {
     app.manage(engine);
 
     let window = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW).ok_or_else(|| internal("no main window in the config"))?;
+    let look = WindowLook::new(ThemeStore::open(&folders.data_root));
     WebviewWindowBuilder::from_config(app.handle(), window)
-        .and_then(|builder| builder.on_navigation(move |url| lifecycle::may_navigate(url, &origin)).build())
+        .and_then(|builder| builder.visible(false).on_navigation(move |url| lifecycle::may_navigate(url, &origin)).build())
+        .and_then(|window| {
+            look.dress(&window);
+            window.show()?;
+            window.set_focus()
+        })
         .map_err(|error| internal("cannot open the window").with_source(error))?;
+    app.manage(Arc::new(look));
     Ok(())
 }
 

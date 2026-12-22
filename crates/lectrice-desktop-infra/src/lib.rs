@@ -12,6 +12,7 @@ pub mod models;
 pub mod native;
 pub mod platform;
 pub mod speech;
+pub mod window_theme;
 
 pub use exporter::{SwappableExporter, UnavailableExporter};
 pub use file_move::{Moved, move_file};

@@ -9,7 +9,7 @@ use lectrice_desktop_infra::platform::helper::SystemMemory;
 use lectrice_desktop_infra::platform::notice::{ActivationToken, NoticePressed, Notifier};
 use lectrice_desktop_infra::platform::power::{PowerSource, SleepInhibitor};
 use lectrice_domain::MemoryProbe;
-use tauri::{Runtime, WebviewWindow};
+use tauri::{Runtime, Theme, WebviewWindow};
 
 use crate::phone_helper::HelperPlatform;
 
@@ -98,6 +98,22 @@ pub fn allow_activation<R: Runtime>(window: &WebviewWindow<R>, token: &Activatio
 /// Windows lets the program whose notification was pressed come to the front.
 #[cfg(target_os = "windows")]
 pub fn allow_activation<R: Runtime>(_window: &WebviewWindow<R>, _token: &ActivationToken) {}
+
+/// Gives the window back to the system's theme and says which one that is. Linux takes "no theme of its own" for the
+/// light one until the system's changes the next time, so it is told what it is now.
+#[cfg(target_os = "linux")]
+pub fn follow_system_theme<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Theme> {
+    window.set_theme(None)?;
+    let theme = window.theme()?;
+    window.set_theme(Some(theme))?;
+    Ok(theme)
+}
+
+#[cfg(target_os = "windows")]
+pub fn follow_system_theme<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<Theme> {
+    window.set_theme(None)?;
+    window.theme()
+}
 
 #[cfg(target_os = "linux")]
 pub fn system_memory() -> Arc<dyn SystemMemory> {

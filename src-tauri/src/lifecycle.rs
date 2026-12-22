@@ -17,6 +17,7 @@ use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_watch::{ExportWatch, WindowFocus};
 use crate::phone_helper::PhoneHelper;
+use crate::window_look::WindowLook;
 
 const SERVICE: &str = "lifecycle";
 const QUIT_REQUEST_ID: &str = "quit";
@@ -74,10 +75,24 @@ impl<R: Runtime> WindowFocus for MainWindowFocus<R> {
     }
 }
 
-/// The window never closes by itself: the app quits once the core has let its engine go ([`quit`]).
 pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else { return };
-    api.prevent_close();
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            close_requested(window);
+        }
+        WindowEvent::ThemeChanged(theme) => {
+            let app = window.app_handle();
+            if let (Some(look), Some(window)) = (app.try_state::<Arc<WindowLook>>(), app.get_webview_window(window.label())) {
+                look.theme_changed(&window, *theme);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The window never closes by itself: the app quits once the core has let its engine go ([`quit`]).
+fn close_requested<R: Runtime>(window: &Window<R>) {
     let app = window.app_handle().clone();
     let host = app.state::<Arc<EngineHost>>().inner().clone();
     let removal = app.state::<Arc<BookRemoval>>().inner().clone();

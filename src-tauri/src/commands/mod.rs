@@ -6,6 +6,7 @@ pub mod books;
 pub mod export;
 pub mod model;
 pub mod phone_helper;
+pub mod window;
 
 use lectrice_api::error::cause_chain;
 use lectrice_domain::{AppError, ErrorName};
@@ -48,6 +49,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         phone_helper::phone_helper_dismiss_model_request,
         phone_helper::phone_helper_dismiss_version_mismatch,
         phone_helper::phone_helper_allow_this_network,
+        window::window_theme,
     ]
 }
 
