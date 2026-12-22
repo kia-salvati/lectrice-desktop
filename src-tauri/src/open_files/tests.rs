@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::fs;
 
 use tempfile::TempDir;
@@ -133,6 +132,7 @@ fn a_flood_of_files_stops_at_the_limit() {
 
 #[cfg(unix)]
 mod unix {
+    use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
     use std::os::unix::fs::symlink;
     use std::process::Command;
