@@ -4,9 +4,8 @@ use std::sync::{Arc, OnceLock};
 
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
-use lectrice_desktop_infra::platform::memory::AvailableMemory;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
-use lectrice_domain::AppResult;
+use lectrice_domain::{AppResult, FreeMemory, MemoryProbe};
 use lectrice_infra::PdfReader;
 use tempfile::TempDir;
 
@@ -36,7 +35,7 @@ pub fn pdf_reader() -> Arc<dyn PdfReader> {
             let library =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/lib").join(NATIVE_TARGET).join(lectrice_desktop_infra::native::pdfium_file_name());
             assert!(library.is_file(), "{} is missing: run native/fetch.sh", library.display());
-            composition::open_pdf_reader(composition::PdfReaderChoice::InProcess, &library).unwrap()
+            composition::open_pdf_reader(composition::PdfReaderChoice::InProcess, &library, FakeMemory::plenty()).unwrap()
         })
         .clone()
 }
@@ -55,9 +54,10 @@ impl FakeMemory {
     }
 }
 
-impl AvailableMemory for FakeMemory {
-    fn available_bytes(&self) -> Option<u64> {
-        Some(self.0.load(Ordering::SeqCst))
+impl MemoryProbe for FakeMemory {
+    fn free_memory(&self) -> Option<FreeMemory> {
+        let bytes = self.0.load(Ordering::SeqCst);
+        Some(FreeMemory { ram_bytes: bytes, with_swap_bytes: bytes })
     }
 }
 

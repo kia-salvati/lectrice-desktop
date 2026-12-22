@@ -2911,6 +2911,7 @@ version = "0.4.0"
 dependencies = [
  "lectrice-domain",
  "lectrice-infra",
+ "libc",
  "rustix",
  "windows-sys 0.61.2",
 ]

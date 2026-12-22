@@ -18,16 +18,15 @@ use lectrice_desktop_infra::models::{
     Bundle, BundleStore, DiskFreeSpace, HttpModelSource, HttpSettings, InstallerSettings, Manifest, ModelVariant, PrefsStore,
 };
 use lectrice_desktop_infra::platform::helper::clean_computer_name;
-use lectrice_desktop_infra::platform::memory::AvailableMemory;
 use lectrice_desktop_infra::{BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
 use lectrice_domain::cleaning::RuleBasedCleaner;
-use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, SpeechEngine, VoiceId};
+use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, MemoryProbe, SpeechEngine, VoiceId};
+use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_infra::{
-    CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, KokoroSettings, KokoroSpeechEngine,
-    IsolatedPdfReader, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
+    CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, IsolatedPdfReader, KokoroSettings,
+    KokoroSpeechEngine, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
     WavDecoder, WavEncoder,
 };
-use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
@@ -176,7 +175,7 @@ pub struct Storage {
     export_problem: Mutex<Option<FfmpegUnavailable>>,
     /// One synthesis at a time on the computer: every engine the desktop loads and the phones' items share it.
     cpu_gate: Arc<CpuGate>,
-    memory: Arc<dyn AvailableMemory>,
+    memory: Arc<dyn MemoryProbe>,
 }
 
 /// Where the app reads PDFs (main repo `docs/2026-12-21-pdf-process-spec.md`).
@@ -193,8 +192,8 @@ pub const PDF_READER: PdfReaderChoice = PdfReaderChoice::Worker;
 
 /// The reader `choice` names, opened once and handed to [`Storage::open`]. In process, pdfium can be bound only once
 /// (pdfium-render keeps the bindings in a global). A missing worker program is logged here and named on the first
-/// import (`PdfReaderMissing`); the app still starts.
-pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path) -> AppResult<Arc<dyn PdfReader>> {
+/// import (`PdfReaderMissing`); the app still starts. `memory` sizes each worker's budget.
+pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path, memory: Arc<dyn MemoryProbe>) -> AppResult<Arc<dyn PdfReader>> {
     match choice {
         PdfReaderChoice::InProcess => {
             let pdf_source = PdfiumTextSource::new(pdfium_library)?;
@@ -208,19 +207,14 @@ pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path) -> AppRes
             } else {
                 warn!(service = SERVICE, worker = %program.display(), "the PDF worker program is missing; imports will fail");
             }
-            let launcher = WorkerProgram::new(&program, pdfium_library, WorkerBudget::DESKTOP);
+            let launcher = WorkerProgram::new(&program, pdfium_library, WorkerBudget::DESKTOP, memory);
             Ok(Arc::new(IsolatedPdfReader::new(Arc::new(launcher), PdfLimits::DEFAULT)))
         }
     }
 }
 
 impl Storage {
-    pub fn open(
-        folders: &DesktopFolders,
-        pdf_source: Arc<dyn PdfReader>,
-        ffmpeg: Arc<dyn FfmpegLocator>,
-        memory: Arc<dyn AvailableMemory>,
-    ) -> AppResult<Self> {
+    pub fn open(folders: &DesktopFolders, pdf_source: Arc<dyn PdfReader>, ffmpeg: Arc<dyn FfmpegLocator>, memory: Arc<dyn MemoryProbe>) -> AppResult<Self> {
         let started = Instant::now();
         let audio_cache = FsAudioCache::open(&folders.cache, AUDIO_CACHE_MAX_MB * BYTES_PER_MB)?;
         info!(service = SERVICE, cache_max_mb = AUDIO_CACHE_MAX_MB, scan_ms = elapsed_ms(started), "Audio cache opened");
@@ -244,7 +238,7 @@ impl Storage {
     /// memory counts as enough.
     pub fn check_memory(&self, choice: &EngineChoice, freed_bytes: u64) -> Result<(), MemoryShortage> {
         let needed_bytes = choice.memory.needed_bytes;
-        let available = self.memory.available_bytes();
+        let available = self.memory.free_memory().map(|free| free.with_swap_bytes);
         info!(service = SERVICE, engine_id = choice.engine_id, needed_bytes, available_bytes = available, freed_bytes, "Memory before the speech engine");
         match available.map(|available| available + freed_bytes) {
             Some(available_bytes) if available_bytes < needed_bytes => Err(MemoryShortage { needed_bytes, available_bytes }),
@@ -457,7 +451,7 @@ pub fn start(
     folders: &DesktopFolders,
     pdf_source: Arc<dyn PdfReader>,
     ffmpeg: Arc<dyn FfmpegLocator>,
-    memory: Arc<dyn AvailableMemory>,
+    memory: Arc<dyn MemoryProbe>,
     engine: Option<&EngineChoice>,
 ) -> AppResult<Core> {
     let started = Instant::now();

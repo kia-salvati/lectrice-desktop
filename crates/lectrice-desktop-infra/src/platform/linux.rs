@@ -1,7 +1,6 @@
 //! Linux: the system ffmpeg on `PATH` (not shipped with the app), and the phone helper's adapters.
 
 pub mod firewall;
-pub mod memory;
 pub mod network;
 pub mod system;
 

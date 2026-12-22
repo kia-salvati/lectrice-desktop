@@ -1,15 +1,15 @@
-//! How much memory Windows still gives this process.
+//! How much memory Windows still gives this process and the ones it starts.
 
+use lectrice_domain::{FreeMemory, MemoryProbe};
 use tracing::warn;
-
-use crate::platform::memory::AvailableMemory;
 
 const SERVICE: &str = "windows_memory";
 
 pub struct WindowsMemory;
 
-impl AvailableMemory for WindowsMemory {
-    fn available_bytes(&self) -> Option<u64> {
-        lectrice_desktop_winmem::available_bytes().inspect_err(|error| warn!(service = SERVICE, error = %error, "Free memory unknown")).ok()
+impl MemoryProbe for WindowsMemory {
+    fn free_memory(&self) -> Option<FreeMemory> {
+        let available = lectrice_desktop_winmem::available().inspect_err(|error| warn!(service = SERVICE, error = %error, "Free memory unknown")).ok()?;
+        Some(FreeMemory { ram_bytes: available.ram_bytes.min(available.commit_bytes), with_swap_bytes: available.commit_bytes })
     }
 }
