@@ -2,21 +2,25 @@
 //! while a phone uses this computer asks first (the export continues on the next start, the phone on its own); only
 //! the app's page loads in the window. Quitting says goodbye to the phones before the engine goes.
 
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use lectrice_app::services::Services;
 use lectrice_app::{RequestContext, UseCase};
 use lectrice_desktop_infra::platform::notice::ActivationToken;
-use tauri::{AppHandle, Manager, Runtime, Url, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Url, Window, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tracing::{info, warn};
 
 use crate::MAIN_WINDOW;
 use crate::book_removal::BookRemoval;
+use crate::commands::opened::OPENED_FILES_EVENT;
 use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_watch::{ExportWatch, WindowFocus};
 use crate::keep_awake::ListeningWatch;
+use crate::open_files::OpenFiles;
 use crate::phone_helper::PhoneHelper;
 use crate::window_look::WindowLook;
 
@@ -50,6 +54,22 @@ pub fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Err(error) = window.unminimize().and_then(|()| window.set_focus()) {
         warn!(service = SERVICE, error = %error, "Cannot focus the window");
     }
+}
+
+/// Files given to a start of the app, the first or a later one. Looking at them can take a while (a drive that sleeps, a
+/// share), so it happens on a thread of its own; the page is told once they are there.
+pub fn open_files<R: Runtime>(app: &AppHandle<R>, arguments: Vec<OsString>, folder: PathBuf) {
+    if arguments.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if app.state::<Arc<OpenFiles>>().accept(arguments, &folder)
+            && let Err(error) = app.emit(OPENED_FILES_EVENT, ())
+        {
+            warn!(service = SERVICE, error = %error, "Cannot tell the window about opened files");
+        }
+    });
 }
 
 /// A pressed notification brings the window to the front.

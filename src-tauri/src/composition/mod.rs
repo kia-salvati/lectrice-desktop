@@ -561,7 +561,7 @@ fn engine_threads(logical_cpus: usize) -> u32 {
     u32::try_from(threads).unwrap_or(u32::MAX)
 }
 
-fn upload_max_bytes() -> usize {
+pub fn upload_max_bytes() -> usize {
     usize::try_from(UPLOAD_MAX_MB * BYTES_PER_MB).unwrap_or(usize::MAX)
 }
 

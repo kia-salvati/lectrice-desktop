@@ -23,7 +23,8 @@ impl Notice {
     }
 }
 
-fn one_line(text: &str) -> String {
+/// Whatever came from outside, as one line without characters that hide or turn text.
+pub fn one_line(text: &str) -> String {
     text.chars()
         .map(|character| if character.is_whitespace() { ' ' } else { character })
         .filter(|character| !is_disguising(*character))

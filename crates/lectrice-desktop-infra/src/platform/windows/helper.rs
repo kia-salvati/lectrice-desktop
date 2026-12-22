@@ -12,7 +12,7 @@
 use std::env;
 use std::fs;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Component, Path, Prefix};
 
 use tracing::warn;
 
@@ -23,6 +23,8 @@ const SERVICE: &str = "windows_key";
 const NETWORK_SERVICE: &str = "windows_network";
 const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
 const TEMP_EXTENSION: &str = "tmp";
+/// Shares Windows answers on without files behind them.
+const NOT_FILE_SHARES: [&str; 3] = ["pipe", "mailslot", "IPC$"];
 const ERROR_ACCESS_DENIED: i32 = 5;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 const ERROR_LOCK_VIOLATION: i32 = 33;
@@ -80,6 +82,22 @@ pub fn host_name() -> Option<String> {
 /// files just written, the search indexer, a backup. It passes within seconds.
 pub fn is_file_in_use(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_DIR_NOT_EMPTY))
+}
+
+/// Whether looking at `path` is harmless: a drive or a share, not a device (`\\.\…`) or a pipe of any computer, which Windows
+/// opens like a file.
+pub fn may_name_a_file(path: &Path) -> bool {
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+    match prefix.kind() {
+        Prefix::Disk(_) | Prefix::VerbatimDisk(_) => true,
+        Prefix::UNC(_, share) | Prefix::VerbatimUNC(_, share) => !NOT_FILE_SHARES.iter().any(|name| share.eq_ignore_ascii_case(name)),
+        _ => false,
+    }
+}
+
+/// For reading.
+pub fn open_without_waiting(path: &Path) -> io::Result<fs::File> {
+    fs::File::open(path)
 }
 
 /// `%LOCALAPPDATA%` is the user's own by its default ACL.

@@ -5,6 +5,7 @@ pub mod app_info;
 pub mod books;
 pub mod export;
 pub mod model;
+pub mod opened;
 pub mod phone_helper;
 pub mod window;
 
@@ -38,6 +39,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         model::model_activate,
         model::model_delete,
         model::model_setup_dismiss,
+        opened::take_opened_files,
+        opened::import_opened_file,
         phone_helper::phone_helper_status,
         phone_helper::phone_helper_set_enabled,
         phone_helper::phone_helper_pair_start,

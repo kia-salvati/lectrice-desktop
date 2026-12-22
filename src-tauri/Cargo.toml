@@ -26,6 +26,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 http-body-util = "=0.1.5"
 tokio = { workspace = true, features = ["sync"] }
 serde.workspace = true
+serde_json.workspace = true
 lectrice-link.workspace = true
 
 # Only to hand the window a notification's activation token. The version Tauri uses.
@@ -38,7 +39,6 @@ tauri-build = { version = "=2.7.3", features = [] }
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
-serde_json.workspace = true
 # The phone's side of the link, for the helper's end-to-end tests over loopback.
 lectrice-link = { workspace = true, features = ["client", "testing"] }
 tracing-subscriber.workspace = true

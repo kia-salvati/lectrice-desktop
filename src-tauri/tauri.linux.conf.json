@@ -7,11 +7,15 @@
     "linux": {
       "deb": {
         "depends": ["gstreamer1.0-plugins-good"],
-        "recommends": ["ffmpeg"]
+        "recommends": ["ffmpeg"],
+        "desktopTemplate": "linux/lectrice.desktop",
+        "files": { "/usr/share/applications/zz-lectrice-pdf.desktop": "linux/zz-lectrice-pdf.desktop" }
       },
       "rpm": {
         "depends": ["gstreamer1-plugins-good"],
-        "recommends": ["/usr/bin/ffmpeg"]
+        "recommends": ["/usr/bin/ffmpeg"],
+        "desktopTemplate": "linux/lectrice.desktop",
+        "files": { "/usr/share/applications/zz-lectrice-pdf.desktop": "linux/zz-lectrice-pdf.desktop" }
       },
       "appimage": {
         "bundleMediaFramework": true

@@ -20,6 +20,8 @@ const COMMANDS: &[&str] = &[
     "model_activate",
     "model_delete",
     "model_setup_dismiss",
+    "take_opened_files",
+    "import_opened_file",
     "phone_helper_status",
     "phone_helper_set_enabled",
     "phone_helper_pair_start",

@@ -1,0 +1,13 @@
+# Offers Lectrice under "Open with" for PDFs. Kept apart from the app's own entry because of its name: where nobody chose
+# a PDF app, GNOME and others take the first name of the list, and KDE the highest preference. So this one comes last.
+[Desktop Entry]
+Type=Application
+Name=Lectrice
+Comment=Reads PDFs aloud, locally
+Exec=lectrice %F
+Icon=lectrice
+Terminal=false
+StartupWMClass=lectrice
+NoDisplay=true
+MimeType=application/pdf;
+InitialPreference=0

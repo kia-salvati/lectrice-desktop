@@ -1,6 +1,6 @@
 //! Linux: memory from `/proc/meminfo`, the host name, and files only the user can read (mode 0600 in a 0700 folder).
 
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ const KIB: u64 = 1024;
 const PRIVATE_FILE_MODE: u32 = 0o600;
 const PRIVATE_DIR_MODE: u32 = 0o700;
 const TEMP_EXTENSION: &str = "tmp";
+/// From `<fcntl.h>`, the same on x86-64 and arm64.
+const O_NONBLOCK: i32 = 0o4000;
 
 pub struct ProcMemory {
     meminfo: PathBuf,
@@ -57,6 +59,16 @@ pub fn host_name() -> Option<String> {
 /// moment.
 pub fn is_file_in_use(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy | io::ErrorKind::DirectoryNotEmpty)
+}
+
+/// Whether looking at `path` is harmless. Linux tells devices and pipes apart without opening them.
+pub fn may_name_a_file(_path: &Path) -> bool {
+    true
+}
+
+/// For reading. A pipe that took a file's place would otherwise wait for someone to write into it.
+pub fn open_without_waiting(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path)
 }
 
 /// Creates the folder (and its parents) and makes it the user's only.

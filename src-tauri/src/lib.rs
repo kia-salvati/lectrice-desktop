@@ -10,12 +10,14 @@ pub mod export_files;
 pub mod export_watch;
 pub mod keep_awake;
 mod lifecycle;
+pub mod open_files;
 pub mod phone_helper;
 #[cfg(test)]
 mod test_support;
 pub mod voice_models;
 pub mod window_look;
 
+use std::ffi::OsString;
 use std::sync::Arc;
 
 use axum::http::HeaderValue;
@@ -40,6 +42,7 @@ use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
 use crate::keep_awake::{ListeningTimes, ListeningWatch};
 use crate::lifecycle::MainWindowFocus;
+use crate::open_files::OpenFiles;
 use crate::window_look::WindowLook;
 
 const SERVICE: &str = "shell";
@@ -51,7 +54,12 @@ const FAILED_START_CLOSING: &str = "Lectrice will close now.";
 /// The app without its context: plugins, the bridge, the commands, setup and the window events.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| lifecycle::focus_main_window(app)))
+        // Before the plugins: a second start can bring files while the first one is still starting.
+        .manage(Arc::new(OpenFiles::default()))
+        .plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
+            lifecycle::focus_main_window(app);
+            lifecycle::open_files(app, arguments.into_iter().skip(1).map(OsString::from).collect(), folder.into());
+        }))
         // Not whether it is shown: `setup` does that, once the window has its colours.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .plugin(tauri_plugin_dialog::init())
@@ -102,6 +110,7 @@ fn setup(app: &mut App) -> AppResult<()> {
     let folders = DesktopFolders::layout(&base_dirs(app)?);
     folders.create_all()?;
     app.manage(logging::init(&folders.logs)?);
+    lifecycle::open_files(app.handle(), std::env::args_os().skip(1).collect(), std::env::current_dir().unwrap_or_default());
     let version = app.package_info().version.to_string();
     info!(service = SERVICE, version, "Lectrice starting");
 

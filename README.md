@@ -12,6 +12,15 @@ cleans PDFs into a reading view and reads them aloud with the Kokoro voice.
 Status: beta (v0.2.0, core v0.4.0). Installers are on the [releases page](https://github.com/kia-salvati/lectrice-desktop/releases).
 Design notes: `docs/2026-10-24-desktop-spec.md` and `docs/2026-10-24-desktop-plan.md`.
 
+## Opening PDFs from the file manager
+
+The installed app is offered under "Open with" for PDFs, one or several at once. It never makes itself the app that opens
+PDFs by default; you can choose that yourself in your system. Uninstalling removes the entries.
+
+The AppImage isn't installed, so your system doesn't know it. If you added it to your menu (with AppImageLauncher, for
+example), pick it once under "Open with" → "Other application". From a terminal, give it full paths:
+`./Lectrice_….AppImage ~/Books/book.pdf`.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT),
