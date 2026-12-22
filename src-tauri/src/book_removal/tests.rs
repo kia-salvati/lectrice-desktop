@@ -67,7 +67,8 @@ fn save_book(library: &Path, id: &str) {
         toc: Vec::new(),
         blocks: vec![figure],
     };
-    let meta = DocumentMeta { added_at: at(1), last_opened_at: at(2), last_sentence_id: Some(SentenceId(READING_PLACE)) };
+    // As `meta.json` has it: the fields a newer core adds are optional there.
+    let meta: DocumentMeta = serde_json::from_value(json!({ "addedAt": at(1), "lastOpenedAt": at(2), "lastSentenceId": READING_PLACE })).unwrap();
     let repository = FsDocumentRepository::new(library);
     repository.save_image(&document.id, &picture).unwrap();
     repository.save(&document, PDF, &meta).unwrap();

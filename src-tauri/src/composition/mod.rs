@@ -424,6 +424,8 @@ pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> Ap
         hasher: Arc::new(Sha256ContentHasher),
         pdf_source: storage.pdf_source.clone(),
         figure_source: storage.pdf_source.clone(),
+        // Page pictures aren't wired on the desktop yet: they answer `PdfReaderMissing`.
+        page_source: None,
         cleaner: Arc::new(RuleBasedCleaner),
         splitter: Arc::new(SentencexSplitter),
         reader: storage.library.clone(),
