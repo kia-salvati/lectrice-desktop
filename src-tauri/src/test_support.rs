@@ -10,10 +10,9 @@ use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProb
 use lectrice_domain::{
     AppError, AppResult, Cancellation, Deadline, EncodedImage, ErrorName, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource,
 };
-use lectrice_infra::PdfReader;
 use tempfile::TempDir;
 
-use crate::composition::{self, Core, EngineChoice};
+use crate::composition::{self, Core, EngineChoice, PdfAccess};
 use crate::engine_host::EngineHost;
 
 #[cfg(target_os = "linux")]
@@ -22,7 +21,7 @@ const NATIVE_TARGET: &str = "linux-x64";
 const NATIVE_TARGET: &str = "win-x64";
 
 /// pdfium binds once per process, so every test shares one reader.
-static PDF_READER: OnceLock<Arc<dyn PdfReader>> = OnceLock::new();
+static PDF_READER: OnceLock<PdfAccess> = OnceLock::new();
 
 pub struct NoFfmpeg;
 
@@ -33,7 +32,7 @@ impl FfmpegLocator for NoFfmpeg {
 }
 
 /// `native/fetch.sh` puts it there.
-pub fn pdf_reader() -> Arc<dyn PdfReader> {
+pub fn pdf_reader() -> PdfAccess {
     PDF_READER
         .get_or_init(|| {
             let library =
@@ -73,7 +72,8 @@ impl PdfFigureSource for EndlessReader {
 pub fn endless_host(root: &TempDir) -> Arc<EngineHost> {
     let folders = folders(root);
     folders.create_all().unwrap();
-    let core = composition::start(&folders, Arc::new(EndlessReader), Arc::new(NoFfmpeg), FakeMemory::plenty(), None).unwrap();
+    let core =
+        composition::start(&folders, PdfAccess { reader: Arc::new(EndlessReader), pages: None }, Arc::new(NoFfmpeg), FakeMemory::plenty(), None).unwrap();
     Arc::new(EngineHost::new(core, None, HeaderValue::from_static(ORIGIN)))
 }
 

@@ -104,7 +104,7 @@ fn setup(app: &mut App) -> AppResult<()> {
     let resource_dir = app.path().resource_dir().map_err(path_error)?;
     let pdfium = lectrice_desktop_infra::native::pdfium_library(&resource_dir);
     let memory = platform::memory_probe();
-    let pdf_source = composition::open_pdf_reader(composition::PDF_READER, &pdfium, memory.clone())?;
+    let pdf = composition::open_pdf_reader(composition::PDF_READER, &pdfium, memory.clone())?;
     app.manage(LicenseBundle::new(&resource_dir));
     let model_folder = composition::open_model_folder(&folders)?;
     let dev_choice = composition::dev_engine_choice();
@@ -113,7 +113,7 @@ fn setup(app: &mut App) -> AppResult<()> {
         None => voice_models::startup_target(&model_folder.manifest, &model_folder.store, &model_folder.prefs),
     };
     let choice = dev_choice.or_else(|| target.as_ref().map(|target| target.choice.clone()));
-    let start = || composition::start(&folders, pdf_source, Arc::new(platform::ffmpeg_locator(&resource_dir)), memory, choice.as_ref());
+    let start = || composition::start(&folders, pdf, Arc::new(platform::ffmpeg_locator(&resource_dir)), memory, choice.as_ref());
     let core = if choice.is_some() { voice_models::marked_load(&model_folder.prefs, start) } else { start() }?;
     let origin = page_origin(app);
     let cors_origin = HeaderValue::from_str(&origin).map_err(|error| internal("the page origin is not a header value").with_source(error))?;

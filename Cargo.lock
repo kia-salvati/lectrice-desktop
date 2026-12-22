@@ -2686,6 +2686,8 @@ name = "lectrice-app"
 version = "0.4.0"
 dependencies = [
  "lectrice-domain",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 

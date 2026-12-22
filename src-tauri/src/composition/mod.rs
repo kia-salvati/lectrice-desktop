@@ -21,14 +21,16 @@ use lectrice_desktop_infra::models::{
 };
 use lectrice_desktop_infra::platform::helper::clean_computer_name;
 use lectrice_desktop_infra::platform::notice::NoticePressed;
-use lectrice_desktop_infra::{BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
+use lectrice_desktop_infra::{
+    BlamingPdfReader, BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter,
+};
 use lectrice_domain::cleaning::RuleBasedCleaner;
-use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, ExportRecordStore, MemoryProbe, SpeechEngine, VoiceId};
+use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, ExportRecordStore, MemoryProbe, PdfPageSource, SpeechEngine, VoiceId};
 use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_infra::{
-    CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, IsolatedPdfReader, KokoroSettings,
-    KokoroSpeechEngine, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
-    WavDecoder, WavEncoder,
+    CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces, IsolatedPdfReader,
+    KokoroSettings, KokoroSpeechEngine, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch,
+    SystemClock, WavDecoder, WavEncoder,
 };
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
@@ -192,10 +194,11 @@ pub struct Storage {
     /// The page's requests it may cancel.
     running: RunningRequests,
     audio_cache: Arc<FsAudioCache>,
-    pdf_source: Arc<dyn PdfReader>,
+    pdf: PdfAccess,
     voice_samples: Arc<FsVoiceSampleCache>,
     export_records: Arc<dyn ExportRecordStore>,
     export_changes: Arc<ExportChanges>,
+    waiting_places: Arc<FsWaitingPlaces>,
     exporter: Arc<SwappableExporter>,
     ffmpeg: Arc<dyn FfmpegLocator>,
     /// Where the exporter writes (the library folder).
@@ -219,15 +222,23 @@ pub enum PdfReaderChoice {
 /// What the app ships with. `InProcess` (and no worker in the bundles) is the build without the separate process.
 pub const PDF_READER: PdfReaderChoice = PdfReaderChoice::Worker;
 
+/// What reads the PDFs, and what draws their pages.
+#[derive(Clone)]
+pub struct PdfAccess {
+    pub reader: Arc<dyn PdfReader>,
+    /// `None` when PDFs are read in the app: a page is only drawn in the worker.
+    pub pages: Option<Arc<dyn PdfPageSource>>,
+}
+
 /// The reader `choice` names, opened once and handed to [`Storage::open`]. In process, pdfium can be bound only once
 /// (pdfium-render keeps the bindings in a global). A missing worker program is logged here and named on the first
 /// import (`PdfReaderMissing`); the app still starts. `memory` sizes each worker's budget.
-pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path, memory: Arc<dyn MemoryProbe>) -> AppResult<Arc<dyn PdfReader>> {
+pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path, memory: Arc<dyn MemoryProbe>) -> AppResult<PdfAccess> {
     match choice {
         PdfReaderChoice::InProcess => {
             let pdf_source = PdfiumTextSource::new(pdfium_library)?;
             info!(service = SERVICE, pdfium = %pdfium_library.display(), "PDF reader loaded in the app");
-            Ok(Arc::new(pdf_source))
+            Ok(PdfAccess { reader: Arc::new(pdf_source), pages: None })
         }
         PdfReaderChoice::Worker => {
             let program = WorkerProgram::beside_current_exe(PROGRAM_NAME)?;
@@ -237,13 +248,14 @@ pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path, memory: A
                 warn!(service = SERVICE, worker = %program.display(), "the PDF worker program is missing; imports will fail");
             }
             let launcher = WorkerProgram::new(&program, pdfium_library, WorkerBudget::DESKTOP, memory);
-            Ok(Arc::new(IsolatedPdfReader::new(Arc::new(launcher), PdfLimits::DEFAULT)))
+            let reader = Arc::new(BlamingPdfReader::new(IsolatedPdfReader::new(Arc::new(launcher), PdfLimits::DEFAULT)));
+            Ok(PdfAccess { reader: reader.clone(), pages: Some(reader) })
         }
     }
 }
 
 impl Storage {
-    pub fn open(folders: &DesktopFolders, pdf_source: Arc<dyn PdfReader>, ffmpeg: Arc<dyn FfmpegLocator>, memory: Arc<dyn MemoryProbe>) -> AppResult<Self> {
+    pub fn open(folders: &DesktopFolders, pdf: PdfAccess, ffmpeg: Arc<dyn FfmpegLocator>, memory: Arc<dyn MemoryProbe>) -> AppResult<Self> {
         let started = Instant::now();
         let audio_cache = FsAudioCache::open(&folders.cache, AUDIO_CACHE_MAX_MB * BYTES_PER_MB)?;
         info!(service = SERVICE, cache_max_mb = AUDIO_CACHE_MAX_MB, scan_ms = elapsed_ms(started), "Audio cache opened");
@@ -254,10 +266,11 @@ impl Storage {
             openings: Arc::default(),
             running: RunningRequests::default(),
             audio_cache: Arc::new(audio_cache),
-            pdf_source,
+            pdf,
             voice_samples: Arc::new(FsVoiceSampleCache::new(&folders.cache)),
             export_records: Arc::new(WatchedExportRecords::new(FsExportRecordStore::new(&folders.library), export_changes.clone())),
             export_changes,
+            waiting_places: Arc::new(FsWaitingPlaces::new(&folders.library)),
             exporter: Arc::new(SwappableExporter::new(exporter)),
             ffmpeg,
             export_dir: folders.library.clone(),
@@ -452,10 +465,9 @@ pub fn load_engine_unchecked(choice: &EngineChoice) -> EngineLoad {
 pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> AppResult<Services> {
     let adapters = Adapters {
         hasher: Arc::new(Sha256ContentHasher),
-        pdf_source: storage.pdf_source.clone(),
-        figure_source: storage.pdf_source.clone(),
-        // Page pictures aren't wired on the desktop yet: they answer `PdfReaderMissing`.
-        page_source: None,
+        pdf_source: storage.pdf.reader.clone(),
+        figure_source: storage.pdf.reader.clone(),
+        page_source: storage.pdf.pages.clone(),
         cleaner: Arc::new(RuleBasedCleaner),
         splitter: Arc::new(SentencexSplitter),
         reader: storage.library.clone(),
@@ -471,6 +483,7 @@ pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> Ap
         voice_samples: storage.voice_samples.clone(),
         exporter: storage.exporter.clone(),
         export_records: storage.export_records.clone(),
+        waiting_places: storage.waiting_places.clone(),
         time_stretch: Some(Arc::new(SonicTimeStretch)),
     };
     let read_ahead = ReadAheadSettings { read_ahead_minutes: READ_AHEAD_MINUTES, keep_minutes_per_document: KEEP_MINUTES_PER_DOCUMENT };
@@ -497,13 +510,13 @@ pub struct Core {
 /// a quit ended, and continues the exports a quit interrupted.
 pub fn start(
     folders: &DesktopFolders,
-    pdf_source: Arc<dyn PdfReader>,
+    pdf: PdfAccess,
     ffmpeg: Arc<dyn FfmpegLocator>,
     memory: Arc<dyn MemoryProbe>,
     engine: Option<&EngineChoice>,
 ) -> AppResult<Core> {
     let started = Instant::now();
-    let storage = Storage::open(folders, pdf_source, ffmpeg, memory)?;
+    let storage = Storage::open(folders, pdf, ffmpeg, memory)?;
     let engine = load_chosen_engine(&storage, engine);
     let services = assemble_services(&storage, engine.engine())?;
     purge_removed_at_start(&services)?;
