@@ -1,18 +1,10 @@
-//! What the phone helper asks of the OS: which network the computer is on, whether a
-//! firewall would block phones, the idle-sleep inhibitor, memory, and this computer's name. The per-OS adapters are
-//! in `linux/` and `windows/`; only the composition root picks them.
+//! What the phone helper asks of the OS: which network the computer is on, whether a firewall would block phones,
+//! memory, and this computer's name. The per-OS adapters are in `linux/` and `windows/`; only the composition root
+//! picks them.
 
 use std::net::Ipv4Addr;
 
-use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_link::limits::MAX_NAME_CHARS;
-use tracing::info;
-
-const SERVICE: &str = "sleep_inhibitor";
-const APP_NAME: &str = "Lectrice";
-/// The app identifier (`tauri.conf.json`).
-const APP_REVERSE_DOMAIN: &str = "app.lectrice.desktop";
-const SLEEP_REASON: &str = "Making speech for a phone";
 
 /// Starts the id of a network known by its default gateway's MAC address.
 pub const GATEWAY_ID_PREFIX: &str = "gw-";
@@ -43,41 +35,6 @@ pub enum FirewallNotice {
 pub trait FirewallCheck: Send + Sync {
     /// Runs OS tools (tens of milliseconds): call it when the helper starts listening, not on every status.
     fn check(&self, port: u16, interface: &str, first_listen: bool) -> Option<FirewallNotice>;
-}
-
-/// While held, the computer doesn't go to sleep by itself (idle only: the display may still turn off, and a sleep
-/// the user asks for is never blocked).
-pub struct SleepHold {
-    _held: Box<dyn Send>,
-}
-
-impl SleepHold {
-    pub fn new(held: impl Send + 'static) -> Self {
-        Self { _held: Box::new(held) }
-    }
-}
-
-pub trait SleepInhibitor: Send + Sync {
-    fn hold(&self) -> AppResult<SleepHold>;
-}
-
-/// `keepawake`: logind's idle inhibitor on Linux, `SetThreadExecutionState` on Windows.
-pub struct KeepAwakeInhibitor;
-
-impl SleepInhibitor for KeepAwakeInhibitor {
-    fn hold(&self) -> AppResult<SleepHold> {
-        let awake = keepawake::Builder::default()
-            .idle(true)
-            .display(false)
-            .sleep(false)
-            .app_name(APP_NAME)
-            .app_reverse_domain(APP_REVERSE_DOMAIN)
-            .reason(SLEEP_REASON)
-            .create()
-            .map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot keep the computer awake").with_source(error))?;
-        info!(service = SERVICE, "Idle sleep held");
-        Ok(SleepHold::new(awake))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,7 +73,7 @@ pub fn typed_computer_name(typed: &str) -> Option<String> {
 }
 
 /// Control characters, bidi overrides and marks, zero-width characters.
-fn is_disguising(character: char) -> bool {
+pub(super) fn is_disguising(character: char) -> bool {
     character.is_control() || matches!(character, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 

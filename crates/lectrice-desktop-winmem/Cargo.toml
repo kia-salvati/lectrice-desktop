@@ -1,6 +1,6 @@
 [package]
 name = "lectrice-desktop-winmem"
-description = "Windows only: how much memory this process can still get. One of the three crates here that call Win32 directly."
+description = "Windows only: how much memory this process can still get. One of the four crates here that call Win32 directly."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

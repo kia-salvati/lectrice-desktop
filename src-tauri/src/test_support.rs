@@ -1,12 +1,15 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
+use lectrice_desktop_infra::platform::power::{AwakeReason, SleepHold, SleepInhibitor};
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
-use lectrice_domain::{AppResult, Cancellation, Deadline, EncodedImage, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource};
+use lectrice_domain::{
+    AppError, AppResult, Cancellation, Deadline, EncodedImage, ErrorName, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource,
+};
 use lectrice_infra::PdfReader;
 use tempfile::TempDir;
 
@@ -77,6 +80,44 @@ pub fn endless_host(root: &TempDir) -> Arc<EngineHost> {
 pub fn folders(root: &TempDir) -> DesktopFolders {
     let local_data = root.path().join("data");
     DesktopFolders::layout(&BaseDirs { logs: local_data.join("logs"), local_data, cache: root.path().join("cache") })
+}
+
+/// Counts the holds that exist.
+#[derive(Default)]
+pub struct FakeSleep {
+    held: Arc<AtomicUsize>,
+    asked: AtomicUsize,
+    /// A system without such a service.
+    pub missing: AtomicBool,
+}
+
+struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl FakeSleep {
+    pub fn held(&self) -> usize {
+        self.held.load(Ordering::SeqCst)
+    }
+
+    pub fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+impl SleepInhibitor for FakeSleep {
+    fn hold(&self, _reason: AwakeReason) -> AppResult<SleepHold> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        if self.missing.load(Ordering::SeqCst) {
+            return Err(AppError::new(ErrorName::Internal));
+        }
+        self.held.fetch_add(1, Ordering::SeqCst);
+        Ok(SleepHold::new(Held(self.held.clone())))
+    }
 }
 
 /// Says the number it holds.

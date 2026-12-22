@@ -20,9 +20,10 @@ use lectrice_desktop_infra::models::{
     Bundle, BundleStore, DiskFreeSpace, HttpModelSource, HttpSettings, InstallerSettings, Manifest, ModelVariant, PrefsStore,
 };
 use lectrice_desktop_infra::platform::helper::clean_computer_name;
+use lectrice_desktop_infra::platform::notice::NoticePressed;
 use lectrice_desktop_infra::{BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
 use lectrice_domain::cleaning::RuleBasedCleaner;
-use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, MemoryProbe, SpeechEngine, VoiceId};
+use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, ExportRecordStore, MemoryProbe, SpeechEngine, VoiceId};
 use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_infra::{
     CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, IsolatedPdfReader, KokoroSettings,
@@ -33,6 +34,7 @@ use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
+use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, POWER_CHECK, WatchedExportRecords, WindowFocus};
 use crate::phone_helper::{
     self, BundleEngineLoader, BundleEngineTraits, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps, HelperTimings, PhoneHelper,
     PhoneHelperDeps, PhoneModelDownloads,
@@ -135,6 +137,27 @@ pub fn phone_helper(
     Ok(helper)
 }
 
+/// Keeps the computer awake for exports and tells about the ones that end. `pressed`: a notice was pressed.
+pub fn export_watch(
+    engine: Arc<EngineHost>,
+    window: Arc<dyn WindowFocus>,
+    sink: Arc<dyn AwakeSink>,
+    pressed: NoticePressed,
+    app_id: &str,
+) -> AppResult<Arc<ExportWatch>> {
+    let changes = engine.storage().export_changes().clone();
+    ExportWatch::start(ExportWatchDeps {
+        exports: engine,
+        changes,
+        sleep: platform::sleep_inhibitor(),
+        power: platform::power_source(),
+        notifier: platform::notifier(app_id, pressed),
+        window,
+        sink,
+        power_check: POWER_CHECK,
+    })
+}
+
 impl EngineLender for EngineHost {
     fn lend(&self) -> Lendable {
         EngineHost::lend(self)
@@ -171,7 +194,8 @@ pub struct Storage {
     audio_cache: Arc<FsAudioCache>,
     pdf_source: Arc<dyn PdfReader>,
     voice_samples: Arc<FsVoiceSampleCache>,
-    export_records: Arc<FsExportRecordStore>,
+    export_records: Arc<dyn ExportRecordStore>,
+    export_changes: Arc<ExportChanges>,
     exporter: Arc<SwappableExporter>,
     ffmpeg: Arc<dyn FfmpegLocator>,
     /// Where the exporter writes (the library folder).
@@ -224,6 +248,7 @@ impl Storage {
         let audio_cache = FsAudioCache::open(&folders.cache, AUDIO_CACHE_MAX_MB * BYTES_PER_MB)?;
         info!(service = SERVICE, cache_max_mb = AUDIO_CACHE_MAX_MB, scan_ms = elapsed_ms(started), "Audio cache opened");
         let (exporter, export_problem) = open_exporter(&folders.library, ffmpeg.as_ref())?;
+        let export_changes = Arc::<ExportChanges>::default();
         Ok(Self {
             library: Arc::new(CachedLibrary::new(Arc::new(FsDocumentRepository::new(&folders.library)), DOCUMENT_CACHE_CAPACITY)),
             openings: Arc::default(),
@@ -231,7 +256,8 @@ impl Storage {
             audio_cache: Arc::new(audio_cache),
             pdf_source,
             voice_samples: Arc::new(FsVoiceSampleCache::new(&folders.cache)),
-            export_records: Arc::new(FsExportRecordStore::new(&folders.library)),
+            export_records: Arc::new(WatchedExportRecords::new(FsExportRecordStore::new(&folders.library), export_changes.clone())),
+            export_changes,
             exporter: Arc::new(SwappableExporter::new(exporter)),
             ffmpeg,
             export_dir: folders.library.clone(),
@@ -259,6 +285,10 @@ impl Storage {
 
     pub fn running(&self) -> RunningRequests {
         self.running.clone()
+    }
+
+    pub fn export_changes(&self) -> &Arc<ExportChanges> {
+        &self.export_changes
     }
 
     pub fn cpu_gate(&self) -> &Arc<CpuGate> {

@@ -16,6 +16,7 @@
     "allow-export-save-as",
     "allow-export-reveal",
     "allow-export-availability",
+    "allow-export-awake",
     "allow-model-status",
     "allow-model-download-start",
     "allow-model-download-pause",

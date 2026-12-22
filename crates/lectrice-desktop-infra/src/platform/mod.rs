@@ -4,6 +4,8 @@ pub mod adapters;
 pub mod helper;
 #[cfg(target_os = "linux")]
 pub mod linux;
+pub mod notice;
+pub mod power;
 #[cfg(target_os = "windows")]
 pub mod windows;
 

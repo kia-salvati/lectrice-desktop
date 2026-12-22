@@ -1,8 +1,11 @@
 //! Windows: the `ffmpeg.exe` the installer ships in `<resources>/native/` (our LGPL build, checked against its pin in
-//! `native/SHA256SUMS` before bundling; not hashed again at each start). Also the phone helper's adapters.
+//! `native/SHA256SUMS` before bundling; not hashed again at each start). Also the phone helper's adapters, power and
+//! notifications.
 
 pub mod helper;
 pub mod memory;
+pub mod notifications;
+pub mod power;
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};

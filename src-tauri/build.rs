@@ -11,6 +11,7 @@ const COMMANDS: &[&str] = &[
     "export_save_as",
     "export_reveal",
     "export_availability",
+    "export_awake",
     "model_status",
     "model_download_start",
     "model_download_pause",

@@ -8,7 +8,6 @@ use std::sync::{Condvar, Mutex, OnceLock};
 
 use lectrice_app::speech::{SpeechPriority, SynthesisGate};
 use lectrice_desktop_infra::CpuGateTurns;
-use lectrice_desktop_infra::platform::helper::SleepHold;
 use lectrice_domain::{Audio, SpeechEngine, SpeechRequest, Voice, VoiceId};
 use lectrice_infra::SystemClock;
 use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
@@ -18,6 +17,7 @@ use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make
 use tempfile::TempDir;
 
 use super::*;
+use crate::test_support::FakeSleep;
 
 const ENGINE_ID: &str = "kokoro-v1.0-lectrice-fast-v1";
 const MISSING_ENGINE_ID: &str = "kokoro-v1.0";
@@ -203,26 +203,6 @@ struct OpenFirewall;
 impl FirewallCheck for OpenFirewall {
     fn check(&self, _port: u16, _interface: &str, _first_listen: bool) -> Option<FirewallNotice> {
         None
-    }
-}
-
-#[derive(Default)]
-struct FakeSleep {
-    held: Arc<AtomicUsize>,
-}
-
-struct Held(Arc<AtomicUsize>);
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-impl SleepInhibitor for FakeSleep {
-    fn hold(&self) -> AppResult<SleepHold> {
-        self.held.fetch_add(1, Ordering::SeqCst);
-        Ok(SleepHold::new(Held(self.held.clone())))
     }
 }
 
@@ -430,7 +410,7 @@ fn a_paired_phone_gets_all_100_clips() {
     }
     clips.sort_unstable();
     assert_eq!(clips, (1..=100).collect::<Vec<_>>());
-    assert_eq!(desk.sleep.held.load(Ordering::SeqCst), 1, "idle sleep held while making");
+    assert_eq!(desk.sleep.held(), 1, "idle sleep held while making");
     assert!(wait_until(|| !desk.helper.holds_sleep()), "and let go after the queue emptied");
 
     session.close(ByeReason::Idle);

@@ -6,13 +6,16 @@ use std::sync::Arc;
 
 use lectrice_app::services::Services;
 use lectrice_app::{RequestContext, UseCase};
+use lectrice_desktop_infra::platform::notice::ActivationToken;
 use tauri::{AppHandle, Manager, Runtime, Url, Window, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tracing::{info, warn};
 
 use crate::MAIN_WINDOW;
 use crate::book_removal::BookRemoval;
+use crate::composition::platform;
 use crate::engine_host::EngineHost;
+use crate::export_watch::{ExportWatch, WindowFocus};
 use crate::phone_helper::PhoneHelper;
 
 const SERVICE: &str = "lifecycle";
@@ -44,6 +47,30 @@ pub fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else { return };
     if let Err(error) = window.unminimize().and_then(|()| window.set_focus()) {
         warn!(service = SERVICE, error = %error, "Cannot focus the window");
+    }
+}
+
+/// A pressed notification brings the window to the front.
+pub fn notice_pressed<R: Runtime>(app: &AppHandle<R>, token: Option<ActivationToken>) {
+    let handle = app.clone();
+    let raise = move || {
+        if let (Some(window), Some(token)) = (handle.get_webview_window(MAIN_WINDOW), &token) {
+            platform::allow_activation(&window, token);
+        }
+        focus_main_window(&handle);
+    };
+    if let Err(error) = app.run_on_main_thread(raise) {
+        warn!(service = SERVICE, error = %error, "Cannot bring the window to the front");
+    }
+}
+
+pub struct MainWindowFocus<R: Runtime> {
+    pub app: AppHandle<R>,
+}
+
+impl<R: Runtime> WindowFocus for MainWindowFocus<R> {
+    fn is_in_front(&self) -> bool {
+        self.app.get_webview_window(MAIN_WINDOW).is_some_and(|window| window.is_focused().unwrap_or(false))
     }
 }
 
@@ -79,11 +106,14 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
         });
 }
 
-/// Exits once the phones were told and the core is shut down: a process that exits while the engine speaks is
-/// aborted by the engine's runtime. A book removed seconds ago is deleted first; if that fails, the next start does it.
-/// Off the main thread, so the window stays responsive meanwhile.
+/// Exits once sleep is allowed again, the phones were told and the core is shut down: a process that exits while the
+/// engine speaks is aborted by the engine's runtime. A book removed seconds ago is deleted first; if that fails, the
+/// next start does it. Off the main thread, so the window stays responsive meanwhile.
 fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookRemoval>, helper: Option<Arc<PhoneHelper>>) {
     std::thread::spawn(move || {
+        if let Some(watch) = app.try_state::<Arc<ExportWatch>>() {
+            watch.stop();
+        }
         if let Some(helper) = helper {
             helper.quit();
         }

@@ -28,6 +28,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         export::export_save_as,
         export::export_reveal,
         export::export_availability,
+        export::export_awake,
         model::model_status,
         model::model_download_start,
         model::model_download_pause,

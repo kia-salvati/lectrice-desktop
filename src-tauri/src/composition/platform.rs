@@ -5,8 +5,11 @@ use std::sync::Arc;
 
 use lectrice_desktop_infra::FfmpegLocator;
 use lectrice_desktop_infra::link::MdnsAdvertiser;
-use lectrice_desktop_infra::platform::helper::{KeepAwakeInhibitor, SystemMemory};
+use lectrice_desktop_infra::platform::helper::SystemMemory;
+use lectrice_desktop_infra::platform::notice::{ActivationToken, NoticePressed, Notifier};
+use lectrice_desktop_infra::platform::power::{PowerSource, SleepInhibitor};
 use lectrice_domain::MemoryProbe;
+use tauri::{Runtime, WebviewWindow};
 
 use crate::phone_helper::HelperPlatform;
 
@@ -34,7 +37,7 @@ pub fn helper_platform() -> HelperPlatform {
     HelperPlatform {
         network: Arc::new(ProcNetworkIdentity::new()),
         firewall: Arc::new(LinuxFirewall::new()),
-        sleep: Arc::new(KeepAwakeInhibitor),
+        sleep: sleep_inhibitor(),
         advertiser: Arc::new(MdnsAdvertiser),
     }
 }
@@ -45,10 +48,56 @@ pub fn helper_platform() -> HelperPlatform {
     HelperPlatform {
         network: Arc::new(GatewayNetworkIdentity),
         firewall: Arc::new(WindowsFirewall),
-        sleep: Arc::new(KeepAwakeInhibitor),
+        sleep: sleep_inhibitor(),
         advertiser: Arc::new(MdnsAdvertiser),
     }
 }
+
+#[cfg(target_os = "linux")]
+pub fn sleep_inhibitor() -> Arc<dyn SleepInhibitor> {
+    Arc::new(lectrice_desktop_infra::platform::linux::power::DesktopSleepInhibitor)
+}
+
+#[cfg(target_os = "windows")]
+pub fn sleep_inhibitor() -> Arc<dyn SleepInhibitor> {
+    Arc::new(lectrice_desktop_infra::platform::windows::power::PowerRequestInhibitor)
+}
+
+#[cfg(target_os = "linux")]
+pub fn power_source() -> Arc<dyn PowerSource> {
+    Arc::new(lectrice_desktop_infra::platform::linux::power::SysfsPower::new())
+}
+
+#[cfg(target_os = "windows")]
+pub fn power_source() -> Arc<dyn PowerSource> {
+    Arc::new(lectrice_desktop_infra::platform::windows::power::WindowsPower)
+}
+
+/// `app_id`: the identifier in `tauri.conf.json`, by which Windows knows an installed app.
+#[cfg(target_os = "linux")]
+pub fn notifier(_app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
+    Arc::new(lectrice_desktop_infra::platform::linux::notifications::DesktopNotifier::new(pressed))
+}
+
+#[cfg(target_os = "windows")]
+pub fn notifier(app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
+    Arc::new(lectrice_desktop_infra::platform::windows::notifications::ToastNotifier::new(app_id, pressed))
+}
+
+/// Lets the window use the press on a notice to come to the front; without it Wayland only marks the window. Call it on
+/// the main thread.
+#[cfg(target_os = "linux")]
+pub fn allow_activation<R: Runtime>(window: &WebviewWindow<R>, token: &ActivationToken) {
+    use gtk::prelude::GtkWindowExt;
+    match window.gtk_window() {
+        Ok(window) => window.set_startup_id(&token.0),
+        Err(error) => tracing::warn!(service = "platform", error = %error, "Cannot use the activation token"),
+    }
+}
+
+/// Windows lets the program whose notification was pressed come to the front.
+#[cfg(target_os = "windows")]
+pub fn allow_activation<R: Runtime>(_window: &WebviewWindow<R>, _token: &ActivationToken) {}
 
 #[cfg(target_os = "linux")]
 pub fn system_memory() -> Arc<dyn SystemMemory> {

@@ -20,9 +20,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use lectrice_desktop_infra::link::{Advertisement, Advertiser, Advertising, FsIdentityStore, FsPeerStore, HelperSettings, HelperSettingsStore};
 use lectrice_desktop_infra::models::Manifest;
-use lectrice_desktop_infra::platform::helper::{
-    CurrentNetwork, FirewallCheck, FirewallNotice, NetworkIdentity, SleepHold, SleepInhibitor, typed_computer_name,
-};
+use lectrice_desktop_infra::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, NetworkIdentity, typed_computer_name};
+use lectrice_desktop_infra::platform::power::{AwakeReason, SleepHold, SleepInhibitor};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_link::limits::Timing;
 use lectrice_link::server::{CpuGate, EngineProvider, Server, ServerConfig, ServerDeps, ServerEvent, ServerObserver};
@@ -615,7 +614,7 @@ impl PhoneHelper {
         if busy && !state.busy {
             state.idle_since = None;
             if state.sleep.is_none() {
-                match self.platform.sleep.hold() {
+                match self.platform.sleep.hold(AwakeReason::PhoneSpeech) {
                     Ok(hold) => state.sleep = Some(hold),
                     Err(error) => warn!(service = SERVICE, error = %error, "Cannot hold off idle sleep"),
                 }

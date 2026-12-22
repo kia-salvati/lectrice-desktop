@@ -28,6 +28,10 @@ tokio = { workspace = true, features = ["sync"] }
 serde.workspace = true
 lectrice-link.workspace = true
 
+# Only to hand the window a notification's activation token. The version Tauri uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.18.2"
+
 [build-dependencies]
 tauri-build = { version = "=2.7.3", features = [] }
 

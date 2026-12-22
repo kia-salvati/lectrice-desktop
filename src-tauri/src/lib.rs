@@ -7,6 +7,7 @@ mod commands;
 pub mod composition;
 pub mod engine_host;
 pub mod export_files;
+pub mod export_watch;
 mod lifecycle;
 pub mod phone_helper;
 #[cfg(test)]
@@ -25,11 +26,13 @@ use tracing::{error, info};
 
 use crate::book_removal::BookRemoval;
 use crate::bridge::Bridge;
+use crate::commands::export::ExportAwakeEvents;
 use crate::commands::model::EventSink;
 use crate::commands::phone_helper::PhoneHelperEvents;
 use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
+use crate::lifecycle::MainWindowFocus;
 
 const SERVICE: &str = "shell";
 const MAIN_WINDOW: &str = "main";
@@ -120,6 +123,11 @@ fn setup(app: &mut App) -> AppResult<()> {
     let phone_events = Arc::new(PhoneHelperEvents { app: app.handle().clone() });
     app.manage(composition::phone_helper(&folders, engine.clone(), models.clone(), bundle_store, manifest, phone_events, &version)?);
     app.manage(models);
+    let handle = app.handle().clone();
+    let window_focus = Arc::new(MainWindowFocus { app: handle.clone() });
+    let awake_events = Arc::new(ExportAwakeEvents { app: handle.clone() });
+    let notice_pressed = Arc::new(move |token| lifecycle::notice_pressed(&handle, token));
+    app.manage(composition::export_watch(engine.clone(), window_focus, awake_events, notice_pressed, &app.config().identifier)?);
     app.manage(engine);
 
     let window = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW).ok_or_else(|| internal("no main window in the config"))?;

@@ -1,6 +1,6 @@
 [package]
 name = "lectrice-desktop-winnet"
-description = "Windows only: the network adapters and a neighbour's MAC address, read through the IP Helper API. One of the three crates here that call Win32 directly."
+description = "Windows only: the network adapters and a neighbour's MAC address, read through the IP Helper API. One of the four crates here that call Win32 directly."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
