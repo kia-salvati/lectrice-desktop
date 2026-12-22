@@ -116,6 +116,7 @@ impl Pairing {
 pub struct ModelRequest {
     pub bundle_id: String,
     pub display_name: String,
+    pub model_name: String,
     pub download_bytes: u64,
     pub phone_name: String,
 }
@@ -248,6 +249,7 @@ mod tests {
             model_request: Some(ModelRequest {
                 bundle_id: "kokoro-en-v1_0-fast".into(),
                 display_name: "Fast".into(),
+                model_name: "Test Model v1".into(),
                 download_bytes: 140_395_500,
                 phone_name: "Galaxy S10+".into(),
             }),
@@ -267,7 +269,7 @@ mod tests {
                 "network": { "kind": "allowed", "name": null },
                 "phones": [{ "peerId": "0123456789abcdef", "name": "Galaxy S10+", "state": "offline", "lastSeenAt": "2023-11-14T22:13:20+00:00" }],
                 "pairing": { "kind": "none" },
-                "modelRequest": { "bundleId": "kokoro-en-v1_0-fast", "displayName": "Fast", "downloadBytes": 140_395_500, "phoneName": "Galaxy S10+" },
+                "modelRequest": { "bundleId": "kokoro-en-v1_0-fast", "displayName": "Fast", "modelName": "Test Model v1", "downloadBytes": 140_395_500, "phoneName": "Galaxy S10+" },
                 "versionMismatch": { "update": "phone", "phoneName": "Galaxy S10+" },
                 "downloadVoicesForPhone": false,
                 "port": 47878

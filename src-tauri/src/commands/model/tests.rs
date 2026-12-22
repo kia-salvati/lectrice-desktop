@@ -45,6 +45,8 @@ fn the_status_has_bundles_engine_and_download() {
                 "id": "kokoro-en-v1_0-fast",
                 "variant": "fast",
                 "name": "Fast",
+                "modelName": "Kokoro 82M v1.0",
+                "buildName": "Lectrice build, runs partly in 8-bit",
                 "archiveName": "kokoro-lectrice-q8-multi-lang-v1_0.tar.bz2",
                 "downloadBytes": 140_395_500,
                 "installedBytes": 169_233_154,
@@ -72,6 +74,26 @@ fn the_status_has_bundles_engine_and_download() {
             "setupDismissed": false
         })
     );
+}
+
+#[test]
+fn every_bundle_reaches_the_page_with_its_model_and_build_name() {
+    for bundle in Manifest::builtin().unwrap().bundles {
+        let (model_name, build_name) = (bundle.model_name.clone(), bundle.build_name.clone());
+
+        let dto = BundleDto::from(BundleOverview {
+            bundle,
+            installed: false,
+            active: false,
+            partial_bytes: 0,
+            needed_bytes: 0,
+            exports: Vec::new(),
+            voice_count: 28,
+        });
+
+        let sent = serde_json::to_value(dto).unwrap();
+        assert_eq!((&sent["modelName"], &sent["buildName"]), (&json!(model_name), &json!(build_name)));
+    }
 }
 
 #[test]

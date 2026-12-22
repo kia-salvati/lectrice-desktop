@@ -615,8 +615,8 @@ fn a_missing_model_and_an_older_computer_show_in_the_status() {
     assert!(wait_until(|| desk.helper.status().model_request.is_some()));
     let request = desk.helper.status().model_request.unwrap();
     assert_eq!(
-        (request.bundle_id.as_str(), request.display_name.as_str(), request.download_bytes, request.phone_name.as_str()),
-        (MISSING_BUNDLE_ID, "Full quality", 349_906_910, PHONE_NAME)
+        (request.bundle_id.as_str(), request.display_name.as_str(), request.model_name.as_str(), request.download_bytes, request.phone_name.as_str()),
+        (MISSING_BUNDLE_ID, "Full quality", "Kokoro 82M v1.0", 349_906_910, PHONE_NAME)
     );
     desk.helper.dismiss_model_request();
     let _ = session.open(open_request(MISSING_ENGINE_ID, REVISION), WAIT);

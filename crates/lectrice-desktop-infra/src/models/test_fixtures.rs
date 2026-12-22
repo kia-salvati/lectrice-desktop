@@ -130,6 +130,8 @@ pub fn manifest_for(archive: &[u8]) -> Manifest {
         id: BUNDLE_ID.into(),
         variant: ModelVariant::Fp32,
         name: "Fake".into(),
+        model_name: "Test Model v1".into(),
+        build_name: "original".into(),
         engine_id: ENGINE_ID.into(),
         archive_name: ARCHIVE_FILE.into(),
         url: URL.into(),

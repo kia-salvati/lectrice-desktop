@@ -30,6 +30,10 @@ pub struct Bundle {
     pub variant: ModelVariant,
     /// The name the UI shows ("Full quality").
     pub name: String,
+    /// The model itself, shown under the name ("Kokoro 82M v1.0").
+    pub model_name: String,
+    /// Which build of that model it is ("original, 32-bit").
+    pub build_name: String,
     /// What the engine reports for this bundle: the key of its cached clips and of its exports, so models never mix.
     pub engine_id: String,
     pub archive_name: String,
@@ -122,6 +126,17 @@ mod tests {
             assert!(bundle.url.ends_with(&bundle.archive_name));
             let same_ids = manifest.bundles.iter().filter(|other| other.id == bundle.id || other.engine_id == bundle.engine_id).count();
             assert_eq!(same_ids, 1, "{}", bundle.id);
+        }
+    }
+
+    #[test]
+    fn every_bundle_says_which_model_and_build_it_is() {
+        let manifest = Manifest::builtin().unwrap();
+
+        for bundle in &manifest.bundles {
+            assert!(!bundle.model_name.is_empty() && !bundle.build_name.is_empty(), "{}", bundle.id);
+            let same_line = manifest.bundles.iter().filter(|other| (&other.model_name, &other.build_name) == (&bundle.model_name, &bundle.build_name)).count();
+            assert_eq!(same_line, 1, "{}", bundle.id);
         }
     }
 

@@ -594,6 +594,7 @@ impl PhoneHelper {
                     state.model_request = Some(ModelRequest {
                         bundle_id: bundle.id.clone(),
                         display_name: bundle.name.clone(),
+                        model_name: bundle.model_name.clone(),
                         download_bytes: bundle.archive_bytes,
                         phone_name,
                     });

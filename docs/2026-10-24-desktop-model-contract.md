@@ -24,6 +24,8 @@ interface BundleStatus {
   id: BundleId;
   variant: 'fast' | 'fp32' | 'small' | 'int8';
   name: string;                 // "Fast" | "Full quality" | "Small" | "Smaller (old)"
+  modelName: string;            // the model itself: "Kokoro 82M v1.0"
+  buildName: string;            // which build of it: "original, 32-bit"
   archiveName: string;          // the file to pick for "Import from file…"
   downloadBytes: number;        // 140 395 500 | 349 906 910 | 140 366 606 | 132 303 094
   installedBytes: number;       // 169 233 154 | 384 089 462 | 169 078 421 | 172 732 662 (on disk once installed)
