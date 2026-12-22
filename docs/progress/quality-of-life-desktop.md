@@ -124,6 +124,21 @@ failed once in a full run on the busy machine; nothing here touches it.
 
 `page_source` of the core is `None` here: page pictures (feature 7) aren't wired on the desktop yet.
 
+## Awake while listening: the contract with the page (2026-12-23)
+
+Settings → Reading: "Keep the computer awake while listening", "Only while it is plugged in.", on at first (spec §12).
+The page keeps the switch and says two things; plug, hold and release are the shell's part.
+
+**Command `listening_state({ playing: boolean, stayAwake: boolean })`**, answers nothing.
+- `playing`: the person wants to hear the book: also while a sentence's audio is being prepared and between two
+  sentences. False when paused, at the end of the book, after the sleep timer, after a failure, and when the book is closed.
+- `stayAwake`: the switch.
+- Send it **at once when either changes**, and **again every 20 s while `playing` is true**. A page that says nothing
+  for 90 s counts as gone: that is how the hold ends when the page's process dies or hangs. A reload ends it at once.
+- No care for short gaps is needed: after `playing: false` the shell waits 5 s before it lets go. The switch turned off
+  lets go at once.
+- An export's hold is separate; nothing here changes it.
+
 ## D2: PDFs opened from outside: the contract with the page (2026-12-23)
 
 "Open with Lectrice" reaches the shell as arguments, of the first start or of a second one. The shell checks them,
