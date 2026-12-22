@@ -100,7 +100,8 @@ impl EngineHost {
             EngineLoad::Loaded(_) => EngineStatus::Ready { bundle_id },
             EngineLoad::Failed(failure) => EngineStatus::Failed { bundle_id, error: failure.error.primary(), shortage: failure.shortage },
         };
-        let bridge = Arc::new(Bridge::new(lectrice_api::app::build_app(composition::app_state(services.clone()), origin.clone())));
+        let app = lectrice_api::app::build_app(composition::app_state(services.clone(), storage.running()), origin.clone());
+        let bridge = Arc::new(Bridge::new(app).with_cancels(lectrice_api::app::build_cancel_app(storage.running(), origin.clone())));
         Self {
             storage,
             services: RwLock::new(Some(services)),
@@ -205,7 +206,7 @@ impl EngineHost {
             }
         };
         if let Some(services) = &services {
-            gate.set(lectrice_api::app::build_app(composition::app_state(services.clone()), self.origin.clone()));
+            gate.set(lectrice_api::app::build_app(composition::app_state(services.clone(), self.storage.running()), self.origin.clone()));
         }
         *self.services.write().unwrap_or_else(PoisonError::into_inner) = services.clone();
         drop(gate);
@@ -244,11 +245,13 @@ impl EngineHost {
         }
     }
 
-    /// Before the app quits: the exports are paused by the system (the next start resumes them) and the services let
+    /// Before the app quits: an import under way is cancelled, the exports are paused by the system (the next start resumes them) and the services let
     /// go, so the engine's threads have ended before the process does (exiting while the engine speaks aborts the
     /// process). The page's requests find no routes afterwards. Blocks for the sentence being spoken: call it off the
     /// main thread and outside async code.
     pub fn shut_down(&self) {
+        // First: a reload under way waits for them, too.
+        self.storage.openings().stop();
         let _one_at_a_time = lock(&self.reloads);
         let leaving = self.stop_lending(false);
         drop(self.retire(PauseReason::System));

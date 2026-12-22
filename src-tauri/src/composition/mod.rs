@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use lectrice_api::running::RunningRequests;
 use lectrice_api::state::AppState;
+use lectrice_app::documents::Openings;
 use lectrice_app::exports::ExportSettings;
-use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with, purge_removed_at_start};
+use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with, delete_unfinished_at_start, purge_removed_at_start};
 use lectrice_app::speech::ReadAheadSettings;
 use lectrice_app::{RequestContext, UseCase};
 use lectrice_desktop_infra::fs_util::{BYTES_PER_MB, elapsed_ms};
@@ -163,6 +165,9 @@ impl BundleEngineLoader for InstalledBundles {
 /// The adapters that outlive an engine reload.
 pub struct Storage {
     library: Arc<Library>,
+    openings: Arc<Openings>,
+    /// The page's requests it may cancel.
+    running: RunningRequests,
     audio_cache: Arc<FsAudioCache>,
     pdf_source: Arc<dyn PdfReader>,
     voice_samples: Arc<FsVoiceSampleCache>,
@@ -221,6 +226,8 @@ impl Storage {
         let (exporter, export_problem) = open_exporter(&folders.library, ffmpeg.as_ref())?;
         Ok(Self {
             library: Arc::new(CachedLibrary::new(Arc::new(FsDocumentRepository::new(&folders.library)), DOCUMENT_CACHE_CAPACITY)),
+            openings: Arc::default(),
+            running: RunningRequests::default(),
             audio_cache: Arc::new(audio_cache),
             pdf_source,
             voice_samples: Arc::new(FsVoiceSampleCache::new(&folders.cache)),
@@ -244,6 +251,14 @@ impl Storage {
             Some(available_bytes) if available_bytes < needed_bytes => Err(MemoryShortage { needed_bytes, available_bytes }),
             _ => Ok(()),
         }
+    }
+
+    pub fn openings(&self) -> &Openings {
+        &self.openings
+    }
+
+    pub fn running(&self) -> RunningRequests {
+        self.running.clone()
     }
 
     pub fn cpu_gate(&self) -> &Arc<CpuGate> {
@@ -413,6 +428,7 @@ pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> Ap
         splitter: Arc::new(SentencexSplitter),
         reader: storage.library.clone(),
         writer: storage.library.clone(),
+        openings: storage.openings.clone(),
         clock: Arc::new(SystemClock),
         speech_engine: engine.map(|loaded| loaded.engine.clone()),
         speech_engine_load_ms: engine.and_then(|loaded| u32::try_from(loaded.load_ms).ok()),
@@ -434,8 +450,8 @@ pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> Ap
 }
 
 /// What the web layer's router serves.
-pub fn app_state(services: Services) -> AppState {
-    AppState { services, upload_max_bytes: upload_max_bytes() }
+pub fn app_state(services: Services, running: RunningRequests) -> AppState {
+    AppState { services, upload_max_bytes: upload_max_bytes(), running }
 }
 
 /// The running core: the long-lived adapters, the services built on them and how the engine load went.
@@ -459,6 +475,8 @@ pub fn start(
     let engine = load_chosen_engine(&storage, engine);
     let services = assemble_services(&storage, engine.engine())?;
     purge_removed_at_start(&services)?;
+    // Only one Lectrice runs (single instance), so nothing is being imported now.
+    delete_unfinished_at_start(&services, Duration::ZERO);
     resume_exports(&services)?;
     info!(service = SERVICE, speech = services.speech.is_some(), start_ms = elapsed_ms(started), "Core started");
     Ok(Core { storage, services, engine })

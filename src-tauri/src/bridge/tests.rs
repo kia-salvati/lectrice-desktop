@@ -18,7 +18,7 @@ const LARGE_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 /// The real web router over an empty library and no engine.
 fn library_bridge(root: &TempDir) -> Bridge {
     let core = test_support::start(root, NoFfmpeg, None).unwrap();
-    Bridge::new(lectrice_api::app::build_app(composition::app_state(core.services), HeaderValue::from_static(ORIGIN)))
+    Bridge::new(lectrice_api::app::build_app(composition::app_state(core.services, core.storage.running()), HeaderValue::from_static(ORIGIN)))
 }
 
 fn request(method: Method, path: &str, body: Vec<u8>) -> Request<Vec<u8>> {
@@ -64,6 +64,32 @@ async fn a_large_multipart_body_reaches_the_route() {
     assert_eq!((response.status(), error_name(&response).as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "PdfInvalid"));
 }
 
+/// The page can cancel an import that an engine reload waits for.
+#[tokio::test]
+async fn a_cancel_is_answered_while_the_bridge_is_closed() {
+    let running = lectrice_api::running::RunningRequests::default();
+    let cancels = lectrice_api::app::build_cancel_app(running, HeaderValue::from_static(ORIGIN));
+    let bridge = std::sync::Arc::new(Bridge::new(Router::new()).with_cancels(cancels));
+    let (closed, is_closed) = std::sync::mpsc::channel();
+    let (reopen, may_reopen) = std::sync::mpsc::channel::<()>();
+    let closer = std::thread::spawn({
+        let bridge = bridge.clone();
+        move || {
+            let _gate = bridge.close();
+            closed.send(()).unwrap();
+            let _ = may_reopen.recv();
+        }
+    });
+    is_closed.recv().unwrap();
+
+    let response = bridge.handle(request(Method::DELETE, "/api/requests/abc", Vec::new())).await;
+
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], ORIGIN);
+    drop(reopen);
+    closer.join().unwrap();
+}
+
 #[tokio::test]
 async fn put_and_delete_reach_their_routes() {
     let root = tempfile::tempdir().unwrap();
@@ -94,12 +120,13 @@ async fn a_cors_preflight_is_answered_for_the_app_origin() {
     let root = tempfile::tempdir().unwrap();
     let mut preflight = request(Method::OPTIONS, "/api/documents", Vec::new());
     preflight.headers_mut().insert(header::ACCESS_CONTROL_REQUEST_METHOD, HeaderValue::from_static("POST"));
-    preflight.headers_mut().insert(header::ACCESS_CONTROL_REQUEST_HEADERS, HeaderValue::from_static("content-type"));
+    preflight.headers_mut().insert(header::ACCESS_CONTROL_REQUEST_HEADERS, HeaderValue::from_static("content-type,x-request-id"));
 
     let response = library_bridge(&root).handle(preflight).await;
 
     assert!(response.status().is_success());
     assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], ORIGIN);
+    assert!(response.headers()[header::ACCESS_CONTROL_ALLOW_HEADERS].to_str().unwrap().contains("x-request-id"), "the page names what it may cancel");
 }
 
 #[tokio::test]

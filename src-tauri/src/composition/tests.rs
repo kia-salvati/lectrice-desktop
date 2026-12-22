@@ -41,7 +41,7 @@ fn our_bundles_load_the_int8_slot_under_their_own_engine_ids() {
 }
 
 async fn health(services: Services) -> serde_json::Value {
-    let router = lectrice_api::app::build_app(app_state(services), HeaderValue::from_static(ORIGIN));
+    let router = lectrice_api::app::build_app(app_state(services, RunningRequests::default()), HeaderValue::from_static(ORIGIN));
     let response = router.oneshot(Request::get(HEALTH_PATH).body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap()

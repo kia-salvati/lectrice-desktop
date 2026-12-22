@@ -176,3 +176,59 @@ fn the_loaded_engine_is_lent_until_shut_down() {
 
     assert!(matches!(host.lend(), Lendable::Nothing));
 }
+
+/// Sends an import that never ends by itself and waits until it runs.
+async fn endless_import(host: &Arc<EngineHost>, request_id: &'static str) -> tokio::task::JoinHandle<StatusCode> {
+    let body = "--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.pdf\"\r\n\r\n%PDF-1.7\r\n--b--\r\n";
+    let request = Request::post("lectrice://localhost/api/documents")
+        .header("content-type", "multipart/form-data; boundary=b")
+        .header("x-request-id", request_id)
+        .body(body.as_bytes().to_vec())
+        .unwrap();
+    let bridge = host.bridge();
+    let import = tokio::spawn(async move { bridge.handle(request).await.status() });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!import.is_finished());
+    import
+}
+
+const CANCELLED: u16 = 499;
+
+/// A voice that is ready while a PDF opens: the reload waits for the import, and the page can still cancel it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_import_can_be_cancelled_while_an_engine_reload_waits_for_it() {
+    let root = tempfile::tempdir().unwrap();
+    let host = test_support::endless_host(&root);
+    let import = endless_import(&host, "import-1").await;
+    let fast = Manifest::builtin().unwrap().bundle(FAST_BUNDLE).unwrap().clone();
+    let target = EngineTarget { bundle_id: BUNDLE.into(), choice: composition::engine_choice(root.path().join("no-model"), &fast) };
+    let reloading = std::thread::spawn({
+        let host = host.clone();
+        move || host.reload(&target, None, &|| {})
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let started = Instant::now();
+    let cancel = Request::delete("lectrice://localhost/api/requests/import-1").body(Vec::new()).unwrap();
+    assert_eq!(host.bridge().handle(cancel).await.status(), StatusCode::NO_CONTENT);
+
+    assert_eq!(import.await.unwrap().as_u16(), CANCELLED);
+    reloading.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_cancels_an_import_instead_of_waiting_for_it() {
+    let root = tempfile::tempdir().unwrap();
+    let host = test_support::endless_host(&root);
+    let import = endless_import(&host, "import-2").await;
+    let started = Instant::now();
+
+    let quitting = host.clone();
+    std::thread::spawn(move || quitting.shut_down()).join().unwrap();
+
+    assert_eq!(import.await.unwrap().as_u16(), CANCELLED);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    let library = test_support::folders(&root).library.join("library");
+    assert!(!library.exists() || std::fs::read_dir(library).unwrap().next().is_none());
+}

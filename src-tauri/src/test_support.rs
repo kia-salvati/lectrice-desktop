@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
-use lectrice_domain::{AppResult, FreeMemory, MemoryProbe};
+use lectrice_domain::{AppResult, Cancellation, Deadline, EncodedImage, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource};
 use lectrice_infra::PdfReader;
 use tempfile::TempDir;
 
@@ -38,6 +39,39 @@ pub fn pdf_reader() -> Arc<dyn PdfReader> {
             composition::open_pdf_reader(composition::PdfReaderChoice::InProcess, &library, FakeMemory::plenty()).unwrap()
         })
         .clone()
+}
+
+/// Reads every PDF until the import is cancelled.
+pub struct EndlessReader;
+
+impl PdfTextSource for EndlessReader {
+    fn read_runs(&self, _pdf: &[u8], cancellation: &Cancellation) -> AppResult<PdfContent> {
+        loop {
+            cancellation.check()?;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl PdfFigureSource for EndlessReader {
+    fn render_figures(
+        &self,
+        _pdf: &[u8],
+        _regions: &[FigureRegion],
+        _deadline: &Deadline,
+        _cancellation: &Cancellation,
+        _store: &mut dyn FnMut(usize, EncodedImage) -> AppResult<()>,
+    ) -> AppResult<Vec<usize>> {
+        unreachable!("no PDF is ever read")
+    }
+}
+
+/// A core whose imports only end when they are cancelled.
+pub fn endless_host(root: &TempDir) -> Arc<EngineHost> {
+    let folders = folders(root);
+    folders.create_all().unwrap();
+    let core = composition::start(&folders, Arc::new(EndlessReader), Arc::new(NoFfmpeg), FakeMemory::plenty(), None).unwrap();
+    Arc::new(EngineHost::new(core, None, HeaderValue::from_static(ORIGIN)))
 }
 
 pub fn folders(root: &TempDir) -> DesktopFolders {
