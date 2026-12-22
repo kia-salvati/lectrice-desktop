@@ -15,7 +15,8 @@ use super::{CommandResult, blocking};
 use crate::MAIN_WINDOW;
 use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
-use crate::export_watch::{AwakeSink, AwakeStatus, ExportWatch};
+use crate::export_watch::{AwakeSink, ExportWatch};
+use crate::keep_awake::AwakeStatus;
 
 const SAVE_TITLE: &str = "Save the audiobook";
 const AUDIOBOOK_FILTER_NAME: &str = "Audiobook (*.m4b)";

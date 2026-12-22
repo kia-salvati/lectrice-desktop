@@ -7,10 +7,11 @@ use lectrice_desktop_infra::FfmpegLocator;
 use lectrice_desktop_infra::link::MdnsAdvertiser;
 use lectrice_desktop_infra::platform::helper::SystemMemory;
 use lectrice_desktop_infra::platform::notice::{ActivationToken, NoticePressed, Notifier};
-use lectrice_desktop_infra::platform::power::{PowerSource, SleepInhibitor};
+use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, SleepInhibitor};
 use lectrice_domain::MemoryProbe;
 use tauri::{Runtime, Theme, WebviewWindow};
 
+use crate::keep_awake::PoweredHold;
 use crate::phone_helper::HelperPlatform;
 
 /// The origin of the bundled page (Tauri's rule per OS); the router's CORS layer allows it.
@@ -71,6 +72,10 @@ pub fn power_source() -> Arc<dyn PowerSource> {
 #[cfg(target_os = "windows")]
 pub fn power_source() -> Arc<dyn PowerSource> {
     Arc::new(lectrice_desktop_infra::platform::windows::power::WindowsPower)
+}
+
+pub fn powered_hold(reason: AwakeReason) -> PoweredHold {
+    PoweredHold::new(reason, sleep_inhibitor(), power_source())
 }
 
 /// `app_id`: the identifier in `tauri.conf.json`, by which Windows knows an installed app.

@@ -8,6 +8,7 @@ use lectrice_domain::AppResult;
 pub enum AwakeReason {
     PhoneSpeech,
     Export,
+    Listening,
 }
 
 impl AwakeReason {
@@ -15,6 +16,7 @@ impl AwakeReason {
         match self {
             Self::PhoneSpeech => "Making speech for a phone",
             Self::Export => "Making an audiobook",
+            Self::Listening => "Reading a book aloud",
         }
     }
 }

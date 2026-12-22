@@ -16,6 +16,7 @@ use crate::book_removal::BookRemoval;
 use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_watch::{ExportWatch, WindowFocus};
+use crate::keep_awake::ListeningWatch;
 use crate::phone_helper::PhoneHelper;
 use crate::window_look::WindowLook;
 
@@ -128,6 +129,9 @@ fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookR
     std::thread::spawn(move || {
         if let Some(watch) = app.try_state::<Arc<ExportWatch>>() {
             watch.stop();
+        }
+        if let Some(listening) = app.try_state::<Arc<ListeningWatch>>() {
+            listening.stop();
         }
         if let Some(helper) = helper {
             helper.quit();

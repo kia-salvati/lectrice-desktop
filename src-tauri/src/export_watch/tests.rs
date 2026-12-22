@@ -4,10 +4,11 @@ use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
+use lectrice_desktop_infra::platform::power::{AwakeReason, PowerState};
 use serde_json::json;
 
 use super::*;
-use crate::test_support::{self, FakeSleep};
+use crate::test_support::{self, FakePower, FakeSleep, wait_until};
 
 /// Short, so a pulled cable is seen at once in the tests.
 const POWER_CHECK: Duration = Duration::from_millis(20);
@@ -38,14 +39,6 @@ impl ExportList for FakeExports {
     fn exports(&self) -> Option<Vec<AudioExport>> {
         self.looks.fetch_add(1, Ordering::SeqCst);
         lock(&self.list).clone()
-    }
-}
-
-struct FakePower(Mutex<PowerState>);
-
-impl PowerSource for FakePower {
-    fn state(&self) -> PowerState {
-        *lock(&self.0)
     }
 }
 
@@ -105,7 +98,7 @@ impl Desk {
         let changes = Arc::<ExportChanges>::default();
         let sleep = Arc::<FakeSleep>::default();
         sleep.missing.store(services_missing, Ordering::SeqCst);
-        let power = Arc::new(FakePower(Mutex::new(PowerState::Mains)));
+        let power = Arc::new(FakePower::new(PowerState::Mains));
         let notifier = Arc::<FakeNotifier>::default();
         notifier.missing.store(services_missing, Ordering::SeqCst);
         let window = Arc::<FakeWindow>::default();
@@ -113,8 +106,7 @@ impl Desk {
         let watch = ExportWatch::start(ExportWatchDeps {
             exports: exports.clone(),
             changes: changes.clone(),
-            sleep: sleep.clone(),
-            power: power.clone(),
+            hold: PoweredHold::new(AwakeReason::Export, sleep.clone(), power.clone()),
             notifier: notifier.clone(),
             window: window.clone(),
             sink: published.clone(),
@@ -143,7 +135,7 @@ impl Desk {
 
     /// Only the regular look sees it.
     fn set_power(&self, state: PowerState, held: usize) {
-        *lock(&self.power.0) = state;
+        self.power.set(state);
         wait_until(|| self.sleep.held() == held);
     }
 
@@ -159,15 +151,6 @@ impl Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         self.watch.stop();
-    }
-}
-
-#[track_caller]
-fn wait_until(done: impl Fn() -> bool) {
-    let end = Instant::now() + WAIT;
-    while !done() {
-        assert!(Instant::now() < end, "not in time");
-        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -340,17 +323,14 @@ fn a_system_without_the_services_is_logged_once_and_no_title_reaches_the_log() {
         deps: ExportWatchDeps {
             exports: Arc::<FakeExports>::default(),
             changes: Arc::default(),
-            sleep: sleep.clone(),
-            power: Arc::new(FakePower(Mutex::new(PowerState::Mains))),
+            hold: PoweredHold::new(AwakeReason::Export, sleep.clone(), Arc::new(FakePower::new(PowerState::Mains))),
             notifier,
             window: Arc::<FakeWindow>::default(),
             sink: Arc::<Published>::default(),
             power_check: POWER_CHECK,
         },
         status: Arc::default(),
-        hold: None,
         known: None,
-        told_no_hold: false,
         told_no_notice: false,
     };
 

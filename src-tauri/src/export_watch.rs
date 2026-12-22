@@ -12,18 +12,15 @@ use std::time::Duration;
 
 use lectrice_app::{RequestContext, UseCase};
 use lectrice_desktop_infra::platform::notice::{Notice, Notifier};
-use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, PowerState, SleepHold, SleepInhibitor};
 use lectrice_domain::{AppError, AppResult, AudioExport, ErrorName, ExportId, ExportRecord, ExportRecordStore, ExportStatus, PauseReason};
-use serde::Serialize;
 use tracing::{info, warn};
 
 use crate::engine_host::EngineHost;
+use crate::keep_awake::{AwakeStatus, PoweredHold};
 
 const SERVICE: &str = "export_watch";
 const REQUEST_ID: &str = "export-watch";
 const THREAD_NAME: &str = "export-watch";
-/// A pulled cable is seen within this time.
-pub const POWER_CHECK: Duration = Duration::from_secs(10);
 
 const READY_TITLE: &str = "Audiobook ready";
 const STOPPED_TITLE: &str = "Export stopped";
@@ -32,20 +29,6 @@ const COULD_NOT_CONTINUE: &str = "the export couldn't continue";
 const OPEN_BUTTON: &str = "Open Lectrice";
 const SECONDS_PER_MINUTE: u32 = 60;
 const MINUTES_PER_HOUR: u32 = 60;
-
-/// Whether the computer is kept awake for an export, as the page gets it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AwakeStatus {
-    /// No export is running.
-    #[default]
-    NotNeeded,
-    Awake,
-    /// An export is running, but not plugged in.
-    OnBattery,
-    /// An export is running, but the system can't be kept awake, or doesn't say whether it is plugged in.
-    Unavailable,
-}
 
 pub trait AwakeSink: Send + Sync {
     fn publish(&self, status: AwakeStatus);
@@ -138,8 +121,7 @@ impl<S: ExportRecordStore> ExportRecordStore for WatchedExportRecords<S> {
 pub struct ExportWatchDeps {
     pub exports: Arc<dyn ExportList>,
     pub changes: Arc<ExportChanges>,
-    pub sleep: Arc<dyn SleepInhibitor>,
-    pub power: Arc<dyn PowerSource>,
+    pub hold: PoweredHold,
     pub notifier: Arc<dyn Notifier>,
     pub window: Arc<dyn WindowFocus>,
     pub sink: Arc<dyn AwakeSink>,
@@ -156,7 +138,7 @@ impl ExportWatch {
     pub fn start(deps: ExportWatchDeps) -> AppResult<Arc<Self>> {
         let changes = deps.changes.clone();
         let status = Arc::<Mutex<AwakeStatus>>::default();
-        let mut watcher = Watcher { deps, status: status.clone(), hold: None, known: None, told_no_hold: false, told_no_notice: false };
+        let mut watcher = Watcher { deps, status: status.clone(), known: None, told_no_notice: false };
         let thread = thread::Builder::new()
             .name(THREAD_NAME.into())
             .spawn(move || watcher.run())
@@ -181,10 +163,8 @@ impl ExportWatch {
 struct Watcher {
     deps: ExportWatchDeps,
     status: Arc<Mutex<AwakeStatus>>,
-    hold: Option<SleepHold>,
     /// As of the last look; `None` before the first one, which only learns what is there.
     known: Option<HashMap<ExportId, ExportStatus>>,
-    told_no_hold: bool,
     told_no_notice: bool,
 }
 
@@ -205,36 +185,10 @@ impl Watcher {
     }
 
     fn keep_awake(&mut self, running: usize) {
-        let power = (running > 0).then(|| self.deps.power.state());
-        let status = match power {
-            None => AwakeStatus::NotNeeded,
-            Some(power) if power.is_plugged_in() => self.hold(),
-            Some(PowerState::Battery) => AwakeStatus::OnBattery,
-            Some(_) => AwakeStatus::Unavailable,
-        };
-        if status != AwakeStatus::Awake {
-            self.hold = None;
-        }
-        let previous = std::mem::replace(&mut *lock(&self.status), status);
-        if previous != status {
-            info!(service = SERVICE, status = ?status, power = ?power, running, "Keeping the computer awake for exports");
+        if let Some(status) = self.deps.hold.want(running > 0) {
+            *lock(&self.status) = status;
             self.deps.sink.publish(status);
         }
-    }
-
-    /// Asked again at each look after a failure, but logged once.
-    fn hold(&mut self) -> AwakeStatus {
-        if self.hold.is_none() {
-            match self.deps.sleep.hold(AwakeReason::Export) {
-                Ok(hold) => self.hold = Some(hold),
-                Err(error) if !self.told_no_hold => {
-                    warn!(service = SERVICE, error = %error, "This system can't be kept awake; exports go on without it");
-                    self.told_no_hold = true;
-                }
-                Err(_) => {}
-            }
-        }
-        if self.hold.is_some() { AwakeStatus::Awake } else { AwakeStatus::Unavailable }
     }
 
     fn tell_ended(&mut self, exports: &[AudioExport]) {

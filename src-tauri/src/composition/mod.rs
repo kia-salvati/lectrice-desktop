@@ -21,6 +21,7 @@ use lectrice_desktop_infra::models::{
 };
 use lectrice_desktop_infra::platform::helper::clean_computer_name;
 use lectrice_desktop_infra::platform::notice::NoticePressed;
+use lectrice_desktop_infra::platform::power::AwakeReason;
 use lectrice_desktop_infra::{
     BlamingPdfReader, BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter,
 };
@@ -36,7 +37,8 @@ use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
-use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, POWER_CHECK, WatchedExportRecords, WindowFocus};
+use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, WatchedExportRecords, WindowFocus};
+use crate::keep_awake::POWER_CHECK;
 use crate::phone_helper::{
     self, BundleEngineLoader, BundleEngineTraits, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps, HelperTimings, PhoneHelper,
     PhoneHelperDeps, PhoneModelDownloads,
@@ -151,8 +153,7 @@ pub fn export_watch(
     ExportWatch::start(ExportWatchDeps {
         exports: engine,
         changes,
-        sleep: platform::sleep_inhibitor(),
-        power: platform::power_source(),
+        hold: platform::powered_hold(AwakeReason::Export),
         notifier: platform::notifier(app_id, pressed),
         window,
         sink,

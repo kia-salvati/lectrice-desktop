@@ -8,6 +8,7 @@ pub mod composition;
 pub mod engine_host;
 pub mod export_files;
 pub mod export_watch;
+pub mod keep_awake;
 mod lifecycle;
 pub mod phone_helper;
 #[cfg(test)]
@@ -19,9 +20,11 @@ use std::sync::Arc;
 
 use axum::http::HeaderValue;
 use lectrice_api::error::cause_chain;
+use lectrice_desktop_infra::platform::power::AwakeReason;
 use lectrice_desktop_infra::window_theme::ThemeStore;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, LicenseBundle, logging};
 use lectrice_domain::{AppError, AppResult, ErrorName};
+use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_window_state::StateFlags;
@@ -35,6 +38,7 @@ use crate::commands::phone_helper::PhoneHelperEvents;
 use crate::composition::platform;
 use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
+use crate::keep_awake::{ListeningTimes, ListeningWatch};
 use crate::lifecycle::MainWindowFocus;
 use crate::window_look::WindowLook;
 
@@ -133,12 +137,22 @@ fn setup(app: &mut App) -> AppResult<()> {
     let awake_events = Arc::new(ExportAwakeEvents { app: handle.clone() });
     let notice_pressed = Arc::new(move |token| lifecycle::notice_pressed(&handle, token));
     app.manage(composition::export_watch(engine.clone(), window_focus, awake_events, notice_pressed, &app.config().identifier)?);
+    let listening = ListeningWatch::start(platform::powered_hold(AwakeReason::Listening), ListeningTimes::default())?;
+    app.manage(listening.clone());
     app.manage(engine);
 
     let window = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW).ok_or_else(|| internal("no main window in the config"))?;
     let look = WindowLook::new(ThemeStore::open(&folders.data_root));
     WebviewWindowBuilder::from_config(app.handle(), window)
-        .and_then(|builder| builder.visible(false).on_navigation(move |url| lifecycle::may_navigate(url, &origin)).build())
+        .and_then(|builder| {
+            let builder = builder.visible(false).on_navigation(move |url| lifecycle::may_navigate(url, &origin));
+            let builder = builder.on_page_load(move |_, load| {
+                if load.event() == PageLoadEvent::Started {
+                    listening.page_started();
+                }
+            });
+            builder.build()
+        })
         .and_then(|window| {
             look.dress(&window);
             window.show()?;

@@ -50,6 +50,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         phone_helper::phone_helper_dismiss_version_mismatch,
         phone_helper::phone_helper_allow_this_network,
         window::window_theme,
+        window::listening_state,
     ]
 }
 

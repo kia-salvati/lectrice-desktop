@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
-use lectrice_desktop_infra::platform::power::{AwakeReason, SleepHold, SleepInhibitor};
+use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, PowerState, SleepHold, SleepInhibitor};
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 use lectrice_domain::{
     AppError, AppResult, Cancellation, Deadline, EncodedImage, ErrorName, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource,
@@ -117,6 +117,33 @@ impl SleepInhibitor for FakeSleep {
         }
         self.held.fetch_add(1, Ordering::SeqCst);
         Ok(SleepHold::new(Held(self.held.clone())))
+    }
+}
+
+pub struct FakePower(Mutex<PowerState>);
+
+impl FakePower {
+    pub fn new(state: PowerState) -> Self {
+        Self(Mutex::new(state))
+    }
+
+    pub fn set(&self, state: PowerState) {
+        *self.0.lock().unwrap() = state;
+    }
+}
+
+impl PowerSource for FakePower {
+    fn state(&self) -> PowerState {
+        *self.0.lock().unwrap()
+    }
+}
+
+#[track_caller]
+pub fn wait_until(done: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < end, "not in time");
+        std::thread::sleep(Duration::from_millis(2));
     }
 }
 

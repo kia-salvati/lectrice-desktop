@@ -36,6 +36,7 @@
     "allow-phone-helper-dismiss-model-request",
     "allow-phone-helper-dismiss-version-mismatch",
     "allow-phone-helper-allow-this-network",
-    "allow-window-theme"
+    "allow-window-theme",
+    "allow-listening-state"
   ]
 }
