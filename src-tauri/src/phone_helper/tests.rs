@@ -33,6 +33,10 @@ const PHONE_NAME: &str = "Test phone";
 const SENTENCE_MARK: &str = "garden path";
 const OWN_MARK: &str = "OWN";
 const WAIT: Duration = Duration::from_secs(10);
+/// The helper lets 16 MB of unread answers wait, each counted as at least 128 bytes.
+const UNREAD_ANSWERS: u64 = 16 * 1024 * 1024 / 128;
+/// How long sending that many pings may take. An unoptimized build needs about 9 s on an idle computer.
+const FLOOD_WAIT: Duration = Duration::from_secs(90);
 
 fn sentence(item_id: u32) -> String {
     format!("Sentence number {item_id} is about a small {SENTENCE_MARK}.")
@@ -715,13 +719,14 @@ fn a_paired_phone_that_floods_and_never_reads_is_dropped_and_the_desktop_keeps_w
 
     let started = Instant::now();
     let mut sent = 0u64;
-    while desk.helper.has_active_session() && started.elapsed() < WAIT {
+    while desk.helper.has_active_session() && started.elapsed() < FLOOD_WAIT {
         if raw.send(&ClientMessage::Ping { t_ms: sent }).is_err() {
             break;
         }
         sent += 1;
     }
     assert!(wait_until(|| !desk.helper.has_active_session()), "the session ended after {sent} unread pongs");
+    assert!(sent > UNREAD_ANSWERS, "{sent} pings: something ended the session before the limit did");
     assert_eq!(desk.helper.status().phones[0].state, PhoneState::Offline);
 
     // The desktop's own speech still gets its turn, and the same phone can come back and get clips.
