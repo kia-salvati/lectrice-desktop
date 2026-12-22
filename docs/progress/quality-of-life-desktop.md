@@ -123,3 +123,37 @@ fmt; clippy `-D warnings` for Linux and for the Windows target; `cargo test --wo
 failed once in a full run on the busy machine; nothing here touches it.
 
 `page_source` of the core is `None` here: page pictures (feature 7) aren't wired on the desktop yet.
+
+## D2: PDFs opened from outside: the contract with the page (2026-12-23)
+
+"Open with Lectrice" reaches the shell as arguments, of the first start or of a second one. The shell checks them,
+keeps the paths to itself and gives the page tokens. Written before the code, so both sides can build on it.
+
+| | |
+|---|---|
+| Event `opened-files` | No payload. New files are waiting: call `take_opened_files`. |
+| Command `take_opened_files()` | Answers `[{ token: string, name: string, sizeBytes: number }]` in the order they came, `[]` when none wait. **Each file is handed out once**: the answer must go into the queue, never be dropped. |
+| Command `import_opened_file({ token, requestId })` | Reads and adds that file. Answers what `POST /api/documents` answers: `{ document, alreadyInLibrary }`. A token works once. |
+| Cancel | `DELETE /api/requests/{requestId}`, as for an upload. It may come before the import does, and answers once nothing is left of it. |
+
+- **At the start of the page:** listen to `opened-files` first, then call `take_opened_files` once; after that, once per
+  event. Files opened before the page was there wait, so nothing is lost or taken twice. Take them outside of anything
+  that is thrown away and run again (a React effect in development, for example).
+- `add(sources)` gets one source per file: `name` is the file's `name`, `load(signal)` makes a `requestId` (letters,
+  digits and `-`, at most 64; `newRequestId()` fits), calls the command, and on abort sends the cancel and throws the
+  `AbortError`, as `requestCancellable` does.
+- **Failures** are rejected in the shape of the HTTP errors, `{ error: { name, code, message, … } }`:
+
+| Name | Means | The page's own words for a dropped file |
+|---|---|---|
+| `FileUnreadable` | gone, moved, no longer a normal file, not readable, or the token was used | `FileGone` |
+| `UploadMissingFile` | empty | `FileEmpty` |
+| `UploadTooLarge` | over the upload limit | `FileTooLarge` |
+| `PdfInvalid` | no PDF | `FileNotPdf` |
+| `RequestCancelled` | cancelled | – |
+| others | as for an upload | – |
+
+- **What never reaches the page:** folders, devices, pipes, addresses, options (`-…`), names that don't exist, and any
+  path. A file that isn't a PDF does reach it, so the report can name it.
+- **How many:** the page keeps its limit of 50 and its "left out" text; the shell hands out what came, up to 1,000.
+- The shell brings the window to the front itself. Which screen to show is the page's part (spec §13).
