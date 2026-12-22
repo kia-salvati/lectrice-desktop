@@ -1,8 +1,10 @@
 //! File helpers every adapter shares: the registry's storage errors, JSON files written whole, file hashes and
 //! elapsed times for the logs.
 
+use std::collections::hash_map::RandomState;
 use std::error::Error;
 use std::fs;
+use std::hash::BuildHasher;
 use std::io::{self, Read};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -83,6 +85,17 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     retry_while_in_use("write", WRITE_WAIT, || write_private_file(path, &bytes)).map_err(|error| io_error(error, format!("cannot write {}", path.display())))
 }
 
+/// A file in a folder the user picked, for the user only. Written under a name nobody uses and then renamed, so what was
+/// there stays whole until the new file is, and nothing else in the folder is touched. The errors don't say where.
+pub fn write_users_file(target: &Path, bytes: &[u8]) -> AppResult<()> {
+    let unused = target.with_file_name(format!(".lectrice-{:016x}", RandomState::new().hash_one(target)));
+    let written = write_private_file(&unused, bytes).and_then(|()| retry_while_in_use("replace", WRITE_WAIT, || fs::rename(&unused, target)));
+    written.map_err(|error| {
+        let _ = fs::remove_file(&unused);
+        io_error(error, "cannot write the file to the chosen folder".into())
+    })
+}
+
 /// Hashes what's left to read; also returns how many bytes that was.
 pub fn hash_reader(reader: &mut impl Read) -> io::Result<(Sha256, u64)> {
     let mut hasher = Sha256::new();
@@ -151,6 +164,29 @@ mod tests {
         assert_eq!(read_json::<Vec<u32>>(&path).unwrap(), [1, 2, 3]);
         let names: Vec<String> = fs::read_dir(root.path()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
         assert_eq!(names, ["value.json"], "no temporary file left behind");
+    }
+
+    #[test]
+    fn a_users_file_replaces_the_old_one_and_touches_no_other() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("Lectrice backup 2026-12-23.json");
+        let beside = root.path().join("Lectrice backup 2026-12-23.tmp");
+        fs::write(&target, "old").unwrap();
+        fs::write(&beside, "someone else's").unwrap();
+
+        write_users_file(&target, b"new").unwrap();
+
+        assert_eq!((fs::read(&target).unwrap(), fs::read(&beside).unwrap()), (b"new".to_vec(), b"someone else's".to_vec()));
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+
+        let error = write_users_file(&root.path().join("no-folder").join("secret name.json"), b"new").unwrap_err();
+        assert_eq!(error.primary(), ErrorName::StorageFailed);
+        assert!(!format!("{error:?}").contains("secret name"), "{error:?}");
     }
 
     #[test]

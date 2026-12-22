@@ -9,7 +9,7 @@ use lectrice_app::exports::MarkExportSavedArgs;
 use lectrice_app::services::Services;
 use lectrice_app::{RequestContext, UseCase};
 use lectrice_desktop_infra::move_file;
-use lectrice_domain::{AppError, AppResult, AudioExport, ErrorName, ExportFormat, ExportId, ExportLocation, ExportStatus};
+use lectrice_domain::{AppError, AppResult, AudioExport, ErrorName, ExportId, ExportLocation, ExportStatus};
 use tracing::{info, warn};
 
 use crate::engine_host::EngineHost;
@@ -50,7 +50,7 @@ impl ExportFiles {
     pub fn save_to(&self, export_id: &str, target: &Path) -> AppResult<String> {
         let started = Instant::now();
         let (export, file) = finished_file(&self.services()?, export_id)?;
-        let target = with_extension(target, export.format);
+        let target = with_extension(target, export.format.extension());
         let saved_at = target.to_str().ok_or_else(|| AppError::new(ErrorName::RequestInvalid).with_detail("the chosen path isn't valid Unicode"))?.to_string();
         // The services are let go during the move (seconds across disks), so an engine reload doesn't wait for it.
         let moved = move_file(&file, &target)?;
@@ -130,9 +130,8 @@ fn file_stem(text: &str) -> String {
 }
 
 /// The save dialog doesn't add the extension when the user types a name without it. It only asked about replacing
-/// the typed name, so a file already at the name with the extension is kept: the export becomes `Name (2).m4b`.
-fn with_extension(target: &Path, format: ExportFormat) -> PathBuf {
-    let extension = format.extension();
+/// the typed name, so a file already at the name with the extension is kept: an export becomes `Name (2).m4b`.
+pub fn with_extension(target: &Path, extension: &str) -> PathBuf {
     if target.extension().is_some_and(|current| current.eq_ignore_ascii_case(extension)) {
         return target.to_path_buf();
     }

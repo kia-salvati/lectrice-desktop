@@ -96,8 +96,8 @@ fn an_unknown_export_is_not_found() {
 
 #[test]
 fn a_typed_m4b_extension_is_kept_in_any_case() {
-    assert_eq!(with_extension(Path::new("/m/Book.M4B"), ExportFormat::M4b), Path::new("/m/Book.M4B"));
-    assert_eq!(with_extension(Path::new("/m/Book.v2"), ExportFormat::M4b), Path::new("/m/Book.v2.m4b"));
+    assert_eq!(with_extension(Path::new("/m/Book.M4B"), "m4b"), Path::new("/m/Book.M4B"));
+    assert_eq!(with_extension(Path::new("/m/Book.v2"), "m4b"), Path::new("/m/Book.v2.m4b"));
 }
 
 #[test]
@@ -105,6 +105,6 @@ fn an_added_extension_never_replaces_a_file_the_dialog_didnt_ask_about() {
     let music = tempfile::tempdir().unwrap();
     fs::write(music.path().join("Book.m4b"), AUDIO).unwrap();
 
-    assert_eq!(with_extension(&music.path().join("Book"), ExportFormat::M4b), music.path().join("Book (2).m4b"));
-    assert_eq!(with_extension(&music.path().join("Book.m4b"), ExportFormat::M4b), music.path().join("Book.m4b"), "typed in full: the dialog asked");
+    assert_eq!(with_extension(&music.path().join("Book"), "m4b"), music.path().join("Book (2).m4b"));
+    assert_eq!(with_extension(&music.path().join("Book.m4b"), "m4b"), music.path().join("Book.m4b"), "typed in full: the dialog asked");
 }

@@ -27,6 +27,8 @@ http-body-util = "=0.1.5"
 tokio = { workspace = true, features = ["sync"] }
 serde.workspace = true
 serde_json.workspace = true
+# Today's date where the user is, for a backup's name. The version the core uses.
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 lectrice-link.workspace = true
 
 # Only to hand the window a notification's activation token. The version Tauri uses.

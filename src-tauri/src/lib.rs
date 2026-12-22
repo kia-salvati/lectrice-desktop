@@ -1,6 +1,7 @@
 //! The desktop shell: builds the core in the composition root, serves the web UI's API through the in-process bridge,
 //! and handles the window and the app's lifecycle.
 
+pub mod backups;
 pub mod book_removal;
 pub mod bridge;
 mod commands;
@@ -32,6 +33,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_window_state::StateFlags;
 use tracing::{error, info};
 
+use crate::backups::Backups;
 use crate::book_removal::BookRemoval;
 use crate::bridge::Bridge;
 use crate::commands::export::ExportAwakeEvents;
@@ -134,6 +136,7 @@ fn setup(app: &mut App) -> AppResult<()> {
     app.manage(engine.bridge());
     app.manage(Arc::new(ExportFiles::new(engine.clone())));
     app.manage(Arc::new(BookRemoval::new(engine.clone())));
+    app.manage(Arc::new(Backups::new(engine.clone(), &version)));
     let sink = Arc::new(EventSink { app: app.handle().clone() });
     let bundle_store = model_folder.store.clone();
     let manifest = model_folder.manifest.clone();

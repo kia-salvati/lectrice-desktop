@@ -2696,6 +2696,7 @@ name = "lectrice-desktop"
 version = "0.2.0"
 dependencies = [
  "axum",
+ "chrono",
  "gtk",
  "http-body-util",
  "lectrice-api",

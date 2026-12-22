@@ -14,6 +14,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tracing::{info, warn};
 
 use crate::MAIN_WINDOW;
+use crate::backups::Backups;
 use crate::book_removal::BookRemoval;
 use crate::commands::opened::OPENED_FILES_EVENT;
 use crate::composition::platform;
@@ -152,6 +153,9 @@ fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookR
         }
         if let Some(listening) = app.try_state::<Arc<ListeningWatch>>() {
             listening.stop();
+        }
+        if let Some(backups) = app.try_state::<Arc<Backups>>() {
+            backups.stop();
         }
         if let Some(helper) = helper {
             helper.quit();
