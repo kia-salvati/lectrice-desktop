@@ -103,7 +103,7 @@ impl Backups {
 
     pub fn save(&self, settings: BackupSettings, target: &Path) -> AppResult<SavedBackup> {
         let app = BackupApp { kind: BackupDevice::Desktop, version: self.app_version.clone() };
-        let made = self.services()?.library.make_backup.run(&self.context(), MakeBackupArgs { app, settings })?;
+        let made = self.services()?.library.make_backup.run(&self.context(), MakeBackupArgs { app, settings, previous: None })?;
         let Made { created_at } = serde_json::from_slice(&made.bytes)
             .map_err(|error| AppError::new(ErrorName::Internal).with_detail("the new backup can't be read back").with_source(error))?;
         self.write(target, &made.bytes)?;
