@@ -358,6 +358,13 @@ Gates: 325 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
 ## Waiting books can be forgotten (2026-12-23)
 New command `backup_forget_waiting()` → how many they were; the core deletes places, bookmarks and names for good, and the next backup no longer passes them on (test). The page asks before it.
 
+## The AppImage's own start program is pinned (2026-12-23)
+Every AppImage starts with a small program that is not ours (AppImage's `type2-runtime`). The packer fetched it from GitHub at each build and nobody checked it. Now `build-release.sh` keeps a copy with a SHA-256
+like the other tools, hands it to the packer (`LDAI_RUNTIME_FILE`), and compares the start of the finished AppImage with it. Either one that differs ends the build.
+- **Where the copy is from:** our own AppImages. v0.2.0 (14 November) and test rounds 11 to 13 start with the same 944,632 bytes, but for the 16 of the packer's checksum. They name commit `fedfad5` of the project.
+- **How sure that is:** it is what GitHub gave us over HTTPS on several days, not once something else. It was not compared with a digest from GitHub or built from its source. Do that at the next update.
+- The address is a moving one ("continuous"): on a computer without the copy a newer file fails the check, as with `linuxdeploy-plugin-appimage`.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.

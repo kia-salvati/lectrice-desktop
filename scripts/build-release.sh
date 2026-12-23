@@ -21,6 +21,13 @@ LINUXDEPLOY_SHA256=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5
 # A "continuous" build: a newer upload fails the check, and the pin must be updated after checking the new digest.
 APPIMAGE_PLUGIN_URL=https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
 APPIMAGE_PLUGIN_SHA256=49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e
+# What every AppImage starts with, so the first code that runs on another computer; "continuous" as well. This one names commit fedfad5,
+# and is the one of the AppImages we built since v0.2.0. Its own checksum (`.digest_md5`) is still blank, the packer fills it in.
+APPIMAGE_RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+APPIMAGE_RUNTIME_SHA256=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
+APPIMAGE_RUNTIME_BYTES=944632
+APPIMAGE_RUNTIME_DIGEST_OFFSET=932096
+APPIMAGE_RUNTIME_DIGEST_BYTES=16
 # Tauri blanks the AppImage magic (bytes 8-10, "AI" 0x02) of its linuxdeploy copy; the check puts it back first.
 APPIMAGE_MAGIC='AI\x02'
 APPIMAGE_MAGIC_OFFSET=8
@@ -49,6 +56,17 @@ checked_tool() {
 checked_tool AppRun-x86_64 "$APPRUN_URL" "$APPRUN_SHA256" no
 checked_tool linuxdeploy-07333c6-x86_64.AppImage "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256" yes
 checked_tool linuxdeploy-plugin-appimage.AppImage "$APPIMAGE_PLUGIN_URL" "$APPIMAGE_PLUGIN_SHA256" no
+checked_tool type2-runtime-x86_64 "$APPIMAGE_RUNTIME_URL" "$APPIMAGE_RUNTIME_SHA256" no
+# Without this the packer downloads one itself and doesn't check it.
+export LDAI_RUNTIME_FILE="$TAURI_TOOLS/type2-runtime-x86_64"
+
+# Fails when the AppImage starts with anything but that runtime.
+check_runtime_of() {
+  local start="$work_dir/appimage-start"
+  head -c "$APPIMAGE_RUNTIME_BYTES" "$1" >"$start"
+  dd if=/dev/zero of="$start" bs=1 seek="$APPIMAGE_RUNTIME_DIGEST_OFFSET" count="$APPIMAGE_RUNTIME_DIGEST_BYTES" conv=notrunc status=none
+  [ "$(sha256_of "$start" no)" = "$APPIMAGE_RUNTIME_SHA256" ] || { echo "$1 starts with another runtime than the checked one; don't use it." >&2; exit 1; }
+}
 
 # Tauri's GStreamer plugin needs `patchelf`. Without a system one, the copy inside the checked linuxdeploy is used.
 if ! command -v patchelf >/dev/null; then
@@ -84,3 +102,6 @@ triple="$(rustc -vV | sed -n 's/^host: //p')"
 mkdir -p src-tauri/binaries
 install -m 755 target/release/lectrice-pdf-worker "src-tauri/binaries/lectrice-pdf-worker-$triple"
 CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --config src-tauri/tauri.worker.conf.json "$@"
+for appimage in target/release/bundle/appimage/*.AppImage; do
+  if [ -f "$appimage" ]; then check_runtime_of "$appimage"; fi
+done
