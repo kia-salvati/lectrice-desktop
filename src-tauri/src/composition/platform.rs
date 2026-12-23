@@ -134,6 +134,18 @@ pub fn follow_system_theme<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Resu
     window.theme()
 }
 
+/// What the system's toolkit draws for the window. `theme` is the one the window has.
+#[cfg(target_os = "linux")]
+pub fn theme_toolkit<R: Runtime>(window: &WebviewWindow<R>, theme: Theme) -> tauri::Result<()> {
+    window.run_on_main_thread(move || super::gtk_look::follow(theme))
+}
+
+/// The web view draws its lists itself, and the title bar follows the window.
+#[cfg(target_os = "windows")]
+pub fn theme_toolkit<R: Runtime>(_window: &WebviewWindow<R>, _theme: Theme) -> tauri::Result<()> {
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 pub fn system_memory() -> Arc<dyn SystemMemory> {
     Arc::new(lectrice_desktop_infra::platform::linux::system::ProcMemory::new())

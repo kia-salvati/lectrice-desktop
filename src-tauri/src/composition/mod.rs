@@ -1,6 +1,8 @@
 //! THE composition root: picks the adapters (per-OS ones from [`platform`]) and wires them with
 //! `lectrice_app::services::assemble`, the same wiring as the web server and the Android app.
 
+#[cfg(target_os = "linux")]
+mod gtk_look;
 pub mod platform;
 mod worker_build;
 

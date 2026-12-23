@@ -1,5 +1,6 @@
-//! The window's own colours: what shows until the page's first paint, and the title bar. The window opens at once in the
-//! page's background colour instead of waiting for the page, so it also appears when the page is slow or broken.
+//! The window's own colours: what shows until the page's first paint, the title bar, and what the system draws for the page.
+//! The window opens at once in the page's background colour instead of waiting for the page, so it also appears when the page
+//! is slow or broken.
 
 use lectrice_desktop_infra::window_theme::{ThemeChoice, ThemeStore};
 use lectrice_domain::AppResult;
@@ -29,7 +30,7 @@ impl WindowLook {
             Some(theme) => window.set_theme(Some(theme)).map(|()| theme),
             None => window.theme(),
         }
-        .and_then(|theme| window.set_background_color(Some(background(theme))));
+        .and_then(|theme| paint(window, theme));
         log_failure(dressed);
     }
 
@@ -43,7 +44,7 @@ impl WindowLook {
             Some(theme) => window.set_theme(Some(theme)).map(|()| theme),
             None => platform::follow_system_theme(window),
         }
-        .and_then(|theme| window.set_background_color(Some(background(theme))));
+        .and_then(|theme| paint(window, theme));
         log_failure(dressed);
         Ok(())
     }
@@ -54,7 +55,7 @@ impl WindowLook {
             // On Linux the window takes over the system's change even with a theme of its own.
             Some(theme) if theme != now => window.set_theme(Some(theme)),
             Some(_) => return,
-            None => window.set_background_color(Some(background(now))),
+            None => paint(window, now),
         };
         log_failure(dressed);
     }
@@ -66,6 +67,12 @@ fn chosen(choice: ThemeChoice) -> Option<Theme> {
         ThemeChoice::Light => Some(Theme::Light),
         ThemeChoice::Dark => Some(Theme::Dark),
     }
+}
+
+/// All that isn't drawn by the page.
+fn paint<R: Runtime>(window: &WebviewWindow<R>, theme: Theme) -> tauri::Result<()> {
+    window.set_background_color(Some(background(theme)))?;
+    platform::theme_toolkit(window, theme)
 }
 
 fn background(theme: Theme) -> Color {

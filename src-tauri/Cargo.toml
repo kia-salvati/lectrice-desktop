@@ -31,7 +31,7 @@ serde_json.workspace = true
 chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 lectrice-link.workspace = true
 
-# Only to hand the window a notification's activation token. The version Tauri uses.
+# To hand the window a notification's activation token, and for the colours of what GTK draws. The version Tauri uses.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "=0.18.2"
 
