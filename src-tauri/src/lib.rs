@@ -12,6 +12,7 @@ pub mod export_watch;
 pub mod keep_awake;
 mod lifecycle;
 pub mod open_files;
+mod page_recovery;
 pub mod phone_helper;
 #[cfg(test)]
 mod test_support;
@@ -224,6 +225,7 @@ fn setup(app: &mut App) -> Result<(), NotStarted> {
             builder.build()
         })
         .and_then(|window| {
+            page_recovery::watch(&window);
             look.dress(&window);
             window.show()?;
             window.set_focus()

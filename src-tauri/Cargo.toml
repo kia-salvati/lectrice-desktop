@@ -34,6 +34,8 @@ lectrice-link.workspace = true
 # To hand the window a notification's activation token, and for the colours of what GTK draws. The version Tauri uses.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "=0.18.2"
+# To notice that the process which draws the page ended. The version Tauri uses.
+webkit2gtk = "=2.0.2"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.3", features = [] }

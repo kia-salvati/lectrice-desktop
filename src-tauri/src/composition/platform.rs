@@ -146,6 +146,25 @@ pub fn theme_toolkit<R: Runtime>(_window: &WebviewWindow<R>, _theme: Theme) -> t
     Ok(())
 }
 
+/// `lost` hears why the process that draws the page ended, and answers whether the page is loaded again.
+#[cfg(target_os = "linux")]
+pub fn on_page_process_lost<R: Runtime>(window: &WebviewWindow<R>, lost: impl Fn(&str) -> bool + Send + 'static) -> tauri::Result<()> {
+    use webkit2gtk::WebViewExt;
+    window.with_webview(move |webview| {
+        webview.inner().connect_web_process_terminated(move |view, reason| {
+            if lost(&format!("{reason:?}")) {
+                view.reload();
+            }
+        });
+    })
+}
+
+/// WebView2 shows a page of its own then, which offers to load ours again. Not seen on a Windows PC.
+#[cfg(target_os = "windows")]
+pub fn on_page_process_lost<R: Runtime>(_window: &WebviewWindow<R>, _lost: impl Fn(&str) -> bool + Send + 'static) -> tauri::Result<()> {
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 pub fn system_memory() -> Arc<dyn SystemMemory> {
     Arc::new(lectrice_desktop_infra::platform::linux::system::ProcMemory::new())
