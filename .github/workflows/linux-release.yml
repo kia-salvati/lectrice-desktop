@@ -1,0 +1,88 @@
+# Builds the AppImage, .deb and .rpm on Ubuntu 22.04 (glibc 2.35), checks them, and tries them on other systems. The files are kept
+# as a workflow artifact; nothing is released from here. What to do before and after: docs/linux-release.md.
+name: Linux release files
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  ARTIFACT: lectrice-linux-x64
+  HIGHEST_GLIBC: '2.35'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    # A container, since GitHub removes its Ubuntu 22.04 machines on 2027-04-17.
+    container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install git
+        run: apt-get update -q && apt-get install -qy --no-install-recommends ca-certificates curl git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: scripts/setup-linux-builder.sh
+      - name: Check that the version, the core's tag, the lock file and the page agree
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/check-release-pins.sh "$RELEASE_TAG"
+      - name: Build the app, the PDF worker and the packages
+        run: scripts/build-release.sh
+      - name: Check the packages
+        run: |
+          mkdir release
+          cp target/release/bundle/{appimage/*.AppImage,deb/*.deb,rpm/*.rpm} release/
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          scripts/check-linux-packages.sh release "$version" "$HIGHEST_GLIBC"
+          cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: release/
+          if-no-files-found: error
+
+  try:
+    name: Try on ${{ matrix.system.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - name: Ubuntu 22.04
+            image: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
+          - name: Ubuntu 24.04
+            image: ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          - name: Debian 12
+            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
+          - name: Debian 13
+            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+          - name: Fedora 43
+            image: fedora:43@sha256:f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5
+          - name: Fedora 44
+            image: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: release
+      - name: Check the files
+        run: (cd release && sha256sum --check --strict SHA256SUMS && chmod +x ./*.AppImage)
+      - name: Start the AppImage, then the installed package
+        env:
+          IMAGE: ${{ matrix.system.image }}
+        # The page's processes share memory; a container has only 64 MB for that by default.
+        run: docker run --rm --shm-size=1g -v "$PWD:/lectrice:ro" "$IMAGE" /lectrice/scripts/test-linux-packages.sh /lectrice/release
