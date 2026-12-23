@@ -85,8 +85,8 @@ pub fn is_file_in_use(error: &io::Error) -> bool {
     matches!(error.raw_os_error(), Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_DIR_NOT_EMPTY))
 }
 
-/// Whether looking at `path` is harmless: a drive or a share, not a device (`\\.\…`) or a pipe of any computer, which Windows
-/// opens like a file.
+/// Whether looking at `path` is harmless: a drive or a share, not a device (`\\.\…`, or `COM1` in any folder) or a pipe of any
+/// computer, which Windows opens like a file.
 pub fn may_name_a_file(path: &Path) -> bool {
     if path.components().any(|part| matches!(part, Component::Normal(name) if is_device_name(&name.to_string_lossy()))) {
         return false;

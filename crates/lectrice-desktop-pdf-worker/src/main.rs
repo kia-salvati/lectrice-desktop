@@ -3,6 +3,14 @@
 
 use std::process::ExitCode;
 
+/// How the app finds out whether this program is of its own build (`composition/worker_build.rs`).
+const VERSION_FLAG: &str = "--version";
+
 fn main() -> ExitCode {
-    lectrice_pdf_worker::run(std::env::args_os().skip(1))
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|flag| flag == VERSION_FLAG) {
+        println!("{}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    lectrice_pdf_worker::run(args)
 }

@@ -45,9 +45,13 @@ impl FfmpegLocator for SystemFfmpeg {
     fn locate(&self) -> Result<PathBuf, FfmpegUnavailable> {
         let unavailable = |problem| FfmpegUnavailable { problem, fix: INSTALL_FFMPEG };
         let program = self.find().ok_or_else(|| unavailable(FfmpegProblem::NotFound))?;
-        probe(&program, |program| Command::new(program)).map_err(unavailable)?;
+        probe(&program, quiet_command).map_err(unavailable)?;
         Ok(program)
     }
+}
+
+pub fn quiet_command(program: &Path) -> Command {
+    Command::new(program)
 }
 
 fn is_executable(path: &Path) -> bool {

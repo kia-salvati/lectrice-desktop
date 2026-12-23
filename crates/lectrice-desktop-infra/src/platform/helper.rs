@@ -4,6 +4,7 @@
 
 use std::net::Ipv4Addr;
 
+use lectrice_domain::clean_name;
 use lectrice_link::limits::MAX_NAME_CHARS;
 
 /// Starts the id of a network known by its default gateway's MAC address.
@@ -59,22 +60,19 @@ pub struct OpenedKey<const N: usize> {
 /// The OS host name made fit to show on a phone: no control or direction-changing characters, at most
 /// `MAX_NAME_CHARS` characters. `None` when nothing is left.
 pub fn clean_computer_name(raw: &str) -> Option<String> {
-    let kept: String = raw.chars().filter(|character| !is_disguising(*character)).collect();
-    let name: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
-    let name = name.trim_end().to_string();
-    (!name.is_empty()).then_some(name)
+    clean_name(raw, MAX_NAME_CHARS)
 }
 
 /// A name the user typed: trimmed, 1–`MAX_NAME_CHARS` characters, none of them hidden or direction-changing.
 pub fn typed_computer_name(typed: &str) -> Option<String> {
     let name = typed.trim();
     let fits = (1..=MAX_NAME_CHARS).contains(&name.chars().count());
-    (fits && !name.chars().any(is_disguising)).then(|| name.to_string())
+    (fits && name.chars().all(is_shown)).then(|| name.to_string())
 }
 
-/// Control characters, bidi overrides and marks, zero-width characters.
-pub(super) fn is_disguising(character: char) -> bool {
-    character.is_control() || matches!(character, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+/// The core's rule for names decides which characters hide or turn text.
+fn is_shown(character: char) -> bool {
+    character == ' ' || clean_name(character.encode_utf8(&mut [0; 4]), 1).is_some()
 }
 
 #[cfg(test)]
@@ -87,6 +85,7 @@ mod tests {
         assert_eq!(clean_computer_name("evil\u{202e}gnp.exe").as_deref(), Some("evilgnp.exe"));
         assert_eq!(clean_computer_name("a\u{200b}b\u{7}c").as_deref(), Some("abc"));
         assert_eq!(clean_computer_name(&"x".repeat(60)).unwrap().chars().count(), MAX_NAME_CHARS);
+        assert_eq!(clean_computer_name("a\u{ad}b\u{61c}c\u{180e}d").as_deref(), Some("abcd"));
         assert_eq!(clean_computer_name(" \u{200b}\t"), None);
     }
 
@@ -98,5 +97,6 @@ mod tests {
         assert_eq!(typed_computer_name("   "), None);
         assert_eq!(typed_computer_name("bad\u{202e}name"), None);
         assert_eq!(typed_computer_name("tab\there"), None);
+        assert_eq!(typed_computer_name("soft\u{ad}hyphen"), None);
     }
 }

@@ -2,6 +2,7 @@
 //! `lectrice_app::services::assemble`, the same wiring as the web server and the Android app.
 
 pub mod platform;
+mod worker_build;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -37,6 +38,7 @@ use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
 use self::platform::DesktopServices;
+use self::worker_build::SameBuildWorker;
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
 use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, WatchedExportRecords, WindowFocus};
 use crate::keep_awake::POWER_CHECK;
@@ -256,7 +258,7 @@ pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path, memory: A
             } else {
                 warn!(service = SERVICE, worker = %program.display(), "the PDF worker program is missing; imports will fail");
             }
-            let launcher = WorkerProgram::new(&program, pdfium_library, WorkerBudget::DESKTOP, memory);
+            let launcher = SameBuildWorker::new(WorkerProgram::new(&program, pdfium_library, WorkerBudget::DESKTOP, memory));
             let reader = Arc::new(BlamingPdfReader::new(IsolatedPdfReader::new(Arc::new(launcher), PdfLimits::DEFAULT)));
             Ok(PdfAccess { reader: reader.clone(), pages: Some(reader) })
         }

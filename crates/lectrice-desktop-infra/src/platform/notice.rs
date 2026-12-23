@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use lectrice_domain::AppResult;
-
-use super::helper::is_disguising;
+use lectrice_domain::{AppResult, clean_name};
 
 const MAX_LINE_CHARS: usize = 200;
+/// XML has no way to write them, and Windows takes the text as XML.
+const NOT_IN_XML: [char; 2] = ['\u{fffe}', '\u{ffff}'];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
@@ -25,11 +25,7 @@ impl Notice {
 
 /// Whatever came from outside, as one line without characters that hide or turn text.
 pub fn one_line(text: &str) -> String {
-    text.chars()
-        .map(|character| if character.is_whitespace() { ' ' } else { character })
-        .filter(|character| !is_disguising(*character))
-        .take(MAX_LINE_CHARS)
-        .collect()
+    clean_name(text, MAX_LINE_CHARS).unwrap_or_default()
 }
 
 /// Lets the app's window come to the front, where the system hands one out with a press (Wayland).
@@ -46,7 +42,7 @@ pub trait Notifier: Send + Sync {
 
 /// For the adapters whose system reads markup in the text.
 pub(crate) fn escape_markup(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+    text.replace(NOT_IN_XML, "").replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 
 #[cfg(test)]
@@ -55,7 +51,7 @@ mod tests {
 
     #[test]
     fn a_title_from_a_pdf_stays_one_honest_line() {
-        let notice = Notice::new("Ready", &format!("evil\u{202e}fdp\n\u{7}title {}", "x".repeat(300)), "Open");
+        let notice = Notice::new("Ready", &format!("evil\u{202e}f\u{ad}dp\n\u{7}title {}", "x".repeat(300)), "Open");
 
         assert!(notice.body.starts_with("evilfdp title xxx"));
         assert_eq!(notice.body.chars().count(), MAX_LINE_CHARS);
@@ -63,6 +59,7 @@ mod tests {
 
     #[test]
     fn markup_is_shown_not_read() {
+        assert_eq!(escape_markup("a\u{fffe}b\u{ffff}c"), "abc", "no document could hold them");
         assert_eq!(escape_markup("<b>C & \"C++\"</b>"), "&lt;b&gt;C &amp; &quot;C++&quot;&lt;/b&gt;");
     }
 }

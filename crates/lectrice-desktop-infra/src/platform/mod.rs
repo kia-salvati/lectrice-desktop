@@ -11,6 +11,8 @@ pub mod power;
 pub mod windows;
 
 #[cfg(target_os = "linux")]
+pub use linux::quiet_command;
+#[cfg(target_os = "linux")]
 pub use linux::system::{
     create_private_dir, host_name, is_file_in_use, make_private_file, may_name_a_file, open_key, open_without_waiting, seal_key, write_private_file,
 };
@@ -18,6 +20,8 @@ pub use linux::system::{
 pub use windows::helper::{
     create_private_dir, host_name, is_file_in_use, make_private_file, may_name_a_file, open_key, open_without_waiting, seal_key, write_private_file,
 };
+#[cfg(target_os = "windows")]
+pub use windows::quiet_command;
 
 use std::fmt;
 use std::fs::{self, File};

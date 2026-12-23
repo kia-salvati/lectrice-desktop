@@ -35,12 +35,13 @@ impl FfmpegLocator for BundledFfmpeg {
         if !self.program.is_file() {
             return Err(unavailable(FfmpegProblem::NotFound));
         }
-        probe(&self.program, hidden_command).map_err(unavailable)?;
+        probe(&self.program, quiet_command).map_err(unavailable)?;
         Ok(self.program.clone())
     }
 }
 
-fn hidden_command(program: &Path) -> Command {
+/// A program without a window of its own.
+pub fn quiet_command(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.creation_flags(CREATE_NO_WINDOW);
     command
