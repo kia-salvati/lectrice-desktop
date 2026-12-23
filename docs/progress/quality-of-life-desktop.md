@@ -76,8 +76,7 @@ unplugging or ending it in Task Manager; a notice from the installed app, and it
 is audible (`MediaWebContentsObserver`, "Playing audio"). Microsoft's `PowerSetRequest` page: on Modern Standby computers
 running on battery such requests end 5 minutes after the sleep time.
 
-To add "awake while listening": an `AwakeReason::Listening` and a caller that knows when the page plays. Ports and
-adapters stay as they are.
+The user decided that Lectrice keeps the computer awake while a book is playing; see below.
 
 ## The window's colours before the page's first paint (2026-12-23)
 
@@ -118,11 +117,7 @@ the title bar follows; the window appears where it was closed.
 
 ## Gates
 
-fmt; clippy `-D warnings` for Linux and for the Windows target; `cargo test --workspace`. One test of the phone helper
-(`a_paired_phone_that_floods_and_never_reads_…`) is close to its own 10 s limit (8.6–9.1 s alone, 6 of 6 passed) and
-failed once in a full run on the busy machine; nothing here touches it.
-
-`page_source` of the core is `None` here: page pictures (feature 7) aren't wired on the desktop yet.
+fmt; clippy `-D warnings` for Linux and for the Windows target; `cargo test --workspace`.
 
 ## Awake while listening: the contract with the page (2026-12-23)
 
@@ -172,3 +167,70 @@ keeps the paths to itself and gives the page tokens. Written before the code, so
   path. A file that isn't a PDF does reach it, so the report can name it.
 - **How many:** the page keeps its limit of 50 and its "left out" text; the shell hands out what came, up to 1,000.
 - The shell brings the window to the front itself. Which screen to show is the page's part (spec §13).
+
+# Second part (2026-12-23)
+
+**Awake while listening:** `src-tauri/src/keep_awake.rs`. `PoweredHold` is the hold for one reason (export or listening),
+there only while wanted and plugged in; `ListeningWatch` believes the page for 90 s at a time.
+
+**Page pictures (feature 7):** drawn by the worker program only, with the core's limits; a build that reads PDFs in the app
+offers none. App and worker are one build: both build scripts make the worker right before the app and pack both. A worker
+that answers nothing at all (another build's, or one that can't run here) is told as "Lectrice's PDF reader is missing.
+Reinstall Lectrice.": after `PdfReadFailed` the worker is asked something that can't crash it (`BlamingPdfReader`). That
+costs nothing while everything works. If the packages are updated while the app runs, the same message can come until
+Lectrice is started again.
+
+**PDFs from outside (D2):** `open_files.rs` checks the arguments and reads the files, `commands/opened.rs` hands them to the
+core's own upload route, so cancelling, waiting for an engine and the errors are the same as for a dropped file.
+- *The spec's `.desktop` file would have made Lectrice the PDF app on some systems.* Where nobody chose one, GNOME's
+  library takes the first name of the list, and `Lectrice.desktop` comes before `okular…` (tried with `gio`). So the
+  offer is an entry of its own, `zz-lectrice-pdf.desktop`, hidden from the menu, with KDE's lowest preference: now it is
+  the default only when no other PDF app is there, which the spec accepts.
+- The AppImage's own entry names no PDF type for the same reason. A relative name doesn't work with the AppImage (its
+  start script changes the folder); both are in the README.
+- Windows: `src-tauri/windows/installer-hooks.nsh` instead of Tauri's `fileAssociations`; only our own keys and one value
+  under `.pdf\OpenWithProgids`, removed by the uninstaller.
+- A file name that isn't valid text works at the first start only: the single-instance plugin sends text.
+
+**Backup (D3):** `backups.rs` and `commands/backup.rs`, as in the page's contract. Checked by size before reading, the bytes
+are held under a token, a failed restore can be tried again, and quitting ends one between two books. The file is
+written under an unused name beside its target and renamed, for the user only.
+
+**The "floods" test:** the helper is quick, the test is slow. It must send 131,000 pings before 16 MB of answers wait;
+an unoptimized build needs 8.5 s for that (59 µs each) and the helper then ends the session within 10 ms. The test now
+has 90 s for sending, and also proves that this limit ended the session and nothing earlier did.
+
+## Everything together in the real window (2026-12-23)
+
+The app from the rpm of this branch (core at `a9bc388`, the page of the same commit), in a sandbox of its own with a virtual
+display, a silent sink, pretend desktop services and a pretend power supply.
+
+| Checked | Result |
+|---|---|
+| Started with `…/Mein Bücher/100 % garden.pdf` | the book opens by itself |
+| Second start with relative names, a text file, a missing file and a folder, while a book is open | two books added, the reader stays, a card tells that 1 of 3 could not be opened and names `notes.txt` |
+| Second start with one file while a book is open | its book opens |
+| "See page" | the page, drawn by the worker in 0.1 s |
+| Play / Pause | hold "Reading a book aloud" / given back after 5 s |
+| Cable pulled and plugged in while playing | given back within 10 s / taken again |
+| Playing and exporting | two holds; the switch turned off ended only the one for listening, at once |
+| The page's process killed while playing | the hold for listening went after 85 s, the export's stayed |
+| The line in the export section | "The computer stays awake…", and "On battery…" without the cable |
+| Dark picked in the settings | the window follows and the shell saves it |
+| Backup saved | name with today's date, `.json` added, mode 0600, title, path and file name not in the log |
+| Backup with one unknown book restored | 4 books unchanged, 1 waits for its PDF |
+| A PDF worker of an older build (protocol 1) put beside the app | "could not be read because a part of Lectrice is missing. Reinstall Lectrice.", at once |
+| The AppImage | starts and opens a file given by its full path; a relative name is left out |
+
+Packages of this state were built with both scripts: rpm, deb and AppImage carry the app, the worker and the entries as
+planned; the Windows installer carries both programs and compiles with our hooks.
+
+**On a Windows PC, besides what is listed above:**
+- "Open with" for a PDF shows Lectrice, once and not twice; the default PDF app is the same before and after installing.
+- Ten selected PDFs opened with Lectrice, with the app closed and open: all arrive, one Lectrice runs.
+- A name with `ü`, a space and `%`; a PDF on a network share.
+- After uninstalling, no `Lectrice.pdf` and no `Applications\lectrice.exe` under `HKCU\Software\Classes`.
+- `powercfg /requests` while a book plays, after Pause, and with the switch off.
+- "See page", and a backup saved and restored.
+
+**Needs a security review** (user rule): files from outside, page pictures, backup.
