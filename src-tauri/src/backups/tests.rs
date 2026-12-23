@@ -69,6 +69,23 @@ fn a_backup_is_saved_with_the_app_and_its_settings_and_can_be_opened() {
     assert_eq!((&opened["summary"]["device"], &opened["summary"]["hasSettings"]), (&json!("desktop"), &json!(true)));
 }
 
+/// Both ways, in the names the page uses: a switch that is off must not come back as one that was never said.
+#[test]
+fn every_setting_of_the_page_comes_back_as_it_was() {
+    let desk = Desk::start();
+    let page = json!({
+        "voiceId": "af_heart", "speedPercent": 125, "readSkipped": true, "readFootnotes": false, "textSize": 19, "theme": "dark",
+        "stepBack": false, "stayAwake": false, "letterKeys": false
+    });
+    let target = desk.path("backup.json");
+
+    desk.backups.save(serde_json::from_value(page.clone()).unwrap(), &target).unwrap();
+
+    let token = desk.backups.open(&target).unwrap().token;
+    let report = serde_json::to_value(desk.backups.restore(&token, true, None).unwrap()).unwrap();
+    assert_eq!(report["settings"], page);
+}
+
 #[test]
 fn a_restore_uses_the_bytes_that_were_read_and_lets_them_go() {
     let desk = Desk::start();
