@@ -8,7 +8,7 @@ use lectrice_desktop_infra::link::MdnsAdvertiser;
 use lectrice_desktop_infra::platform::helper::SystemMemory;
 use lectrice_desktop_infra::platform::notice::{ActivationToken, NoticePressed, Notifier};
 use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, SleepInhibitor};
-use lectrice_domain::MemoryProbe;
+use lectrice_domain::{AppResult, MemoryProbe};
 use tauri::{Runtime, Theme, WebviewWindow};
 
 use crate::keep_awake::PoweredHold;
@@ -33,35 +33,64 @@ pub fn ffmpeg_locator(resource_dir: &Path) -> impl FfmpegLocator + use<> {
 
 /// The phone helper's OS adapters: network identity, firewall hint, idle-sleep hold, mDNS.
 #[cfg(target_os = "linux")]
-pub fn helper_platform() -> HelperPlatform {
+pub fn helper_platform(services: &DesktopServices) -> HelperPlatform {
     use lectrice_desktop_infra::platform::linux::{firewall::LinuxFirewall, network::ProcNetworkIdentity};
     HelperPlatform {
         network: Arc::new(ProcNetworkIdentity::new()),
         firewall: Arc::new(LinuxFirewall::new()),
-        sleep: sleep_inhibitor(),
+        sleep: services.sleep.clone(),
         advertiser: Arc::new(MdnsAdvertiser),
     }
 }
 
 #[cfg(target_os = "windows")]
-pub fn helper_platform() -> HelperPlatform {
+pub fn helper_platform(services: &DesktopServices) -> HelperPlatform {
     use lectrice_desktop_infra::platform::windows::helper::{GatewayNetworkIdentity, WindowsFirewall};
     HelperPlatform {
         network: Arc::new(GatewayNetworkIdentity),
         firewall: Arc::new(WindowsFirewall),
-        sleep: sleep_inhibitor(),
+        sleep: services.sleep.clone(),
         advertiser: Arc::new(MdnsAdvertiser),
     }
 }
 
+/// What the desktop does for the app: holding off sleep and showing notifications. One for the whole app, so that all its calls
+/// to a desktop that hangs wait on the same single thread.
+pub struct DesktopServices {
+    pub sleep: Arc<dyn SleepInhibitor>,
+    #[cfg(target_os = "linux")]
+    bus: Arc<lectrice_desktop_infra::platform::linux::desktop_bus::DesktopBus>,
+}
+
 #[cfg(target_os = "linux")]
-pub fn sleep_inhibitor() -> Arc<dyn SleepInhibitor> {
-    Arc::new(lectrice_desktop_infra::platform::linux::power::DesktopSleepInhibitor)
+impl DesktopServices {
+    pub fn start() -> AppResult<Self> {
+        use lectrice_desktop_infra::platform::linux::{desktop_bus::DesktopBus, power::DesktopSleepInhibitor};
+        let bus = DesktopBus::start()?;
+        Ok(Self { sleep: Arc::new(DesktopSleepInhibitor::new(bus.clone())), bus })
+    }
+
+    /// `app_id`: the identifier in `tauri.conf.json`, by which Windows knows an installed app.
+    pub fn notifier(&self, _app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
+        Arc::new(lectrice_desktop_infra::platform::linux::notifications::DesktopNotifier::new(self.bus.clone(), pressed))
+    }
 }
 
 #[cfg(target_os = "windows")]
-pub fn sleep_inhibitor() -> Arc<dyn SleepInhibitor> {
-    Arc::new(lectrice_desktop_infra::platform::windows::power::PowerRequestInhibitor)
+impl DesktopServices {
+    pub fn start() -> AppResult<Self> {
+        Ok(Self { sleep: Arc::new(lectrice_desktop_infra::platform::windows::power::PowerRequestInhibitor) })
+    }
+
+    pub fn notifier(&self, app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
+        Arc::new(lectrice_desktop_infra::platform::windows::notifications::ToastNotifier::new(app_id, pressed))
+    }
+}
+
+impl DesktopServices {
+    pub fn powered_hold(&self, reason: AwakeReason) -> PoweredHold {
+        PoweredHold::new(reason, self.sleep.clone(), power_source())
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -72,21 +101,6 @@ pub fn power_source() -> Arc<dyn PowerSource> {
 #[cfg(target_os = "windows")]
 pub fn power_source() -> Arc<dyn PowerSource> {
     Arc::new(lectrice_desktop_infra::platform::windows::power::WindowsPower)
-}
-
-pub fn powered_hold(reason: AwakeReason) -> PoweredHold {
-    PoweredHold::new(reason, sleep_inhibitor(), power_source())
-}
-
-/// `app_id`: the identifier in `tauri.conf.json`, by which Windows knows an installed app.
-#[cfg(target_os = "linux")]
-pub fn notifier(_app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
-    Arc::new(lectrice_desktop_infra::platform::linux::notifications::DesktopNotifier::new(pressed))
-}
-
-#[cfg(target_os = "windows")]
-pub fn notifier(app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
-    Arc::new(lectrice_desktop_infra::platform::windows::notifications::ToastNotifier::new(app_id, pressed))
 }
 
 /// Lets the window use the press on a notice to come to the front; without it Wayland only marks the window. Call it on

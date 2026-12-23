@@ -151,7 +151,23 @@ fn quitting_lets_go() {
 
     desk.watch.stop();
 
-    assert_eq!(desk.sleep.held(), 0);
+    desk.wait_held(0);
+}
+
+#[test]
+fn a_desktop_that_hangs_holds_up_neither_the_page_nor_quitting() {
+    let desk = Desk::start();
+    let hangs = desk.sleep.answers.lock().unwrap();
+    desk.watch.report(true, true);
+    wait_until(|| desk.sleep.asked() == 1);
+    let started = Instant::now();
+
+    desk.watch.report(true, true);
+    desk.watch.stop();
+
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop(hangs);
+    desk.wait_held(0);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Linux: the system ffmpeg on `PATH` (not shipped with the app), the phone helper's adapters, power and notifications.
 
+pub mod desktop_bus;
 pub mod firewall;
 pub mod network;
 pub mod notifications;

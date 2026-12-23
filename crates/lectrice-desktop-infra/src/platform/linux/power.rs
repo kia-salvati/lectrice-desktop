@@ -8,20 +8,19 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
 
-use lectrice_domain::{AppError, AppResult, ErrorName};
+use lectrice_domain::AppResult;
 use tracing::{debug, info, warn};
-use zbus::blocking::{Connection, connection};
+use zbus::blocking::Connection;
 use zbus::proxy;
 use zbus::zvariant::OwnedFd;
 
+use super::desktop_bus::{Addresses, DesktopBus};
 use crate::platform::power::{AwakeReason, PowerSource, PowerState, SleepHold, SleepInhibitor};
 
 const SERVICE: &str = "sleep_inhibitor";
 const APP_NAME: &str = "Lectrice";
-/// These services answer in milliseconds; one that hangs mustn't hold up quitting.
-pub(super) const DBUS_TIMEOUT: Duration = Duration::from_secs(5);
 /// `GSM_INHIBITOR_FLAG_SUSPEND`: no automatic suspend, while the screen may still turn off.
 const GNOME_SUSPEND: u32 = 4;
 const GNOME_NO_WINDOW: u32 = 0;
@@ -52,40 +51,36 @@ trait Logind {
     fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<OwnedFd>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 enum AwakeService {
     GnomeSession,
     PowerManagement,
     Logind,
 }
 
-impl AwakeService {
-    const IN_ORDER: [Self; 3] = [Self::GnomeSession, Self::PowerManagement, Self::Logind];
-
-    fn hold(self, reason: AwakeReason) -> zbus::Result<SleepHold> {
-        let reason = reason.text();
-        match self {
-            Self::GnomeSession => {
-                let connection = session_bus()?;
-                let cookie = GnomeSessionProxy::new(&connection)?.inhibit(APP_NAME, GNOME_NO_WINDOW, reason, GNOME_SUSPEND)?;
-                Ok(SleepHold::new(DesktopHold { service: self, connection: Some(connection), cookie }))
-            }
-            Self::PowerManagement => {
-                let connection = session_bus()?;
-                let cookie = PowerManagementProxy::new(&connection)?.inhibit(APP_NAME, reason)?;
-                Ok(SleepHold::new(DesktopHold { service: self, connection: Some(connection), cookie }))
-            }
-            // Closing the file lets go.
-            Self::Logind => {
-                let connection = connection::Builder::system()?.method_timeout(DBUS_TIMEOUT).build()?;
-                Ok(SleepHold::new(LogindProxy::new(&connection)?.inhibit(LOGIND_IDLE, APP_NAME, reason, LOGIND_BLOCK)?))
-            }
-        }
+/// Asks the services in order.
+fn take_hold(buses: &Addresses, reason: AwakeReason) -> zbus::Result<Box<dyn Send>> {
+    match buses.session().and_then(|session| hold_in_session(session, reason)) {
+        Ok(hold) => return Ok(Box::new(hold)),
+        Err(error) => debug!(service = SERVICE, error = %error, "No hold from the desktop"),
     }
+    // Closing the file lets go.
+    let hold = LogindProxy::new(&buses.system()?)?.inhibit(LOGIND_IDLE, APP_NAME, reason.text(), LOGIND_BLOCK)?;
+    info!(service = SERVICE, via = ?AwakeService::Logind, reason = ?reason, "Automatic sleep held off");
+    Ok(Box::new(hold))
 }
 
-pub(super) fn session_bus() -> zbus::Result<Connection> {
-    connection::Builder::session()?.method_timeout(DBUS_TIMEOUT).build()
+fn hold_in_session(connection: Connection, reason: AwakeReason) -> zbus::Result<DesktopHold> {
+    let gnome = GnomeSessionProxy::new(&connection)?.inhibit(APP_NAME, GNOME_NO_WINDOW, reason.text(), GNOME_SUSPEND);
+    let (service, cookie) = match gnome {
+        Ok(cookie) => (AwakeService::GnomeSession, cookie),
+        Err(error) => {
+            debug!(service = SERVICE, via = ?AwakeService::GnomeSession, error = %error, "No hold from this service");
+            (AwakeService::PowerManagement, PowerManagementProxy::new(&connection)?.inhibit(APP_NAME, reason.text())?)
+        }
+    };
+    info!(service = SERVICE, via = ?service, reason = ?reason, "Automatic sleep held off");
+    Ok(DesktopHold { service, connection: Some(connection), cookie })
 }
 
 struct DesktopHold {
@@ -109,20 +104,32 @@ impl Drop for DesktopHold {
     }
 }
 
-pub struct DesktopSleepInhibitor;
+pub struct DesktopSleepInhibitor {
+    bus: Arc<DesktopBus>,
+}
+
+impl DesktopSleepInhibitor {
+    pub fn new(bus: Arc<DesktopBus>) -> Self {
+        Self { bus }
+    }
+}
+
+/// Letting go is a call to the desktop, too, so it happens on the bus's thread.
+struct HeldOnBus {
+    hold: Option<Box<dyn Send>>,
+    bus: Arc<DesktopBus>,
+}
+
+impl Drop for HeldOnBus {
+    fn drop(&mut self) {
+        self.bus.drop_later(self.hold.take());
+    }
+}
 
 impl SleepInhibitor for DesktopSleepInhibitor {
     fn hold(&self, reason: AwakeReason) -> AppResult<SleepHold> {
-        for via in AwakeService::IN_ORDER {
-            match via.hold(reason) {
-                Ok(hold) => {
-                    info!(service = SERVICE, via = ?via, reason = ?reason, "Automatic sleep held off");
-                    return Ok(hold);
-                }
-                Err(error) => debug!(service = SERVICE, via = ?via, error = %error, "No hold from this service"),
-            }
-        }
-        Err(AppError::new(ErrorName::Internal).with_detail("no service here keeps the computer awake"))
+        let hold = self.bus.request("no service here keeps the computer awake", move |buses| take_hold(buses, reason))?;
+        Ok(SleepHold::new(HeldOnBus { hold: Some(hold), bus: self.bus.clone() }))
     }
 }
 
@@ -252,13 +259,145 @@ mod tests {
         assert_eq!(SysfsPower { supplies: "/nonexistent".into() }.state(), PowerState::Unknown);
     }
 
+    mod services {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        use futures_lite::future;
+
+        use super::super::super::desktop_bus::testing::{PrivateBus, silent_bus, wait_until};
+        use super::*;
+
+        const A_FROZEN_DESKTOP_COSTS_AT_MOST: Duration = Duration::from_secs(8);
+
+        #[derive(Default, Clone)]
+        struct Desktop {
+            held: Arc<AtomicUsize>,
+            asked: Arc<AtomicUsize>,
+            hangs: bool,
+        }
+
+        impl Desktop {
+            async fn answer(&self) -> u32 {
+                self.asked.fetch_add(1, Ordering::SeqCst);
+                if self.hangs {
+                    future::pending::<()>().await;
+                }
+                self.held.fetch_add(1, Ordering::SeqCst);
+                7
+            }
+
+            fn let_go(&self, cookie: u32) {
+                assert_eq!(cookie, 7);
+                self.held.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+
+        struct FakeGnome(Desktop);
+
+        #[zbus::interface(name = "org.gnome.SessionManager")]
+        impl FakeGnome {
+            async fn inhibit(&self, _app: String, _window: u32, _reason: String, _flags: u32) -> u32 {
+                self.0.answer().await
+            }
+
+            fn uninhibit(&self, cookie: u32) {
+                self.0.let_go(cookie);
+            }
+        }
+
+        struct FakePowerManagement(Desktop);
+
+        #[zbus::interface(name = "org.freedesktop.PowerManagement.Inhibit")]
+        impl FakePowerManagement {
+            async fn inhibit(&self, _app: String, _reason: String) -> u32 {
+                self.0.answer().await
+            }
+
+            fn un_inhibit(&self, cookie: u32) {
+                self.0.let_go(cookie);
+            }
+        }
+
+        struct FakeLogind;
+
+        #[zbus::interface(name = "org.freedesktop.login1.Manager")]
+        impl FakeLogind {
+            fn inhibit(&self, _what: String, _who: String, _why: String, _mode: String) -> zbus::zvariant::OwnedFd {
+                std::os::fd::OwnedFd::from(fs::File::open("/dev/null").unwrap()).into()
+            }
+        }
+
+        fn serve(bus: &PrivateBus, name: &str, path: &str, service: impl zbus::object_server::Interface) -> Connection {
+            let connection = bus.connect();
+            connection.object_server().at(path, service).unwrap();
+            connection.request_name(name).unwrap();
+            connection
+        }
+
+        fn serve_gnome(bus: &PrivateBus, desktop: &Desktop) -> Connection {
+            serve(bus, "org.gnome.SessionManager", "/org/gnome/SessionManager", FakeGnome(desktop.clone()))
+        }
+
+        fn serve_power_management(bus: &PrivateBus, desktop: &Desktop) -> Connection {
+            serve(bus, "org.freedesktop.PowerManagement", "/org/freedesktop/PowerManagement/Inhibit", FakePowerManagement(desktop.clone()))
+        }
+
+        #[test]
+        fn each_desktop_is_asked_and_told_when_the_hold_ends() {
+            for serve in [serve_gnome, serve_power_management] {
+                let Some(bus) = PrivateBus::start() else { return };
+                let desktop = Desktop::default();
+                let _service = serve(&bus, &desktop);
+                let inhibitor = DesktopSleepInhibitor::new(bus.client());
+
+                let holds = [AwakeReason::Export, AwakeReason::Listening].map(|reason| inhibitor.hold(reason).unwrap());
+                assert_eq!(desktop.held.load(Ordering::SeqCst), 2);
+                drop(holds);
+
+                wait_until(|| desktop.held.load(Ordering::SeqCst) == 0 && bus.programs() == 1);
+            }
+        }
+
+        #[test]
+        fn services_that_hang_are_passed_over_and_letting_go_waits_for_nobody() {
+            let Some(bus) = PrivateBus::start() else { return };
+            let frozen = Desktop { hangs: true, ..Desktop::default() };
+            let _services = (
+                serve_gnome(&bus, &frozen),
+                serve_power_management(&bus, &frozen),
+                serve(&bus, "org.freedesktop.login1", "/org/freedesktop/login1", FakeLogind),
+            );
+            let started = Instant::now();
+
+            let hold = DesktopSleepInhibitor::new(bus.client()).hold(AwakeReason::Export).unwrap();
+
+            assert_eq!(frozen.asked.load(Ordering::SeqCst), 2);
+            assert!(started.elapsed() < A_FROZEN_DESKTOP_COSTS_AT_MOST, "{:?}", started.elapsed());
+            let letting_go = Instant::now();
+            drop(hold);
+            assert!(letting_go.elapsed() < Duration::from_secs(1));
+        }
+
+        #[test]
+        fn a_bus_that_says_nothing_costs_seconds_not_for_ever() {
+            let folder = tempfile::tempdir().unwrap();
+            let (_listener, bus) = silent_bus(folder.path());
+            let started = Instant::now();
+
+            assert!(DesktopSleepInhibitor::new(bus).hold(AwakeReason::Export).is_err());
+
+            assert!(started.elapsed() < A_FROZEN_DESKTOP_COSTS_AT_MOST, "{:?}", started.elapsed());
+        }
+    }
+
     /// For a look at a real desktop: `cargo test -p lectrice-desktop-infra real_desktop -- --ignored --nocapture`, and
     /// meanwhile `systemd-inhibit --list`, KDE's battery menu or `gnome-session-inhibit --list`.
     #[test]
     #[ignore = "asks the real desktop and waits for someone to look"]
     fn the_real_desktop_is_asked() {
-        let _hold = DesktopSleepInhibitor.hold(AwakeReason::Export).unwrap();
+        let _hold = DesktopSleepInhibitor::new(DesktopBus::start().unwrap()).hold(AwakeReason::Export).unwrap();
         println!("held for 30 s, power: {:?}", SysfsPower::new().state());
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(std::time::Duration::from_secs(30));
     }
 }

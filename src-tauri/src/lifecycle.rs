@@ -5,6 +5,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use lectrice_app::services::Services;
 use lectrice_app::{RequestContext, UseCase};
@@ -34,6 +35,8 @@ const PARAGRAPH: &str = "\n\n";
 const QUIT_BUTTON: &str = "Quit";
 const CANCEL_BUTTON: &str = "Cancel";
 const EXIT_CODE: i32 = 0;
+/// Everything is saved by then.
+const FAREWELL_LIMIT: Duration = Duration::from_secs(3);
 
 /// Only the app's own page loads in the window; links elsewhere open through `open_link`. `origin` is
 /// `scheme://host[:port]`, compared by hand because `tauri://` origins are opaque to the URL parser.
@@ -168,6 +171,10 @@ fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookR
             backups.finish_writing();
         }
         app.exit(EXIT_CODE);
+        // On the way out the main thread still talks to the desktop (the single-instance plugin does), and that may hang.
+        std::thread::sleep(FAREWELL_LIMIT);
+        warn!(service = SERVICE, "The desktop doesn't answer; ending without it");
+        std::process::exit(EXIT_CODE);
     });
 }
 

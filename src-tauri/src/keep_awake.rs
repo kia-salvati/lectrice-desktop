@@ -2,7 +2,7 @@
 //! ([`ListeningWatch`]). Each reason has a hold of its own, so ending one never ends the other.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, PowerState, SleepHold, SleepInhibitor};
@@ -99,7 +99,6 @@ impl Default for ListeningTimes {
 /// the page's process dies or hangs.
 pub struct ListeningWatch {
     shared: Arc<Shared>,
-    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 struct Shared {
@@ -119,11 +118,11 @@ impl ListeningWatch {
     pub fn start(hold: PoweredHold, times: ListeningTimes) -> AppResult<Arc<Self>> {
         let shared = Arc::new(Shared { times, state: Mutex::default(), changed: Condvar::new() });
         let watched = shared.clone();
-        let thread = thread::Builder::new()
+        thread::Builder::new()
             .name(THREAD_NAME.into())
             .spawn(move || watched.run(hold))
             .map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot start the listening watch thread").with_source(error))?;
-        Ok(Arc::new(Self { shared, thread: Mutex::new(Some(thread)) }))
+        Ok(Arc::new(Self { shared }))
     }
 
     /// What the page says at each change, and again and again while a book plays. `stay_awake`: the person's setting.
@@ -143,13 +142,9 @@ impl ListeningWatch {
         self.shared.change(|state| state.until = None);
     }
 
-    /// Before quitting. Waits for the thread to end.
+    /// Before quitting. Doesn't wait for the hold to end: the desktop may hang, and the end of the process lets go as well.
     pub fn stop(&self) {
         self.shared.change(|state| state.stopped = true);
-        let thread = lock(&self.thread).take();
-        if thread.is_some_and(|thread| thread.join().is_err()) {
-            warn!(service = SERVICE, "The listening watch had stopped with a panic");
-        }
     }
 }
 

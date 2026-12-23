@@ -247,8 +247,24 @@ fn quitting_lets_go_and_tells_nothing_more() {
     *lock(&desk.exports.list) = Some(vec![export("e1", ExportStatus::Done)]);
     desk.changes.mark();
 
-    assert_eq!(desk.state(), FREE);
+    wait_until(|| desk.state() == FREE);
     assert!(desk.shown().is_empty());
+}
+
+#[test]
+fn a_desktop_that_hangs_doesnt_hold_up_quitting() {
+    let desk = Desk::start(vec![]);
+    let hangs = desk.sleep.answers.lock().unwrap();
+    *lock(&desk.exports.list) = Some(vec![export("e1", ExportStatus::Running)]);
+    desk.changes.mark();
+    wait_until(|| desk.sleep.asked() == 1);
+    let started = Instant::now();
+
+    desk.watch.stop();
+
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop(hangs);
+    wait_until(|| desk.state() == FREE);
 }
 
 #[test]

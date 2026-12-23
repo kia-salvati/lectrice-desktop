@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
 use lectrice_app::{RequestContext, UseCase};
@@ -131,7 +131,6 @@ pub struct ExportWatchDeps {
 pub struct ExportWatch {
     changes: Arc<ExportChanges>,
     status: Arc<Mutex<AwakeStatus>>,
-    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl ExportWatch {
@@ -139,24 +138,21 @@ impl ExportWatch {
         let changes = deps.changes.clone();
         let status = Arc::<Mutex<AwakeStatus>>::default();
         let mut watcher = Watcher { deps, status: status.clone(), known: None, told_no_notice: false };
-        let thread = thread::Builder::new()
+        thread::Builder::new()
             .name(THREAD_NAME.into())
             .spawn(move || watcher.run())
             .map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot start the export watch thread").with_source(error))?;
-        Ok(Arc::new(Self { changes, status, thread: Mutex::new(Some(thread)) }))
+        Ok(Arc::new(Self { changes, status }))
     }
 
     pub fn status(&self) -> AwakeStatus {
         *lock(&self.status)
     }
 
-    /// Before quitting: lets the computer sleep again, and no more notices. Waits for the thread to end.
+    /// Before quitting: lets the computer sleep again, and no more notices. Doesn't wait for that: the desktop may hang, and
+    /// the end of the process lets go as well.
     pub fn stop(&self) {
         self.changes.stop();
-        let thread = lock(&self.thread).take();
-        if thread.is_some_and(|thread| thread.join().is_err()) {
-            warn!(service = SERVICE, "The export watch had stopped with a panic");
-        }
     }
 }
 

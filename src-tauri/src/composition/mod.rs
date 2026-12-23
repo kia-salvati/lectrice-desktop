@@ -36,6 +36,7 @@ use lectrice_infra::{
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
+use self::platform::DesktopServices;
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
 use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, WatchedExportRecords, WindowFocus};
 use crate::keep_awake::POWER_CHECK;
@@ -100,15 +101,21 @@ pub fn voice_models(model_folder: ModelFolder, engine: Arc<EngineHost>, sink: Ar
     })
 }
 
+/// The voice models phones can use.
+pub struct HelperModels {
+    pub models: Arc<VoiceModels>,
+    pub store: Arc<BundleStore>,
+    pub manifest: Manifest,
+}
+
 /// The phone helper over the desktop's engine host, its installed bundles and the OS adapters. It lends the loaded
 /// engine, shares its CPU gate, and is told before a model switch.
 pub fn phone_helper(
     folders: &DesktopFolders,
     engine: Arc<EngineHost>,
-    models: Arc<VoiceModels>,
-    store: Arc<BundleStore>,
-    manifest: Manifest,
+    HelperModels { models, store, manifest }: HelperModels,
     sink: Arc<dyn phone_helper::StatusSink>,
+    desktop: &DesktopServices,
     app_version: &str,
 ) -> AppResult<Arc<PhoneHelper>> {
     let engines = HelperEngines::new(HelperEnginesDeps {
@@ -127,7 +134,7 @@ pub fn phone_helper(
         identity: FsIdentityStore::new(&folders.link),
         engines: Arc::new(engines),
         gate: engine.storage().cpu_gate().clone(),
-        platform: platform::helper_platform(),
+        platform: platform::helper_platform(desktop),
         manifest,
         downloads: models,
         sink,
@@ -147,14 +154,15 @@ pub fn export_watch(
     window: Arc<dyn WindowFocus>,
     sink: Arc<dyn AwakeSink>,
     pressed: NoticePressed,
+    desktop: &DesktopServices,
     app_id: &str,
 ) -> AppResult<Arc<ExportWatch>> {
     let changes = engine.storage().export_changes().clone();
     ExportWatch::start(ExportWatchDeps {
         exports: engine,
         changes,
-        hold: platform::powered_hold(AwakeReason::Export),
-        notifier: platform::notifier(app_id, pressed),
+        hold: desktop.powered_hold(AwakeReason::Export),
+        notifier: desktop.notifier(app_id, pressed),
         window,
         sink,
         power_check: POWER_CHECK,

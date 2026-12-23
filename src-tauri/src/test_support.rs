@@ -89,6 +89,8 @@ pub struct FakeSleep {
     asked: AtomicUsize,
     /// A system without such a service.
     pub missing: AtomicBool,
+    /// Lock it, and the desktop hangs.
+    pub answers: Mutex<()>,
 }
 
 struct Held(Arc<AtomicUsize>);
@@ -112,6 +114,7 @@ impl FakeSleep {
 impl SleepInhibitor for FakeSleep {
     fn hold(&self, _reason: AwakeReason) -> AppResult<SleepHold> {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        drop(self.answers.lock().unwrap());
         if self.missing.load(Ordering::SeqCst) {
             return Err(AppError::new(ErrorName::Internal));
         }

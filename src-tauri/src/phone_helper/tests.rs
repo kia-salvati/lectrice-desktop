@@ -428,6 +428,30 @@ fn a_paired_phone_gets_all_100_clips() {
 }
 
 #[test]
+fn a_desktop_that_hangs_holds_up_neither_a_phones_sentence_nor_the_status_nor_quitting() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+    let hangs = desk.sleep.answers.lock().unwrap();
+
+    make(&session, 1, [1]);
+    let clip = (0..10).find_map(|_| match session.next_event(WAIT) {
+        Some(ClientEvent::Clip { item_id, .. }) => Some(item_id),
+        _ => None,
+    });
+
+    assert_eq!(clip, Some(1));
+    assert!(wait_until(|| desk.sleep.asked() == 1));
+    let started = Instant::now();
+    assert_eq!(desk.helper.status().phones.len(), 1);
+    desk.helper.quit();
+    assert!(started.elapsed() < WAIT);
+    drop(hangs);
+    assert!(wait_until(|| desk.sleep.held() == 0 && !desk.helper.holds_sleep()), "a hold that comes too late is given back");
+}
+
+#[test]
 fn the_desktops_own_speech_goes_before_queued_phone_items() {
     let desk = Desk::start(Duration::from_millis(30));
     let address = desk.enable();

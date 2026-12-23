@@ -33,6 +33,9 @@ if-addrs = "=0.15.0"
 # D-Bus: keeping the computer awake and notifications. Already in the tree through the single-instance plugin.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "=5.19.0"
+# Time limits for connecting, which zbus has none for. What zbus itself runs on, at the same versions.
+async-io = "=2.6.0"
+futures-lite = "=2.6.1"
 
 # The phone helper's identity key is wrapped with the Windows user's DPAPI key; the network it is on is known by the
 # gateway's MAC address from Windows' adapter and neighbour tables.
