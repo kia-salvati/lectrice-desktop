@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # `cargo tauri build` without this machine's absolute paths (/home/<user>/...) in the app binary: rustc remaps them,
 # like the main repo's backend/build-release.sh (Cargo's trim-paths isn't stable yet). The folder holding this repo
-# (and the main repo next to it, for local builds) becomes /src. Extra arguments go to `cargo tauri build`,
+# (and the main repo next to it, for local builds) becomes /src. The .deb and .rpm ask for the glibc this build needs, so a
+# release is built on an old system (.github/workflows/linux-release.yml). Extra arguments go to `cargo tauri bundle`,
 # e.g. `scripts/build-release.sh --bundles rpm`.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,10 +19,14 @@ APPRUN_URL=https://github.com/tauri-apps/binary-releases/releases/download/appru
 APPRUN_SHA256=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
 LINUXDEPLOY_URL=https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
 LINUXDEPLOY_SHA256=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
-# A "continuous" build: a newer upload fails the check, and the pin must be updated after checking the new digest.
-APPIMAGE_PLUGIN_URL=https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
-APPIMAGE_PLUGIN_SHA256=49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e
-# What every AppImage starts with, so the first code that runs on another computer; "continuous" as well. This one names commit fedfad5,
+# The newest numbered release (Tauri itself takes "continuous", which changes). GitHub has no digest for a file of that age: this
+# one is what several unrelated projects pinned for it (docs/linux-release.md).
+APPIMAGE_PLUGIN_URL=https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage
+APPIMAGE_PLUGIN_SHA256=992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
+# An earlier "continuous" upload, no longer on GitHub: a copy checked back then is still good.
+APPIMAGE_PLUGIN_CACHED_SHA256=49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e
+# What every AppImage starts with, so the first code that runs on another computer. A "continuous" build: a newer upload fails the
+# check, and the pin must be updated after checking the new digest. This one names commit fedfad5,
 # and is the one of the AppImages we built since v0.2.0. Its own checksum (`.digest_md5`) is still blank, the packer fills it in.
 APPIMAGE_RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
 APPIMAGE_RUNTIME_SHA256=617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46
@@ -42,20 +47,21 @@ sha256_of() {
   sha256sum "$file" | cut -d' ' -f1
 }
 
-# Downloads `name` when missing; fails when the copy (cached or new) doesn't match its digest.
+# Downloads `name` when missing; fails when the copy (cached or new) doesn't match its digest. A cached one may match `older_sha256`.
 checked_tool() {
-  local name="$1" url="$2" sha256="$3" restore_magic="$4" path="$TAURI_TOOLS/$1"
+  local name="$1" url="$2" sha256="$3" restore_magic="$4" older_sha256="${5:-}" path="$TAURI_TOOLS/$1" cached
   if [ ! -f "$path" ]; then
     mkdir -p "$TAURI_TOOLS"
     curl -fsSL --proto '=https' -o "$work_dir/$name" "$url"
     [ "$(sha256_of "$work_dir/$name" no)" = "$sha256" ] || { echo "Downloaded $name doesn't match its SHA-256; not used." >&2; exit 1; }
     install -m 755 "$work_dir/$name" "$path"
   fi
-  [ "$(sha256_of "$path" "$restore_magic")" = "$sha256" ] || { echo "$path doesn't match its SHA-256; delete it and run again." >&2; exit 1; }
+  cached="$(sha256_of "$path" "$restore_magic")"
+  [ "$cached" = "$sha256" ] || [ "$cached" = "$older_sha256" ] || { echo "$path doesn't match its SHA-256; delete it and run again." >&2; exit 1; }
 }
 checked_tool AppRun-x86_64 "$APPRUN_URL" "$APPRUN_SHA256" no
 checked_tool linuxdeploy-07333c6-x86_64.AppImage "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256" yes
-checked_tool linuxdeploy-plugin-appimage.AppImage "$APPIMAGE_PLUGIN_URL" "$APPIMAGE_PLUGIN_SHA256" no
+checked_tool linuxdeploy-plugin-appimage.AppImage "$APPIMAGE_PLUGIN_URL" "$APPIMAGE_PLUGIN_SHA256" no "$APPIMAGE_PLUGIN_CACHED_SHA256"
 checked_tool type2-runtime-x86_64 "$APPIMAGE_RUNTIME_URL" "$APPIMAGE_RUNTIME_SHA256" no
 # Without this the packer downloads one itself and doesn't check it.
 export LDAI_RUNTIME_FILE="$TAURI_TOOLS/type2-runtime-x86_64"
@@ -93,15 +99,20 @@ export GSTREAMER_HELPERS_DIR
 
 # Checks every pinned Linux input (pdfium, the sherpa-onnx archive), so a changed file never reaches a package.
 "$ROOT/native/fetch.sh" linux-x64
+# Without this sherpa-onnx's build script downloads the archive itself and doesn't check it.
+export SHERPA_ONNX_ARCHIVE_DIR="$ROOT/native/downloads"
 
 cd "$ROOT"
 rustflags="$(IFS=$'\x1f'; echo "${remaps[*]}")"
 # The PDF worker program goes beside the app in every bundle (a Tauri sidecar, named with the target triple here).
-CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo build --release -p lectrice-desktop-pdf-worker
+CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo build --locked --release -p lectrice-desktop-pdf-worker
 triple="$(rustc -vV | sed -n 's/^host: //p')"
 mkdir -p src-tauri/binaries
 install -m 755 target/release/lectrice-pdf-worker "src-tauri/binaries/lectrice-pdf-worker-$triple"
-CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --config src-tauri/tauri.worker.conf.json "$@"
+CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --no-bundle --config src-tauri/tauri.worker.conf.json -- --locked
+node scripts/linux-needs.mjs depends src-tauri/tauri.linux.conf.json \
+  target/release/lectrice target/release/lectrice-pdf-worker native/lib/linux-x64/libpdfium.so >"$work_dir/depends.json"
+cargo tauri bundle --config src-tauri/tauri.worker.conf.json --config "$work_dir/depends.json" "$@"
 for appimage in target/release/bundle/appimage/*.AppImage; do
   if [ -f "$appimage" ]; then check_runtime_of "$appimage"; fi
 done

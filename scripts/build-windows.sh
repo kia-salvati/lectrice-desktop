@@ -22,6 +22,8 @@ mkdir -p "$lib_aliases" && ln -sf "$sdk_lib/pathcch.lib" "$lib_aliases/PathCch.l
 
 # Checks every pinned Windows input, ffmpeg.exe included, so a changed file never reaches the installer.
 "$ROOT/native/fetch.sh" win-x64
+# Without this sherpa-onnx's build script downloads the archive itself and doesn't check it.
+export SHERPA_ONNX_ARCHIVE_DIR="$ROOT/native/downloads"
 # Tauri runs `makensis` from PATH with NSISDIR removed, so a wrapper first on PATH sets it.
 nsis_bin="$ROOT/target/nsis-bin"
 mkdir -p "$nsis_bin"
