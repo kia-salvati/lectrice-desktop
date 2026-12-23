@@ -12,6 +12,20 @@ cleans PDFs into a reading view and reads them aloud with the Kokoro voice.
 Status: beta (v0.2.0, core v0.4.0). Installers are on the [releases page](https://github.com/kia-salvati/lectrice-desktop/releases).
 Design notes: `docs/2026-10-24-desktop-spec.md` and `docs/2026-10-24-desktop-plan.md`.
 
+## Which Linux systems
+
+64-bit PCs (x86-64) with glibc 2.35 or newer. This holds for the Linux files from v0.3.0 on; those of v0.2.0 need a much newer system.
+
+| File | For |
+|---|---|
+| `.deb` | Ubuntu 22.04 and newer (with its updates installed), Debian 12 and newer |
+| `.rpm` | Fedora 43 and newer |
+| `.AppImage` | the systems above and others of that age, such as openSUSE or Arch |
+
+Every release build is started on Ubuntu 22.04 and 24.04, Debian 12 and 13, and Fedora 43 and 44. Take the `.deb` or `.rpm` if your system
+can use it: they use the web engine your system keeps up to date, while the AppImage carries its own, older one. Making audiobook files
+needs `ffmpeg` installed.
+
 ## Opening PDFs from the file manager
 
 The installed app is offered under "Open with" for PDFs, one or several at once. It never makes itself the app that opens
