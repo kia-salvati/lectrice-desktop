@@ -11,18 +11,18 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Component, Path, Prefix};
 
 use tracing::warn;
 
 use crate::platform::adapters::{AdapterFacts, current_network};
 use crate::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, MemoryInfo, NetworkIdentity, OpenedKey, SystemMemory};
+use crate::platform::write_beside;
 
 const SERVICE: &str = "windows_key";
 const NETWORK_SERVICE: &str = "windows_network";
 const COMPUTER_NAME_VARIABLE: &str = "COMPUTERNAME";
-const TEMP_EXTENSION: &str = "tmp";
 /// Shares Windows answers on without files behind them.
 const NOT_FILE_SHARES: [&str; 3] = ["pipe", "mailslot", "IPC$"];
 const ERROR_ACCESS_DENIED: i32 = 5;
@@ -106,12 +106,7 @@ pub fn create_private_dir(dir: &Path) -> io::Result<()> {
 }
 
 pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temp = path.with_extension(TEMP_EXTENSION);
-    let mut file = fs::File::create(&temp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&temp, path)
+    write_beside(path, bytes, |temp| fs::File::create(temp))
 }
 
 /// A saved file keeps the access rules of the folder the user picked.

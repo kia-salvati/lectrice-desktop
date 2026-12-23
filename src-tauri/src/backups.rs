@@ -4,21 +4,24 @@
 
 use std::io::Read;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use lectrice_app::backup::{BackupSummary, MAX_BACKUP_BYTES, MakeBackupArgs, RestoreBackupArgs, RestoreReport};
+use lectrice_app::backup::{BackupSummary, MAX_BACKUP_BYTES, MadeBackup, MakeBackupArgs, RestoreBackupArgs, RestoreReport};
 use lectrice_app::services::Services;
 use lectrice_app::{Cancellation, RequestContext, UseCase};
 use lectrice_desktop_infra::fs_util::write_users_file;
 use lectrice_desktop_infra::platform::open_without_waiting;
 use lectrice_domain::{AppError, AppResult, BackupApp, BackupDevice, BackupSettings, DocumentId, ErrorName, Timestamp};
 use serde::{Deserialize, Serialize};
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::engine_host::EngineHost;
 
 const SERVICE: &str = "backups";
 const REQUEST_ID: &str = "backup";
+/// How long quitting waits for a file that is being written, to a slow stick for example.
+const LAST_WRITE_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +29,10 @@ pub struct SavedBackup {
     /// As it stands in the file.
     pub saved_at: Timestamp,
     pub books: usize,
+    /// Books that are here and not in the file.
+    pub books_left_out: usize,
+    /// The same for books that wait for their PDF.
+    pub waiting_left_out: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -38,8 +45,41 @@ pub struct Backups {
     engine: Arc<EngineHost>,
     app_version: String,
     held: Mutex<Held>,
+    writes: Writes,
     /// Quitting ends what is running.
     cancellation: Cancellation,
+}
+
+/// The backup files being written now.
+#[derive(Default)]
+struct Writes {
+    running: Mutex<usize>,
+    ended: Condvar,
+}
+
+struct Writing<'a>(&'a Writes);
+
+impl Writes {
+    fn start(&self) -> Writing<'_> {
+        *self.lock() += 1;
+        Writing(self)
+    }
+
+    /// False when one still runs after `limit`.
+    fn wait_ended(&self, limit: Duration) -> bool {
+        *self.ended.wait_timeout_while(self.lock(), limit, |running| *running > 0).unwrap_or_else(PoisonError::into_inner).0 == 0
+    }
+
+    fn lock(&self) -> MutexGuard<'_, usize> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        *self.0.lock() -= 1;
+        self.0.ended.notify_all();
+    }
 }
 
 /// The bytes that were read, so a file that changes after the question changes nothing.
@@ -58,7 +98,7 @@ struct Made {
 
 impl Backups {
     pub fn new(engine: Arc<EngineHost>, app_version: impl Into<String>) -> Self {
-        Self { engine, app_version: app_version.into(), held: Mutex::default(), cancellation: Cancellation::default() }
+        Self { engine, app_version: app_version.into(), held: Mutex::default(), writes: Writes::default(), cancellation: Cancellation::default() }
     }
 
     pub fn save(&self, settings: BackupSettings, target: &Path) -> AppResult<SavedBackup> {
@@ -66,9 +106,10 @@ impl Backups {
         let made = self.services()?.library.make_backup.run(&self.context(), MakeBackupArgs { app, settings })?;
         let Made { created_at } = serde_json::from_slice(&made.bytes)
             .map_err(|error| AppError::new(ErrorName::Internal).with_detail("the new backup can't be read back").with_source(error))?;
-        write_users_file(target, &made.bytes)?;
-        info!(service = SERVICE, books = made.books, bytes = made.bytes.len(), "Backup saved");
-        Ok(SavedBackup { saved_at: created_at, books: made.books })
+        self.write(target, &made.bytes)?;
+        let MadeBackup { bytes, books, books_left_out, waiting_left_out } = made;
+        info!(service = SERVICE, books, books_left_out, waiting_left_out, bytes = bytes.len(), "Backup saved");
+        Ok(SavedBackup { saved_at: created_at, books, books_left_out, waiting_left_out })
     }
 
     /// Holds the backup for [`Self::restore`], in place of the one before.
@@ -95,9 +136,28 @@ impl Backups {
         self.lock().backup.take_if(|(held, _)| held == token);
     }
 
-    /// Before quitting: a restore stops between two books.
+    /// The page starts anew: the question about the backup it had opened is gone.
+    pub fn page_started(&self) {
+        self.lock().backup = None;
+    }
+
+    /// Before quitting: a restore stops between two books, and no new file is begun.
     pub fn stop(&self) {
         self.cancellation.cancel();
+    }
+
+    /// The last thing before the end of the process, which would leave a piece of the file behind.
+    pub fn finish_writing(&self) {
+        if !self.writes.wait_ended(LAST_WRITE_WAIT) {
+            warn!(service = SERVICE, waited_s = LAST_WRITE_WAIT.as_secs(), "Quitting while a backup is still being written");
+        }
+    }
+
+    fn write(&self, target: &Path, bytes: &[u8]) -> AppResult<()> {
+        let _writing = self.writes.start();
+        // Asked only now, so that quitting either sees the write or prevents it.
+        self.cancellation.check()?;
+        write_users_file(target, bytes)
     }
 
     fn held(&self, token: &str) -> Option<Vec<u8>> {

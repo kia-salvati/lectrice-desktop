@@ -60,7 +60,11 @@ fn a_backup_is_saved_with_the_app_and_its_settings_and_can_be_opened() {
     let file: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
     assert_eq!(file["app"], json!({ "kind": "desktop", "version": "0.3.0" }));
     assert_eq!(file["settings"], json!({ "speedPercent": 125, "theme": "dark" }));
-    assert_eq!((saved.books, serde_json::to_value(saved.saved_at).unwrap()), (0, file["createdAt"].clone()));
+    assert_eq!(
+        serde_json::to_value(&saved).unwrap(),
+        json!({ "savedAt": file["createdAt"], "books": 0, "booksLeftOut": 0, "waitingLeftOut": 0 }),
+        "as the page gets it"
+    );
     let opened = serde_json::to_value(desk.backups.open(&target).unwrap()).unwrap();
     assert_eq!((&opened["summary"]["device"], &opened["summary"]["hasSettings"]), (&json!("desktop"), &json!(true)));
 }
@@ -144,4 +148,48 @@ fn quitting_ends_a_restore() {
     desk.backups.stop();
 
     assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::RequestCancelled);
+}
+
+#[test]
+fn quitting_waits_for_a_file_being_written_and_no_new_one_is_begun() {
+    let desk = Desk::start();
+    let writes = &desk.backups.writes;
+    let writing = writes.start();
+    assert!(!writes.wait_ended(Duration::from_millis(20)));
+
+    std::thread::scope(|scope| {
+        let quitting = scope.spawn(|| writes.wait_ended(Duration::from_secs(20)));
+        std::thread::sleep(Duration::from_millis(20));
+        drop(writing);
+        assert!(quitting.join().unwrap());
+    });
+
+    desk.backups.stop();
+    let target = desk.path("backup.json");
+    assert_eq!(desk.backups.write(&target, b"{}").unwrap_err().primary(), ErrorName::RequestCancelled);
+    assert_eq!((target.exists(), writes.wait_ended(Duration::ZERO)), (false, true));
+}
+
+#[test]
+fn a_backup_that_cant_be_written_is_told_and_leaves_nothing() {
+    let desk = Desk::start();
+    // A folder has the picked name, so the finished file can't take its place.
+    let target = desk.path("backup.json");
+    fs::create_dir(&target).unwrap();
+
+    for _ in 0..3 {
+        assert_eq!(desk.backups.save(BackupSettings::default(), &target).unwrap_err().primary(), ErrorName::StorageFailed);
+    }
+
+    assert_eq!(fs::read_dir(desk.folder.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_page_that_starts_anew_lets_go_of_the_opened_backup() {
+    let desk = Desk::start();
+    let token = desk.backups.open(&desk.phone_backup()).unwrap().token;
+
+    desk.backups.page_started();
+
+    assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::FileUnreadable);
 }

@@ -1,11 +1,12 @@
 //! Linux: memory from `/proc/meminfo`, the host name, and files only the user can read (mode 0600 in a 0700 folder).
 
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
-use std::io::{self, Write};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::platform::helper::{MemoryInfo, OpenedKey, SystemMemory};
+use crate::platform::write_beside;
 
 pub(super) const MEMINFO: &str = "/proc/meminfo";
 const HOSTNAME: &str = "/proc/sys/kernel/hostname";
@@ -14,7 +15,6 @@ const AVAILABLE_KEY: &str = "MemAvailable";
 const KIB: u64 = 1024;
 const PRIVATE_FILE_MODE: u32 = 0o600;
 const PRIVATE_DIR_MODE: u32 = 0o700;
-const TEMP_EXTENSION: &str = "tmp";
 /// From `<fcntl.h>`, the same on x86-64 and arm64.
 const O_NONBLOCK: i32 = 0o4000;
 
@@ -95,15 +95,13 @@ pub fn make_private_file(path: &Path) -> io::Result<()> {
 
 /// Written to a new 0600 file next to it, flushed, then renamed over it: never half a file, never readable by others.
 pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temp = path.with_extension(TEMP_EXTENSION);
-    match fs::remove_file(&temp) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(PRIVATE_FILE_MODE).open(&temp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&temp, path)
+    write_beside(path, bytes, |temp| {
+        match fs::remove_file(temp) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        OpenOptions::new().write(true).create_new(true).mode(PRIVATE_FILE_MODE).open(temp)
+    })
 }
 
 #[cfg(test)]

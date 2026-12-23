@@ -164,6 +164,9 @@ fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookR
             warn!(service = SERVICE, error = %error, "Cannot delete the removed book while quitting");
         }
         host.shut_down();
+        if let Some(backups) = app.try_state::<Arc<Backups>>() {
+            backups.finish_writing();
+        }
         app.exit(EXIT_CODE);
     });
 }
