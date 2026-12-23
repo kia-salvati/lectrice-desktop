@@ -2,14 +2,15 @@
 //! while a phone uses this computer asks first (the export continues on the next start, the phone on its own); only
 //! the app's page loads in the window. Quitting says goodbye to the phones before the engine goes.
 
-use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use lectrice_app::services::Services;
 use lectrice_app::{RequestContext, UseCase};
+use lectrice_desktop_infra::library_owner::{LibraryOwner, Opened};
 use lectrice_desktop_infra::platform::notice::ActivationToken;
+use lectrice_domain::{AppError, AppResult, ErrorName};
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url, Window, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tracing::{info, warn};
@@ -37,6 +38,9 @@ const CANCEL_BUTTON: &str = "Cancel";
 const EXIT_CODE: i32 = 0;
 /// Everything is saved by then.
 const FAREWELL_LIMIT: Duration = Duration::from_secs(3);
+const HANDOVER_THREAD_NAME: &str = "later-starts";
+/// A later start waits this long at most. Looking is one folder listing.
+const HANDOVER_POLL: Duration = Duration::from_millis(300);
 
 /// Only the app's own page loads in the window; links elsewhere open through `open_link`. `origin` is
 /// `scheme://host[:port]`, compared by hand because `tauri://` origins are opaque to the URL parser.
@@ -62,18 +66,31 @@ pub fn focus_main_window<R: Runtime>(app: &AppHandle<R>) {
 
 /// Files given to a start of the app, the first or a later one. Looking at them can take a while (a drive that sleeps, a
 /// share), so it happens on a thread of its own; the page is told once they are there.
-pub fn open_files<R: Runtime>(app: &AppHandle<R>, arguments: Vec<OsString>, folder: PathBuf) {
-    if arguments.is_empty() {
+pub fn open_files<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
+    if opened.arguments.is_empty() {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if app.state::<Arc<OpenFiles>>().accept(arguments, &folder)
+        if app.state::<Arc<OpenFiles>>().accept(opened.arguments, Path::new(&opened.folder))
             && let Err(error) = app.emit(OPENED_FILES_EVENT, ())
         {
             warn!(service = SERVICE, error = %error, "Cannot tell the window about opened files");
         }
     });
+}
+
+/// On a thread of its own, so it also works while the main one loads a voice model. Ends when the app quits.
+pub fn take_from_later_starts<R: Runtime>(app: &AppHandle<R>, owner: Arc<LibraryOwner>) -> AppResult<()> {
+    let app = app.clone();
+    let take = move || {
+        while let Some(taken) = owner.take() {
+            taken.into_iter().for_each(|opened| open_files(&app, opened));
+            std::thread::sleep(HANDOVER_POLL);
+        }
+    };
+    let started = std::thread::Builder::new().name(HANDOVER_THREAD_NAME.into()).spawn(take);
+    started.map(drop).map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot start the thread for later starts").with_source(error))
 }
 
 /// A pressed notification brings the window to the front.
@@ -146,11 +163,15 @@ fn close_requested<R: Runtime>(window: &Window<R>) {
         });
 }
 
-/// Exits once sleep is allowed again, the phones were told and the core is shut down: a process that exits while the
-/// engine speaks is aborted by the engine's runtime. A book removed seconds ago is deleted first; if that fails, the
-/// next start does it. Off the main thread, so the window stays responsive meanwhile.
+/// Exits once the phones were told and the core is shut down: a process that exits while the engine speaks is aborted by the
+/// engine's runtime. Files opened from now on wait for the next start, which waits for this process to end. A book removed
+/// seconds ago is deleted first; if that fails, the next start does it. Off the main thread, so the window stays responsive
+/// meanwhile.
 fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookRemoval>, helper: Option<Arc<PhoneHelper>>) {
     std::thread::spawn(move || {
+        if let Some(owner) = app.try_state::<Arc<LibraryOwner>>() {
+            owner.stop();
+        }
         if let Some(watch) = app.try_state::<Arc<ExportWatch>>() {
             watch.stop();
         }

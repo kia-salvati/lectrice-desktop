@@ -18,11 +18,13 @@ mod test_support;
 pub mod voice_models;
 pub mod window_look;
 
-use std::ffi::OsString;
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::http::HeaderValue;
 use lectrice_api::error::cause_chain;
+use lectrice_desktop_infra::library_owner::{self, Claim, LibraryOwner, Opened};
 use lectrice_desktop_infra::platform::power::AwakeReason;
 use lectrice_desktop_infra::window_theme::ThemeStore;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, LicenseBundle, logging};
@@ -31,7 +33,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{App, Manager, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_window_state::StateFlags;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::backups::Backups;
 use crate::book_removal::BookRemoval;
@@ -53,16 +55,31 @@ const MAIN_WINDOW: &str = "main";
 const FAILED_START_EXIT_CODE: i32 = 1;
 const FAILED_START_TITLE: &str = "Lectrice couldn't start";
 const FAILED_START_CLOSING: &str = "Lectrice will close now.";
+const ALREADY_OPEN_TITLE: &str = "Lectrice is already open";
+const ALREADY_OPEN_MESSAGE: &str = "Its window can be on another desktop or in another session of this computer. Files you opened just now are there, too.";
+const NO_ANSWER_TITLE: &str = "Lectrice doesn't answer";
+const NO_ANSWER_MESSAGE: &str = "Lectrice is open already, but it is busy or still closing. Nothing was opened. Try again in a moment.";
+/// Longer than quitting can take: the sentence being spoken, a phone and a backup that is being written.
+const HANDOVER_PATIENCE: Duration = Duration::from_secs(90);
+
+/// Why this start doesn't become the app.
+enum NotStarted {
+    Failed(AppError),
+    /// Another one runs and has the files, but its window can't be reached from here.
+    AlreadyOpen,
+    NoAnswer,
+}
+
+impl From<AppError> for NotStarted {
+    fn from(error: AppError) -> Self {
+        Self::Failed(error)
+    }
+}
 
 /// The app without its context: plugins, the bridge, the commands, setup and the window events.
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
-        // Before the plugins: a second start can bring files while the first one is still starting.
         .manage(Arc::new(OpenFiles::default()))
-        .plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
-            lifecycle::focus_main_window(app);
-            lifecycle::open_files(app, arguments.into_iter().skip(1).map(OsString::from).collect(), folder.into());
-        }))
         // Not whether it is shown: `setup` does that, once the window has its colours.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .plugin(tauri_plugin_dialog::init())
@@ -75,8 +92,8 @@ pub fn builder() -> tauri::Builder<tauri::Wry> {
         })
         .invoke_handler(commands::handler())
         .setup(|app| {
-            if let Err(error) = setup(app) {
-                report_failed_start(app, &error);
+            if let Err(reason) = setup(app) {
+                report_not_started(app, &reason);
             }
             Ok(())
         })
@@ -93,27 +110,60 @@ pub fn run() {
 
 /// Windows release builds have no console, so a failed start is logged (when the log is open) and shown in a native
 /// dialog; closing it quits. No window opens, so nothing reaches the half-built state.
-fn report_failed_start(app: &App, failure: &AppError) {
+fn report_not_started(app: &App, reason: &NotStarted) {
+    let failure = match reason {
+        NotStarted::Failed(failure) => failure,
+        NotStarted::AlreadyOpen => return say_and_end(app, ALREADY_OPEN_TITLE, ALREADY_OPEN_MESSAGE.into(), MessageDialogKind::Info),
+        NotStarted::NoAnswer => return say_and_end(app, NO_ANSWER_TITLE, NO_ANSWER_MESSAGE.into(), MessageDialogKind::Warning),
+    };
     let name = failure.primary();
     let detail = failure.detail().unwrap_or_default();
     let cause = cause_chain(failure);
     error!(service = SERVICE, error.name = name.as_str(), error.code = name.spec().code, detail, cause, "Lectrice failed to start");
     eprintln!("Lectrice failed to start: {failure} ({cause})");
+    say_and_end(app, FAILED_START_TITLE, format!("{} ({}) {FAILED_START_CLOSING}", name.spec().description, name.as_str()), MessageDialogKind::Error);
+}
+
+fn say_and_end(app: &App, title: &str, message: String, kind: MessageDialogKind) {
     let handle = app.handle().clone();
-    app.dialog()
-        .message(format!("{} ({}) {FAILED_START_CLOSING}", name.spec().description, name.as_str()))
-        .title(FAILED_START_TITLE)
-        .kind(MessageDialogKind::Error)
-        .buttons(MessageDialogButtons::Ok)
-        .show(move |_| handle.exit(FAILED_START_EXIT_CODE));
+    app.dialog().message(message).title(title).kind(kind).buttons(MessageDialogButtons::Ok).show(move |_| handle.exit(FAILED_START_EXIT_CODE));
+}
+
+/// Makes this process the only one with the library, or hands `opened` to the one that has it, and ends.
+fn become_the_app(app: &App, data_root: &Path, opened: &Opened) -> Result<Arc<LibraryOwner>, NotStarted> {
+    let claim = library_owner::claim(data_root, opened, HANDOVER_PATIENCE)?;
+    // For a later start this brings the window of the running app to the front and ends the process here. Its files don't go this
+    // way: the running app may be too busy, or not have a window yet.
+    let front = || app.handle().plugin(tauri_plugin_single_instance::init(|app, _arguments, _folder| lifecycle::focus_main_window(app)));
+    match claim {
+        Claim::NoAnswer => Err(NotStarted::NoAnswer),
+        Claim::HandedOver => {
+            let _ = front();
+            Err(NotStarted::AlreadyOpen)
+        }
+        Claim::Owner(owner) => {
+            if let Err(error) = front() {
+                eprintln!("Later starts of Lectrice can't bring this window to the front: {error}");
+            }
+            Ok(Arc::new(owner))
+        }
+    }
 }
 
 /// The core is built before the window opens, so the bridge has a router for the page's first request.
-fn setup(app: &mut App) -> AppResult<()> {
+fn setup(app: &mut App) -> Result<(), NotStarted> {
     let folders = DesktopFolders::layout(&base_dirs(app)?);
     folders.create_all()?;
+    let opened = Opened { folder: std::env::current_dir().unwrap_or_default().into(), arguments: std::env::args_os().skip(1).collect() };
+    let owner = become_the_app(app, &folders.data_root, &opened)?;
     app.manage(logging::init(&folders.logs)?);
-    lifecycle::open_files(app.handle(), std::env::args_os().skip(1).collect(), std::env::current_dir().unwrap_or_default());
+    if !owner.is_locked() {
+        warn!(service = SERVICE, "The library's drive can't lock files; two Lectrice could run on it");
+    }
+    app.manage(owner.clone());
+    // Before anything slow, so that no later start has to wait for a voice model.
+    lifecycle::take_from_later_starts(app.handle(), owner)?;
+    lifecycle::open_files(app.handle(), opened);
     let version = app.package_info().version.to_string();
     info!(service = SERVICE, version, "Lectrice starting");
 
