@@ -34,13 +34,13 @@ struct Pending {
 
 pub struct BookRemoval {
     engine: Arc<EngineHost>,
-    /// The book whose undo time runs.
-    pending: Mutex<Option<Pending>>,
+    /// The books that can still be brought back.
+    pending: Mutex<Vec<Pending>>,
 }
 
 impl BookRemoval {
     pub fn new(engine: Arc<EngineHost>) -> Self {
-        Self { engine, pending: Mutex::new(None) }
+        Self { engine, pending: Mutex::default() }
     }
 
     pub fn facts(&self, document_id: &str) -> AppResult<RemovalFacts> {
@@ -58,17 +58,17 @@ impl BookRemoval {
         })
     }
 
-    /// Hides the book and pauses its unfinished exports; nothing of it is deleted yet. A book removed before it is
-    /// deleted first: only the latest removal can be undone.
+    /// Hides the book and pauses its unfinished exports; nothing of it, or of a book removed before it, is deleted yet.
     pub fn remove(&self, document_id: &str, delete_exports: bool) -> AppResult<()> {
         let id = DocumentId::parse(document_id)?;
         let mut pending = self.pending();
-        self.purge_removed(&mut pending)?;
         let services = self.services()?;
         services.library.remove.run(&context(), id.clone())?;
         pause_exports(&services, &id);
         info!(service = SERVICE, doc_id = %id, delete_exports, "Book removed; it can be brought back until the purge");
-        *pending = Some(Pending { id, delete_exports });
+        // It can be there already: adding its PDF again brought it back in between.
+        pending.retain(|removed| removed.id != id);
+        pending.push(Pending { id, delete_exports });
         Ok(())
     }
 
@@ -77,24 +77,23 @@ impl BookRemoval {
         let id = DocumentId::parse(document_id)?;
         let mut pending = self.pending();
         self.services()?.library.restore.run(&context(), id.clone())?;
-        pending.take_if(|removed| removed.id == id);
+        pending.retain(|removed| removed.id != id);
         Ok(())
     }
 
-    /// Ends the undo time: deletes the removed book for good, its finished exports only when that was asked.
+    /// Ends the undo time: deletes the removed books for good, their finished exports only when that was asked.
     pub fn purge(&self) -> AppResult<()> {
-        self.purge_removed(&mut self.pending())
-    }
-
-    fn purge_removed(&self, pending: &mut Option<Pending>) -> AppResult<()> {
-        let Some(removed) = pending.as_ref() else { return Ok(()) };
-        let delete_exports_for = removed.delete_exports.then(|| removed.id.clone()).into_iter().collect();
+        let mut pending = self.pending();
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let delete_exports_for = pending.iter().filter(|removed| removed.delete_exports).map(|removed| removed.id.clone()).collect();
         self.services()?.library.purge_removed.run(&context(), PurgeRemovedDocumentsArgs { delete_exports_for })?;
-        *pending = None;
+        pending.clear();
         Ok(())
     }
 
-    fn pending(&self) -> MutexGuard<'_, Option<Pending>> {
+    fn pending(&self) -> MutexGuard<'_, Vec<Pending>> {
         self.pending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

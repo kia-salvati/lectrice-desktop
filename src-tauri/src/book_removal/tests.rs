@@ -220,16 +220,45 @@ fn undo_brings_the_book_back_with_its_reading_place() {
 }
 
 #[test]
-fn a_second_removal_deletes_the_first_book_at_once() {
+fn each_removed_book_can_be_brought_back_until_the_purge() {
     let setup = setup();
+    let before = setup.files();
 
     setup.removal.remove(BOOK, false).unwrap();
     setup.removal.remove(OTHER, false).unwrap();
-
     assert!(setup.listed().is_empty());
-    assert!(!setup.library.join("library").join(BOOK).exists());
-    assert!(setup.library.join("library").join(OTHER).is_dir());
-    assert_eq!(setup.removal.restore(BOOK).unwrap_err().primary(), ErrorName::DocumentNotFound);
-    setup.removal.restore(OTHER).unwrap();
-    assert_eq!(setup.listed(), [OTHER]);
+    assert_eq!(setup.files(), before, "nothing is deleted while it can be undone");
+
+    setup.removal.restore(BOOK).unwrap();
+    setup.removal.purge().unwrap();
+
+    assert_eq!(setup.listed(), [BOOK]);
+    assert!(!setup.library.join("library").join(OTHER).exists());
+    assert_eq!(setup.removal.restore(OTHER).unwrap_err().primary(), ErrorName::DocumentNotFound);
+}
+
+#[test]
+fn each_removed_book_keeps_its_own_answer_about_the_audiobooks() {
+    let setup = setup();
+    let audiobook = |id: &str| setup.library.join("exports").join(id).join("af_heart.m4b");
+
+    setup.removal.remove(BOOK, true).unwrap();
+    setup.removal.remove(OTHER, false).unwrap();
+    setup.removal.purge().unwrap();
+
+    assert!(!audiobook(BOOK).exists());
+    assert!(audiobook(OTHER).is_file());
+}
+
+/// Added again and removed again while the undo time of another book kept the first removal from ending.
+#[test]
+fn the_last_answer_about_a_book_counts() {
+    let setup = setup();
+
+    setup.removal.remove(BOOK, true).unwrap();
+    setup.removal.services().unwrap().library.restore.run(&context(), DocumentId::parse(BOOK).unwrap()).unwrap();
+    setup.removal.remove(BOOK, false).unwrap();
+    setup.removal.purge().unwrap();
+
+    assert!(setup.library.join("exports").join(BOOK).join("af_heart.m4b").is_file());
 }

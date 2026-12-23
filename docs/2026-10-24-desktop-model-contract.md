@@ -138,11 +138,11 @@ All are async; a failure rejects with `{ error: AppErrorBody }` (same names and 
 | `open_link` | `{ linkId: LinkId }` | – | opens one of the fixed pages in the browser (D5e); never a free-form URL. `thirdPartyLicenses` opens the bundled `licenses/THIRD-PARTY-LICENSES.html` (D7); `Internal` when it isn't bundled |
 | `licenses` | – | `Licenses` | About's license rows and the package count (D7) |
 | `book_removal_facts` | `{ documentId }` | `BookRemovalFacts` | measured when the question opens; `DocumentNotFound` |
-| `book_remove` | `{ documentId, deleteExports }` | – | hides the book and pauses its unfinished export; nothing is deleted yet. A book removed before it is purged first |
+| `book_remove` | `{ documentId, deleteExports }` | – | hides the book and pauses its unfinished export; nothing is deleted yet. Several removed books can wait together for `book_purge` |
 | `book_restore` | `{ documentId }` | – | "Undo"; `DocumentNotFound` once it was purged. A paused export stays paused |
-| `book_purge` | – | – | the undo time (8 s, the page's) is over: deletes the removed book. Quitting does it too, else the next start (then its exports are kept) |
+| `book_purge` | – | – | the undo time (8 s, the page's) is over: deletes the removed books. Quitting does it too, else the next start (then its exports are kept) |
 | `export_list` | – | `AudioExport[]` | every book's exports, newest first, in the HTTP API's export shape (D6; the "ready" toast) |
-| `export_save_as` | `{ exportId }` | `SaveAsResult` | native save dialog in the Music folder with `{Title} - {Voice}.m4b`, then **moves** the file (rename, or copy + delete across disks) and marks the export saved (`location: { kind: 'shared', uri: <path> }`). `ExportNotReady` / `ExportNotFound` (not done, or already saved), `StorageFull` / `StorageFailed` (the move; the file stays in Lectrice) |
+| `export_save_as` | `{ exportId }` | `SaveAsResult` | native save dialog, in the folder of the last audiobook or in Music, with `{Title} - {Voice}.m4b`, then **moves** the file (rename, or copy + delete across disks) and marks the export saved (`location: { kind: 'shared', uri: <path> }`). `ExportNotReady` / `ExportNotFound` (not done, or already saved), `StorageFull` / `StorageFailed` (the move; the file stays in Lectrice) |
 | `export_reveal` | `{ exportId }` | – | shows the file in the file manager, in Lectrice or where it was saved; `ExportNotFound` when the file was moved or deleted |
 | `export_availability` | – | `ExportAvailability` | while ffmpeg is missing or unfit, each call looks for it again and, once found, puts a working exporter in place without a restart ("Check again") |
 
