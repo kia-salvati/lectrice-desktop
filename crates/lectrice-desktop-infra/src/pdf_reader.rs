@@ -47,11 +47,11 @@ impl<R: PdfTextSource + PdfFigureSource> PdfFigureSource for BlamingPdfReader<R>
         &self,
         pdf: &[u8],
         regions: &[FigureRegion],
-        deadline: &Deadline,
+        start: &mut dyn FnMut() -> AppResult<Deadline>,
         cancellation: &Cancellation,
         store: &mut dyn FnMut(usize, EncodedImage) -> AppResult<()>,
     ) -> AppResult<Vec<usize>> {
-        self.reader.render_figures(pdf, regions, deadline, cancellation, store)
+        self.reader.render_figures(pdf, regions, start, cancellation, store)
     }
 }
 

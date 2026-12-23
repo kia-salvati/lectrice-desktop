@@ -60,7 +60,7 @@ impl PdfFigureSource for EndlessReader {
         &self,
         _pdf: &[u8],
         _regions: &[FigureRegion],
-        _deadline: &Deadline,
+        _start: &mut dyn FnMut() -> AppResult<Deadline>,
         _cancellation: &Cancellation,
         _store: &mut dyn FnMut(usize, EncodedImage) -> AppResult<()>,
     ) -> AppResult<Vec<usize>> {
