@@ -17,7 +17,7 @@ use super::{CommandError, blocking};
 use crate::bridge::Bridge;
 use crate::composition;
 use crate::engine_host::EngineHost;
-use crate::open_files::{OpenFiles, OpenedFile};
+use crate::open_files::{OpenFiles, OpenedFiles};
 
 pub const OPENED_FILES_EVENT: &str = "opened-files";
 
@@ -33,8 +33,14 @@ pub enum ImportError {
 }
 
 #[tauri::command]
-pub fn take_opened_files(files: State<'_, Arc<OpenFiles>>) -> Vec<OpenedFile> {
+pub fn take_opened_files(files: State<'_, Arc<OpenFiles>>) -> OpenedFiles {
     files.take()
+}
+
+/// Files the page has taken but won't import.
+#[tauri::command]
+pub fn drop_opened_files(files: State<'_, Arc<OpenFiles>>, tokens: Vec<String>) {
+    files.give_back(&tokens);
 }
 
 /// Answers what `POST /api/documents` answers. Cancelled with `DELETE /api/requests/{request_id}`.

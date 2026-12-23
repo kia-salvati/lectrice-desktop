@@ -27,7 +27,7 @@ fn opened(folder: &Path, name: &str, content: &[u8]) -> (Arc<OpenFiles>, String)
     std::fs::write(folder.join(name), content).unwrap();
     let files = Arc::<OpenFiles>::default();
     assert!(files.accept([name], folder));
-    let token = files.take().pop().unwrap().token;
+    let token = files.take().files.pop().unwrap().token;
     (files, token)
 }
 

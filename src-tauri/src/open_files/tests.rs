@@ -16,7 +16,7 @@ fn file(root: &TempDir, name: &str, content: &[u8]) -> PathBuf {
 fn accepted(arguments: &[&OsStr], folder: &Path) -> Vec<String> {
     let files = OpenFiles::default();
     files.accept(arguments, folder);
-    files.take().into_iter().map(|file| file.name).collect()
+    files.take().files.into_iter().map(|file| file.name).collect()
 }
 
 fn read(files: &OpenFiles, token: &str) -> Result<Vec<u8>, ErrorName> {
@@ -26,7 +26,7 @@ fn read(files: &OpenFiles, token: &str) -> Result<Vec<u8>, ErrorName> {
 /// Opens `name` and answers its token.
 fn open(files: &OpenFiles, root: &TempDir, name: &str) -> String {
     assert!(files.accept([name], root.path()));
-    files.take().pop().unwrap().token
+    files.take().files.pop().unwrap().token
 }
 
 #[test]
@@ -80,10 +80,10 @@ fn each_file_is_handed_out_and_read_once() {
 
     assert!(files.accept(["a.pdf", "missing.pdf", "b.pdf"], root.path()));
     assert!(files.accept(["a.pdf"], root.path()));
-    let taken = files.take();
+    let taken = files.take().files;
 
     assert_eq!(taken.iter().map(|file| (file.name.as_str(), file.size_bytes)).collect::<Vec<_>>(), [("a.pdf", 19), ("b.pdf", 2919), ("a.pdf", 19)]);
-    assert!(files.take().is_empty());
+    assert_eq!(files.take(), OpenedFiles::default());
     assert_eq!(read(&files, &taken[0].token).unwrap(), b"<%PDF-1.7 not really>");
     assert_eq!(read(&files, &taken[1].token).unwrap().len(), 2921, "all of a file longer than the part with the header");
     assert_eq!(read(&files, &taken[0].token), Err(ErrorName::FileUnreadable));
@@ -118,16 +118,60 @@ fn names_are_safe_to_show_and_to_send() {
     assert_eq!(accepted(&[OsStr::new("a\"b\\c\nd\u{202e}fdp.pdf")], root.path()), ["a'b_c dfdp.pdf"]);
 }
 
+fn take(files: &OpenFiles) -> (Vec<String>, usize) {
+    let OpenedFiles { files, left_out } = files.take();
+    (files.into_iter().map(|file| file.token).collect(), left_out)
+}
+
 #[test]
-fn a_flood_of_files_stops_at_the_limit() {
+fn a_flood_of_files_stops_at_the_limit_and_says_how_many_were_left_out() {
     let root = tempfile::tempdir().unwrap();
     file(&root, "a.pdf", PDF);
     let files = OpenFiles::default();
 
-    files.accept(vec!["a.pdf"; MAX_FILES + 5], root.path());
-    assert!(!files.accept(["a.pdf"], root.path()));
+    files.accept([vec!["missing.pdf"; 10], vec!["a.pdf"; MAX_FILES + 5]].concat(), root.path());
+    assert!(files.accept(["a.pdf"], root.path()), "the page is told, also when nothing got in");
 
-    assert_eq!(files.take().len(), MAX_FILES);
+    let (tokens, left_out) = take(&files);
+    assert_eq!((tokens.len(), left_out), (MAX_FILES, 6));
+    files.accept(["a.pdf"], root.path());
+    assert_eq!(take(&files), (vec![], 1), "told once each");
+}
+
+#[test]
+fn what_the_page_gives_back_or_reads_makes_room() {
+    let root = tempfile::tempdir().unwrap();
+    file(&root, "a.pdf", PDF);
+    let files = OpenFiles::default();
+    files.accept(vec!["a.pdf"; MAX_FILES], root.path());
+    let (tokens, _) = take(&files);
+
+    files.give_back(&tokens[50..]);
+    files.give_back(&[tokens[50].clone(), "nonsense".into()]);
+    read(&files, &tokens[0]).unwrap();
+
+    files.accept(vec!["a.pdf"; MAX_FILES], root.path());
+    let (more, left_out) = take(&files);
+    assert_eq!((more.len(), left_out), (MAX_FILES - 49, 49));
+    assert_eq!(read(&files, &tokens[50]), Err(ErrorName::FileUnreadable), "given back");
+    assert!(read(&files, &tokens[1]).is_ok(), "still the page's");
+}
+
+#[test]
+fn a_page_that_starts_anew_gets_what_the_old_one_had_not_read() {
+    let root = tempfile::tempdir().unwrap();
+    file(&root, "a.pdf", PDF);
+    let files = OpenFiles::default();
+    files.accept(["a.pdf"; 4], root.path());
+    let (tokens, _) = take(&files);
+    read(&files, &tokens[0]).unwrap();
+    files.give_back(&tokens[2..3]);
+    files.accept(["a.pdf"], root.path());
+
+    files.page_started();
+
+    assert_eq!(take(&files), (vec!["2".into(), "4".into(), "5".into()], 0), "in the order they came");
+    assert!(read(&files, "2").is_ok());
 }
 
 #[cfg(unix)]
@@ -179,7 +223,17 @@ mod unix {
 #[cfg(windows)]
 #[test]
 fn devices_and_pipes_are_refused_by_name() {
-    for name in [r"\\.\pipe\x", r"\\.\PhysicalDrive0", r"\\?\GLOBALROOT\Device\Null", r"\\localhost\pipe\x", r"\\localhost\IPC$\x", "NUL", "CON"] {
+    for name in [
+        r"\\.\pipe\x",
+        r"\\.\PhysicalDrive0",
+        r"\\?\GLOBALROOT\Device\Null",
+        r"\\localhost\pipe\x",
+        r"\\localhost\IPC$\x",
+        "NUL",
+        "CON",
+        r"C:\Windows\COM1",
+        r"C:\Windows\nul",
+    ] {
         assert_eq!(accepted(&[OsStr::new(name)], Path::new(r"C:\")), Vec::<String>::new(), "{name}");
     }
 }

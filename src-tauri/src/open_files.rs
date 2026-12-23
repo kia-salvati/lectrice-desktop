@@ -2,7 +2,7 @@
 //! with any arguments, so only names of existing normal files get in, each file is checked again when it is read, and
 //! the page gets a token and a name, never a path. Paths and names are never logged.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Read;
@@ -17,7 +17,7 @@ use tracing::info;
 
 const SERVICE: &str = "open_files";
 const OPTION_PREFIX: u8 = b'-';
-/// Files that wait for the page or for their turn. The page takes 50 at a time and says how many it left out.
+/// Files that wait for the page or, there, for their turn. The page takes 50 at a time and gives the others back.
 const MAX_FILES: usize = 1000;
 /// Where the core looks for it, too: some files start with other bytes.
 const PDF_HEADER: &[u8] = b"%PDF-";
@@ -32,51 +32,89 @@ pub struct OpenedFile {
     pub size_bytes: u64,
 }
 
+/// The answer to one [`OpenFiles::take`].
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedFiles {
+    pub files: Vec<OpenedFile>,
+    /// Files there was no room for since the last answer. The page tells about them.
+    pub left_out: usize,
+}
+
+struct Opened {
+    path: PathBuf,
+    /// The name it is shown by.
+    name: String,
+    size_bytes: u64,
+}
+
 #[derive(Default)]
 pub struct OpenFiles {
     state: Mutex<State>,
 }
 
+/// By token; a later file has a higher one.
 #[derive(Default)]
 struct State {
     last_token: u64,
     /// Not asked for by the page yet.
-    waiting: Vec<OpenedFile>,
-    /// Every file until it is read, with the name it is shown by.
-    paths: HashMap<String, (PathBuf, String)>,
+    waiting: BTreeMap<u64, Opened>,
+    /// The page has the token, and will read the file or give it back.
+    with_page: BTreeMap<u64, Opened>,
+    left_out: usize,
 }
 
 impl OpenFiles {
     /// Takes the files among `arguments` (without the program's own name); relative names are looked up in `folder`.
-    /// Answers whether there are any. Touches the disk, maybe a slow one: not for the main thread.
+    /// Answers whether the page has something to ask for. Touches the disk, maybe a slow one: not for the main thread.
     pub fn accept<A: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = A>, folder: &Path) -> bool {
         let mut given = 0;
-        let files: Vec<(PathBuf, String, u64)> =
-            arguments.into_iter().inspect(|_| given += 1).take(MAX_FILES).filter_map(|argument| checked(argument.as_ref(), folder)).collect();
+        let mut files: Vec<Opened> = arguments.into_iter().inspect(|_| given += 1).filter_map(|argument| checked(argument.as_ref(), folder)).collect();
         let mut state = self.lock();
-        let room = MAX_FILES - state.paths.len();
-        let accepted = files.len().min(room);
-        for (path, name, size_bytes) in files.into_iter().take(room) {
+        let room = MAX_FILES - state.waiting.len() - state.with_page.len();
+        let left_out = files.split_off(files.len().min(room)).len();
+        let accepted = files.len();
+        for file in files {
             state.last_token += 1;
-            let token = state.last_token.to_string();
-            state.paths.insert(token.clone(), (path, name.clone()));
-            state.waiting.push(OpenedFile { token, name, size_bytes });
+            let token = state.last_token;
+            state.waiting.insert(token, file);
         }
+        state.left_out += left_out;
         if given > 0 {
-            info!(service = SERVICE, given, accepted, "Files opened from outside");
+            info!(service = SERVICE, given, accepted, left_out, "Files opened from outside");
         }
-        accepted > 0
+        accepted + left_out > 0
     }
 
     /// The files that came since the last call; each is handed out once.
-    pub fn take(&self) -> Vec<OpenedFile> {
-        std::mem::take(&mut self.lock().waiting)
+    pub fn take(&self) -> OpenedFiles {
+        let mut state = self.lock();
+        let taken = std::mem::take(&mut state.waiting);
+        let files = taken.iter().map(|(token, file)| OpenedFile { token: token.to_string(), name: file.name.clone(), size_bytes: file.size_bytes }).collect();
+        state.with_page.extend(taken);
+        OpenedFiles { files, left_out: std::mem::take(&mut state.left_out) }
+    }
+
+    /// The page won't read these: over its own limit, or cancelled.
+    pub fn give_back(&self, tokens: &[String]) {
+        let mut state = self.lock();
+        for token in tokens.iter().filter_map(|token| token.parse().ok()) {
+            state.with_page.remove(&token);
+        }
+    }
+
+    /// The page starts anew and knows no tokens: what the old one hadn't read yet waits again.
+    pub fn page_started(&self) {
+        let mut state = self.lock();
+        let with_page = std::mem::take(&mut state.with_page);
+        state.waiting.extend(with_page);
     }
 
     /// The file's bytes between `head` (which gets its name) and `tail`, in one piece, so that a large file is in memory once.
     /// The token is used up, also by a failure.
     pub fn read(&self, token: &str, max_bytes: u64, head: impl FnOnce(&str) -> Vec<u8>, tail: &[u8]) -> AppResult<Vec<u8>> {
-        let (path, name) = self.lock().paths.remove(token).ok_or_else(|| unreadable("no file waits under this token"))?;
+        let opened = token.parse().ok().and_then(|token: u64| self.lock().with_page.remove(&token));
+        let Opened { path, name, .. } = opened.ok_or_else(|| unreadable("no file waits under this token"))?;
         let file = open_without_waiting(&path).map_err(|error| unreadable("it can't be opened").with_source(error))?;
         read_pdf(file, max_bytes, head(&name), tail)
     }
@@ -86,8 +124,8 @@ impl OpenFiles {
     }
 }
 
-/// The real path, the name to show and the size, if `argument` names an existing normal file. Links are followed.
-fn checked(argument: &OsStr, folder: &Path) -> Option<(PathBuf, String, u64)> {
+/// With its real path, if `argument` names an existing normal file. Links are followed.
+fn checked(argument: &OsStr, folder: &Path) -> Option<Opened> {
     if argument.is_empty() || argument.as_encoded_bytes()[0] == OPTION_PREFIX {
         return None;
     }
@@ -95,9 +133,10 @@ fn checked(argument: &OsStr, folder: &Path) -> Option<(PathBuf, String, u64)> {
     if !named.is_absolute() || !may_name_a_file(&named) {
         return None;
     }
-    let path = named.canonicalize().ok()?;
+    // A link can lead anywhere, so the real path is looked at, too.
+    let path = named.canonicalize().ok().filter(|path| may_name_a_file(path))?;
     let metadata = path.metadata().ok().filter(|metadata| metadata.is_file())?;
-    Some((path, shown_name(&named), metadata.len()))
+    Some(Opened { path, name: shown_name(&named), size_bytes: metadata.len() })
 }
 
 /// The name as the person saw it, fit for one line of the page and for an upload's header.

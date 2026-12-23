@@ -45,6 +45,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         model::model_delete,
         model::model_setup_dismiss,
         opened::take_opened_files,
+        opened::drop_opened_files,
         opened::import_opened_file,
         phone_helper::phone_helper_status,
         phone_helper::phone_helper_set_enabled,

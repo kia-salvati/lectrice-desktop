@@ -137,7 +137,9 @@ fn setup(app: &mut App) -> AppResult<()> {
     app.manage(engine.bridge());
     app.manage(Arc::new(ExportFiles::new(engine.clone())));
     app.manage(Arc::new(BookRemoval::new(engine.clone())));
-    app.manage(Arc::new(Backups::new(engine.clone(), &version)));
+    let backups = Arc::new(Backups::new(engine.clone(), &version));
+    app.manage(backups.clone());
+    let open_files = app.state::<Arc<OpenFiles>>().inner().clone();
     let sink = Arc::new(EventSink { app: app.handle().clone() });
     let (store, manifest) = (model_folder.store.clone(), model_folder.manifest.clone());
     let models = composition::voice_models(model_folder, engine.clone(), sink, &version)?;
@@ -163,6 +165,8 @@ fn setup(app: &mut App) -> AppResult<()> {
             let builder = builder.on_page_load(move |_, load| {
                 if load.event() == PageLoadEvent::Started {
                     listening.page_started();
+                    open_files.page_started();
+                    backups.page_started();
                 }
             });
             builder.build()

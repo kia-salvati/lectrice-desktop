@@ -17,6 +17,7 @@ use std::path::{Component, Path, Prefix};
 use tracing::warn;
 
 use crate::platform::adapters::{AdapterFacts, current_network};
+use crate::platform::device_names::is_device_name;
 use crate::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, MemoryInfo, NetworkIdentity, OpenedKey, SystemMemory};
 use crate::platform::write_beside;
 
@@ -87,6 +88,9 @@ pub fn is_file_in_use(error: &io::Error) -> bool {
 /// Whether looking at `path` is harmless: a drive or a share, not a device (`\\.\…`) or a pipe of any computer, which Windows
 /// opens like a file.
 pub fn may_name_a_file(path: &Path) -> bool {
+    if path.components().any(|part| matches!(part, Component::Normal(name) if is_device_name(&name.to_string_lossy()))) {
+        return false;
+    }
     let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
     match prefix.kind() {
         Prefix::Disk(_) | Prefix::VerbatimDisk(_) => true,
