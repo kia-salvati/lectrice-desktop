@@ -63,30 +63,38 @@ from November. Security fixes since then are missing. The `.deb` and `.rpm` use 
 ## Release checklist
 Nothing is pushed or tagged without the user's OK. Only `main` and version tags are pushed.
 
+**Done on 2026-12-24, on `feature/quality-of-life` in all three repos:** the version numbers (core and page 0.5.0, desktop 0.3.0, Android 0.2.0 with `versionCode` 2), also of
+our own crates in the lock files; changelogs, readmes and draft notes in `docs/releases/`; the license lists.
+
 **Before**
 - [ ] The test round has no open release fault; the security review is done.
-- [ ] `feature/quality-of-life` is merged into `main` in all three repos. The core's unpushed history has no book words (`e9ce407`), and
-      no private file (NPU, QNN, security reports) is in a commit.
+- [ ] The core's unpushed history has no book words (`e9ce407`, taken out in `b69611e`), and no private file (NPU, QNN, security reports) is in a commit.
+- [ ] `feature/quality-of-life` is merged into `main` in all three repos.
 
-**1. Core (`lectrice`), next v0.5.0**
-- [ ] `backend/Cargo.toml` and `backend/Cargo.lock`, `frontend/package.json` and `package-lock.json`: the same version. `CHANGELOG.md`: heading and date.
+**1. Core (`lectrice`) v0.5.0**
+- [ ] `CHANGELOG.md`: the date in place of "not released yet".
 - [ ] Tests, then `git push origin main v0.5.0`. The apps can't be built from the pin before this tag is on GitHub.
 
-**2. Desktop (`lectrice-desktop`), next v0.3.0**
-- [ ] `Cargo.toml` (`[workspace.package]`) and `src-tauri/tauri.conf.json`: the version. `Cargo.toml`: the six core crates to `tag = "v0.5.0"`.
-      README: the status line.
+**2. Desktop (`lectrice-desktop`) v0.3.0.** Until this is done `scripts/check-release-pins.sh` refuses the state, as it should.
+- [ ] `Cargo.toml`: the six core crates from `tag = "v0.4.0"` to `tag = "v0.5.0"`. `CHANGELOG.md`: the date.
 - [ ] Move `.cargo/config.toml` away and run `cargo update -p lectrice-domain -p lectrice-app -p lectrice-infra -p lectrice-api -p lectrice-link -p lectrice-pdf-worker`.
-      Then `scripts/check-release-pins.sh` must pass, and the tests.
+      In `git diff Cargo.lock` only those six may change (each gets a `source` line). Cargo likes to move `windows-sys` from 0.61 to 0.60 at this occasion: put such lines back;
+      `cargo metadata --locked` tells whether the file is still right.
+- [ ] Commit, then `scripts/check-release-pins.sh` must pass, and the tests.
 - [ ] Push `main` **without the tag** and run the workflow by hand. It must be green on all six systems.
 - [ ] Windows installer from the same commit on the laptop: `scripts/build-windows.sh`, also without `.cargo/config.toml`.
 - [ ] Download the artifact and test those files (below). Then tag that commit and push the tag. The tag starts the workflow once more, as a
       check; publish the files that were tested.
-- [ ] GitHub pre-release with the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all.
+- [ ] GitHub pre-release with `docs/releases/v0.3.0.md`, the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all
+      (its lines also go into the notes).
 
-**3. Android (`lectrice-android`), next v0.2.0**
-- [ ] `lectrice.versionName` and a higher `lectrice.versionCode` (Gradle properties); the five core crates in `rust/lectrice-ffi/Cargo.toml` to `v0.5.0`, its
-      `Cargo.lock` made again without the override; README.
-- [ ] Signed APK on the laptop, `checkReleaseApk`, test, push `main` and the tag, pre-release with `SHA256SUMS`.
+**3. Android (`lectrice-android`) v0.2.0**
+- [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates from `tag = "v0.4.0"` to `tag = "v0.5.0"`. `CHANGELOG.md`: the date.
+- [ ] Move `.cargo/config.toml` away and run `cargo update -p lectrice-domain -p lectrice-app -p lectrice-infra -p lectrice-link -p lectrice-pdf-worker`. Look at the lock file as above.
+      `node scripts/licenses.mjs` must change nothing.
+- [ ] The tests of `core:model` now read `shared-cases/` in `../lectrice`: that checkout must be at v0.5.0.
+- [ ] Signed APK on the laptop (`:app:assembleRelease` runs both checks of the APK), test, push `main` and the tag, pre-release with `docs/releases/v0.2.0.md` and `SHA256SUMS`.
+- [ ] In the main Android checkout the private NPU changes are uncommitted: build and commit in a clean worktree.
 
 **Who tests what**
 - The workflow: starting and reading a PDF on six systems.
