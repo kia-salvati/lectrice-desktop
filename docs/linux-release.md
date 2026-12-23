@@ -66,6 +66,9 @@ Nothing is pushed or tagged without the user's OK. Only `main` and version tags 
 **Done on 2026-12-24, on `feature/quality-of-life` in all three repos:** the version numbers (core and page 0.5.0, desktop 0.3.0, Android 0.2.0 with `versionCode` 2), also of
 our own crates in the lock files; changelogs, readmes and draft notes in `docs/releases/`; the license lists.
 
+Tried on 2026-12-24 with a pretend tag v0.5.0 in a local copy and no network: the steps for the pins below give a state that `check-release-pins.sh` accepts for `v0.3.0` and
+refuses for `v0.2.0`.
+
 **Before**
 - [ ] The test round has no open release fault; the security review is done.
 - [ ] The core's unpushed history has no book words (`e9ce407`, taken out in `b69611e`), and no private file (NPU, QNN, security reports) is in a commit.
@@ -77,9 +80,8 @@ our own crates in the lock files; changelogs, readmes and draft notes in `docs/r
 
 **2. Desktop (`lectrice-desktop`) v0.3.0.** Until this is done `scripts/check-release-pins.sh` refuses the state, as it should.
 - [ ] `Cargo.toml`: the six core crates from `tag = "v0.4.0"` to `tag = "v0.5.0"`. `CHANGELOG.md`: the date.
-- [ ] Move `.cargo/config.toml` away and run `cargo update -p lectrice-domain -p lectrice-app -p lectrice-infra -p lectrice-api -p lectrice-link -p lectrice-pdf-worker`.
-      In `git diff Cargo.lock` only those six may change (each gets a `source` line). Cargo likes to move `windows-sys` from 0.61 to 0.60 at this occasion: put such lines back;
-      `cargo metadata --locked` tells whether the file is still right.
+- [ ] Move `.cargo/config.toml` away and run `cargo update --workspace`. (With `-p` it fails: the lock file has our crates without a source.) `git diff Cargo.lock` must show six
+      new `source` lines and nothing else.
 - [ ] Commit, then `scripts/check-release-pins.sh` must pass, and the tests.
 - [ ] Push `main` **without the tag** and run the workflow by hand. It must be green on all six systems.
 - [ ] Windows installer from the same commit on the laptop: `scripts/build-windows.sh`, also without `.cargo/config.toml`.
@@ -90,8 +92,7 @@ our own crates in the lock files; changelogs, readmes and draft notes in `docs/r
 
 **3. Android (`lectrice-android`) v0.2.0**
 - [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates from `tag = "v0.4.0"` to `tag = "v0.5.0"`. `CHANGELOG.md`: the date.
-- [ ] Move `.cargo/config.toml` away and run `cargo update -p lectrice-domain -p lectrice-app -p lectrice-infra -p lectrice-link -p lectrice-pdf-worker`. Look at the lock file as above.
-      `node scripts/licenses.mjs` must change nothing.
+- [ ] Move `.cargo/config.toml` away and run `cargo update --workspace`: five new `source` lines in `Cargo.lock` and nothing else. `node scripts/licenses.mjs` must change nothing.
 - [ ] The tests of `core:model` now read `shared-cases/` in `../lectrice`: that checkout must be at v0.5.0.
 - [ ] Signed APK on the laptop (`:app:assembleRelease` runs both checks of the APK), test, push `main` and the tag, pre-release with `docs/releases/v0.2.0.md` and `SHA256SUMS`.
 - [ ] In the main Android checkout the private NPU changes are uncommitted: build and commit in a clean worktree.
