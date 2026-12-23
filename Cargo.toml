@@ -3,9 +3,9 @@ resolver = "3"
 members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winmem", "crates/lectrice-desktop-winnet", "crates/lectrice-desktop-winpower", "crates/lectrice-desktop-pdf-worker", "src-tauri"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 publish = false
 
