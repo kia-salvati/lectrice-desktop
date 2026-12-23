@@ -365,6 +365,29 @@ like the other tools, hands it to the packer (`LDAI_RUNTIME_FILE`), and compares
 - **How sure that is:** it is what GitHub gave us over HTTPS on several days, not once something else. It was not compared with a digest from GitHub or built from its source. Do that at the next update.
 - The address is a moving one ("continuous"): on a computer without the copy a newer file fails the check, as with `linuxdeploy-plugin-appimage`.
 
+# After test round 14 (2026-12-23)
+The causes and rules for the place, the full disk, the sound output and the cards are in the main repo, `docs/progress/quality-of-life-page.md` and `-core.md`.
+
+**D14-6, the window froze when the process that draws it died.** That is WebKitGTK's own process (`WebKitWebProcess`); ours goes on. Tauri tells of it on macOS only, but it hands out the web view, and WebKitGTK has a signal for it
+(`web-process-terminated`). `page_recovery.rs` loads the page again: its address names the book, and the place is saved at every sentence. Playback is paused then.
+- Three times within a minute; after that a dialog says what happened and to start Lectrice again. A page that dies at once would only keep the computer busy.
+- A start of the page already ends the hold on sleep and lets go of an opened backup and files. Nothing else in the shell belongs to a page.
+- `webkit2gtk` (MIT) became a direct dependency at the version Tauri uses; nothing was downloaded.
+- **Windows: nothing changed.** WebView2 shows a page of its own then, which offers to load ours again (from its documentation, not seen).
+
+**Run in the real window** (debug build with this core and page; own data folder, session bus, virtual display, silent sink, invented PDFs; "before" is the AppImage of round 14)
+
+| Checked | Before | Now |
+|---|---|---|
+| 25 s of sentences of about a second | sentence 25 plays, 1 is saved | the same sentence, one write for each |
+| `kill -9`, and the window's close button, in the middle of it | | the sentence that played |
+| Library on a full drive of 8 MB, a book opened from the list | "This book could not be opened" | opens; the first place that is refused is named; after making room it is saved |
+| Sound server ended while a book plays | "Couldn't make audio for this sentence" | the sound output is named; Play goes on |
+| "Audiobook ready" on screen, two files opened, one bad | message hidden (test report) | "1 of 2 PDFs could not be opened", then "Audiobook ready" again |
+| `WebKitWebProcess` killed while a book plays | frozen (test report) | the book is back at the sentence that played, paused; killed again and again, the dialog |
+
+Gates: 327 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.
