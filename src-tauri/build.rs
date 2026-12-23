@@ -8,6 +8,7 @@ const COMMANDS: &[&str] = &[
     "backup_restore",
     "backup_discard",
     "backup_waiting",
+    "backup_forget_waiting",
     "book_removal_facts",
     "book_remove",
     "book_restore",

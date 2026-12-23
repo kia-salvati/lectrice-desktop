@@ -105,6 +105,20 @@ fn a_restore_uses_the_bytes_that_were_read_and_lets_them_go() {
 }
 
 #[test]
+fn waiting_books_are_forgotten_for_good() {
+    let desk = Desk::start();
+    let token = desk.backups.open(&desk.phone_backup()).unwrap().token;
+    desk.backups.restore(&token, false, None).unwrap();
+
+    assert_eq!((desk.backups.forget_waiting().unwrap(), desk.backups.waiting().unwrap()), (1, 0));
+
+    let target = desk.path("later.json");
+    desk.backups.save(BackupSettings::default(), &target).unwrap();
+    let file: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
+    assert_eq!(file["books"], json!([]), "and not passed on");
+}
+
+#[test]
 fn a_failed_restore_can_be_tried_again() {
     let desk = Desk::start();
     let token = desk.backups.open(&desk.phone_backup()).unwrap().token;

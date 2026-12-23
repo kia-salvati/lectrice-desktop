@@ -137,6 +137,11 @@ impl Backups {
         self.services()?.library.count_waiting.run(&self.context(), ())
     }
 
+    /// Deletes their places, bookmarks and names, and says how many books that were.
+    pub fn forget_waiting(&self) -> AppResult<usize> {
+        self.services()?.library.forget_waiting.run(&self.context(), ())
+    }
+
     pub fn discard(&self, token: &str) {
         self.lock().backup.take_if(|(held, _)| held == token);
     }

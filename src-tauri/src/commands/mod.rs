@@ -29,6 +29,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         backup::backup_restore,
         backup::backup_discard,
         backup::backup_waiting,
+        backup::backup_forget_waiting,
         books::book_removal_facts,
         books::book_remove,
         books::book_restore,

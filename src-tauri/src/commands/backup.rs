@@ -71,6 +71,13 @@ pub async fn backup_waiting(backups: Files<'_>) -> CommandResult<usize> {
     blocking(move || backups.waiting()).await
 }
 
+/// Forgets them, and says how many they were. The page has asked before.
+#[tauri::command]
+pub async fn backup_forget_waiting(backups: Files<'_>) -> CommandResult<usize> {
+    let backups = backups.inner().clone();
+    blocking(move || backups.forget_waiting()).await
+}
+
 #[tauri::command]
 pub fn backup_discard(backups: Files<'_>, token: String) {
     backups.discard(&token);

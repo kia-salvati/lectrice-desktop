@@ -13,6 +13,7 @@
     "allow-backup-restore",
     "allow-backup-discard",
     "allow-backup-waiting",
+    "allow-backup-forget-waiting",
     "allow-book-removal-facts",
     "allow-book-remove",
     "allow-book-restore",
