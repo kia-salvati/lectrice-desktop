@@ -142,7 +142,8 @@ keeps the paths to itself and gives the page tokens. Written before the code, so
 | | |
 |---|---|
 | Event `opened-files` | No payload. New files are waiting: call `take_opened_files`. |
-| Command `take_opened_files()` | Answers `[{ token: string, name: string, sizeBytes: number }]` in the order they came, `[]` when none wait. **Each file is handed out once**: the answer must go into the queue, never be dropped. |
+| Command `take_opened_files()` | Answers `{ files: [{ token: string, name: string, sizeBytes: number }], leftOut: number }`, the files in the order they came. **Each file is handed out once**: it must go into the queue or be given back. `leftOut`: files the shell had no room for since the last answer; the page tells about them, also when `files` is empty. |
+| Command `drop_opened_files({ tokens: string[] })` | Gives files back that won't be imported: over the page's limit, or cancelled before their turn. Until then they count. Unknown tokens are fine. |
 | Command `import_opened_file({ token, requestId })` | Reads and adds that file. Answers what `POST /api/documents` answers: `{ document, alreadyInLibrary }`. A token works once. |
 | Cancel | `DELETE /api/requests/{requestId}`, as for an upload. It may come before the import does, and answers once nothing is left of it. |
 
@@ -165,7 +166,9 @@ keeps the paths to itself and gives the page tokens. Written before the code, so
 
 - **What never reaches the page:** folders, devices, pipes, addresses, options (`-…`), names that don't exist, and any
   path. A file that isn't a PDF does reach it, so the report can name it.
-- **How many:** the page keeps its limit of 50 and its "left out" text; the shell hands out what came, up to 1,000.
+- **How many:** the page keeps its limit of 50 and its "left out" text. The shell keeps up to 1,000 files, waiting and with the page together, and says how
+  many it left out.
+- **A page that starts anew** (a reload, or its process died) gets the files again that the old one had not begun to import.
 - The shell brings the window to the front itself. Which screen to show is the page's part (spec §13).
 
 # Second part (2026-12-23)
@@ -190,7 +193,6 @@ core's own upload route, so cancelling, waiting for an engine and the errors are
   start script changes the folder); both are in the README.
 - Windows: `src-tauri/windows/installer-hooks.nsh` instead of Tauri's `fileAssociations`; only our own keys and one value
   under `.pdf\OpenWithProgids`, removed by the uninstaller.
-- A file name that isn't valid text works at the first start only: the single-instance plugin sends text.
 
 **Backup (D3):** `backups.rs` and `commands/backup.rs`, as in the page's contract. Checked by size before reading, the bytes
 are held under a token, a failed restore can be tried again, and quitting ends one between two books. The file is
@@ -233,4 +235,89 @@ planned; the Windows installer carries both programs and compiles with our hooks
 - `powercfg /requests` while a book plays, after Pause, and with the switch off.
 - "See page", and a backup saved and restored.
 
-**Needs a security review** (user rule): files from outside, page pictures, backup.
+# After the review (2026-12-23)
+
+The page's part is in the main repo, `docs/progress/quality-of-life-page.md`.
+
+**One Lectrice per library** (`library_owner.rs`). The way the plugin finds a running app has gaps on Windows (read in its code): between its mutex and its
+window a second start goes on as a second app; it waits 10 s for the first app's main thread, which loads the voice model, and then ends with its files; and an
+app that is quitting still takes files.
+- The first start locks `library.lock` in the data folder until its process ends. The system lets go of the lock, also after a crash.
+- A later start writes what it was opened with into `opened/` beside the lock and waits until the app has taken it. The app looks there every 0.3 s on a thread
+  of its own, so a voice model being loaded doesn't matter. It stops taking first thing when it quits; then the later start gets the lock and becomes the app.
+- After 90 s without either, the start says so in a dialog and takes its files back. A drive without locks: the app starts and the log says it.
+- The plugin only brings the window to the front now. Both systems use the same code, so the tests on Linux count for Windows as far as files and locks go.
+- A file name that isn't valid text now works at later starts, too.
+
+**A desktop that hangs** (`bounded_worker.rs`, `linux/desktop_bus.rs`). Connecting to the bus had no time limit, and three services that hang took 5 s each.
+- All calls for holds and notices run on one thread: 2 s for each step, 5 s for the whole request, refused at once while an earlier one hangs.
+- Quitting waits for none of them. The hold ends with the connection, and that with the process. If the desktop hangs on the way out, the process ends 3 s later.
+- The phone helper asks on a thread of its own, so a phone's sentence and the status don't wait either.
+- A refused notice closes its connection, which ends the thread that listens for presses. Before, each left one.
+
+**A press on a notice counts only from the program that showed it.** The bus writes on each message who sent it, and never gives that name away again. So
+the numbers of a service that was started again aren't taken for ours either. Nothing else depends on a press than the window coming to the front.
+
+**A file that can't be written leaves nothing behind.** `write_private_file` deletes its temporary file after any failure. It serves the backup, all settings, the
+paired phones and the key. Looked at too and fine: "Save as…" of an export deletes its copy; a model that can't be unpacked is removed; a model's partial
+download stays on purpose, to go on later. Quitting waits up to 10 s for a backup that is being written, and begins no new one.
+
+**Files from outside are counted right:** see the contract above.
+
+**Small ones**
+- The opened backup is let go when the page starts anew.
+- The app asks the PDF worker for its version before the first job, and again when the file has changed. Another build's is refused with "Reinstall Lectrice.",
+  also when it speaks the same protocol. Two builds of the same version can't be told apart. The core's question how much memory is free for cleaning goes on
+  to the program's own answer.
+- Windows: device names in any folder (`COM1`, `NUL`) are refused, and the real path is looked at, not only the given one.
+- One list of hidden characters: the core's, for names of computers, notices and files. Two characters XML can't hold no longer cost a notice on Windows.
+
+**Left as it is**
+- A notice shows the book's title, also on a lock screen that shows notices (spec). Some desktops may make a link of an address in a title.
+- Any program of the same user can hand files to Lectrice.
+- Two data folders on one session bus (only by setting `XDG_DATA_HOME`): the second start ends and its files aren't opened.
+- Lectrice doesn't start on a session bus that takes the connection and says nothing: the single-instance plugin waits there without a limit, as before.
+
+**Run in the real window** (release build of this branch, core `34877d2`; own data folder, session bus, virtual display, no sound device, pretend services and
+power supply, invented PDFs)
+
+| Checked | Result |
+|---|---|
+| Ten starts at one moment, app closed | one Lectrice, all ten books in after 2.6 s; the nine others had handed over before the voice model was loaded |
+| Started with a file right after the window was closed | the new start waited, became the app and opened the book |
+| 1,100 files, then 1,000 more | the page says that 1,050 were left out; the 1,000 are all taken again |
+| Export done, another window in front, then the signal of a press from another program, with ten numbers | ignored; the service's own press counted |
+| Services frozen before the export began | the system's own service held off sleep, the export went on, no more threads |
+| Quit during an export: services frozen while holding / before / the bus itself frozen | 1.1 s / 2.2 s / 4.6 s |
+| Backup saved three times to a full drive | told each time, nothing left on it, no name in the log |
+
+**One target folder for several worktrees:** the local `.cargo/config.toml` gives the crates of this worktree a `codegen-units` of their own, so that two worktrees
+don't write the same files (see the core's note).
+
+## Checks on a real Windows PC
+
+Please go through these in order. For each one: what to do, and what should happen.
+
+**Opening files**
+1. Lectrice is closed. Select ten PDFs, right-click, "Open with", Lectrice. *One* Lectrice window opens and all ten books come in.
+   Look in the Task Manager: "Lectrice" is there once.
+2. The same again while Lectrice is open.
+3. Close Lectrice and, right after that, double-click a PDF. After a moment Lectrice opens with this book.
+4. In the settings choose the "Full quality" voice and close Lectrice. Start it, and at once open two PDFs with it. Both come in.
+5. Open 60 PDFs at once. Lectrice adds 50 and says how many it left out. Then open one more: it comes in.
+6. Open a PDF with `ü`, a space and `%` in its name, and one from a network drive.
+7. "Open with" shows Lectrice only once, and your normal PDF program is still the normal one.
+
+**While it works**
+8. Open the Terminal as administrator. Play a book and type `powercfg /requests`. Lectrice is listed under SYSTEM. Press Pause, wait 10 seconds, type it
+   again: Lectrice is gone.
+9. The same during an export. Then end Lectrice in the Task Manager and type it again: Lectrice is gone.
+10. Start an export of a short book and click on another window. A notice comes when it is ready. Its button brings Lectrice to the front.
+11. Search for a short word in the longest book you have. The page stays quick.
+
+**Backup and update**
+12. Save a backup to a USB stick that is full. Lectrice says that the disk is full, and there is no file `.lectrice-…` on the stick.
+13. Save a backup to a normal folder and restore it.
+14. Install the new version while Lectrice reads a large PDF. Afterwards PDFs still open. If it says "Reinstall Lectrice", install once more and tell me.
+15. Uninstall. Lectrice is gone from "Open with".
+
