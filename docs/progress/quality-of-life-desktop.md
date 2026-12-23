@@ -189,8 +189,8 @@ core's own upload route, so cancelling, waiting for an engine and the errors are
   library takes the first name of the list, and `Lectrice.desktop` comes before `okular…` (tried with `gio`). So the
   offer is an entry of its own, `zz-lectrice-pdf.desktop`, hidden from the menu, with KDE's lowest preference: now it is
   the default only when no other PDF app is there, which the spec accepts.
-- The AppImage's own entry names no PDF type for the same reason. A relative name doesn't work with the AppImage (its
-  start script changes the folder); both are in the README.
+- The AppImage's own entry names no PDF type for the same reason. A relative name works with the AppImage since
+  round 13 (its start script changes the folder, its runtime tells the old one).
 - Windows: `src-tauri/windows/installer-hooks.nsh` instead of Tauri's `fileAssociations`; only our own keys and one value
   under `.pdf\OpenWithProgids`, removed by the uninstaller.
 
@@ -324,6 +324,36 @@ what the window asks for, and WebKitGTK lets GTK draw the open list. Shown with 
 
 Gates: 317 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt. `cargo -v` names the six core crates from `lectrice-core-features`.
 **`DOCS_RS=1`, which the Windows clippy needs, must not reach a Linux build:** `sherpa-onnx-sys` then links nothing. The next build without it puts that right.
+
+# After test round 13 (2026-12-23)
+
+**D13-1, dialogs that open in the app's own folder.** A dialog that isn't told a folder opens in the process's own one; for the AppImage that is its read-only content. We told it Documents or Music
+only when the system *names* them, and the tester's sandbox has no `user-dirs.dirs`. Shown with the tested AppImage:
+
+| The user's folders | Before | Now |
+|---|---|---|
+| Not named by the system | `/tmp/.mount_…/usr` | home |
+| Named, but not there | home | home |
+| Named and there (this laptop, a usual Fedora or Ubuntu) | Documents | Documents, or the last one used |
+
+- `dialog_folders.rs` (infra) keeps the last folder for backups, audiobooks and voice models in `dialogs.json` (0600): only after something was saved or opened there, and it is used only while it is there. Else
+  Documents; Music, then Documents; Downloads; and home at the end. All five dialogs of the shell come from `commands/dialogs.rs`. The folder is neither told to the page nor logged.
+- "Import a voice model" had no folder at all; it is fixed with the others.
+- "Open PDF…" is the web view's own dialog. It opens at "Recent", in the AppImage, too. Nothing to mend.
+- **What else hangs on the working folder:** file names without a folder on the command line. They were left out in silence; now `OWD`, which the AppImage's runtime sets, says where they are meant from. It counts only when
+  the program really lies in that AppImage. The folder itself must stay as it is: the web view finds its own programs by it.
+
+**D13-2, several removed books.** `BookRemoval` deleted the first book when a second one was removed; a test shows it. Now all removed books wait together for `book_purge`, each with its own answer about its audiobooks.
+
+**D13-3, books that wait for their PDF.** New command `backup_waiting()` → a number, the core's own count.
+
+**Run in the real window** (AppImage of this branch, own data folder, virtual display, silent sink, invented PDFs): the five dialogs with and without named folders; a backup and an audiobook saved elsewhere, and the next
+dialog opens there, also after a restart; the AppImage started in a folder with `small-quay.pdf`; two books removed, "Undo all", removed again and gone after 8 s; a cut copy of a PDF, repaired by adding it; a
+backup restored into the empty library, and the line about the waiting book, also after a restart. No folder, title or file name in the log.
+
+Gates: 325 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
+
+**On a Windows PC:** save a backup to another folder and press "Save a backup…" again: the dialog opens there. Delete that folder and press it again: it opens in Documents.
 
 ## Checks on a real Windows PC
 
