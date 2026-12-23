@@ -47,6 +47,11 @@ pub fn quiet_command(program: &Path) -> Command {
     command
 }
 
+/// The folder the app was started from: names without a folder are looked up there.
+pub fn start_folder() -> PathBuf {
+    std::env::current_dir().unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

@@ -6,12 +6,13 @@ use std::sync::Arc;
 
 use chrono::Local;
 use lectrice_app::backup::RestoreReport;
+use lectrice_desktop_infra::dialog_folders::{DialogFolders, FileKind};
 use lectrice_domain::{AppError, BackupSettings, ErrorName};
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::FilePath;
 
+use super::dialogs::file_dialog;
 use super::{CommandResult, blocking};
-use crate::MAIN_WINDOW;
 use crate::backups::{Backups, OpenedBackup, SavedBackup};
 use crate::export_files::with_extension;
 
@@ -26,23 +27,33 @@ const FILE_NAME_FORMAT: &str = "Lectrice backup %Y-%m-%d.json";
 type Files<'a> = State<'a, Arc<Backups>>;
 
 #[tauri::command]
-pub async fn backup_save(app: AppHandle, backups: Files<'_>, settings: BackupSettings) -> CommandResult<Option<SavedBackup>> {
-    let dialog = dialog(&app, SAVE_TITLE).set_file_name(Local::now().format(FILE_NAME_FORMAT).to_string());
-    let backups = backups.inner().clone();
+pub async fn backup_save(
+    app: AppHandle,
+    backups: Files<'_>,
+    folders: State<'_, Arc<DialogFolders>>,
+    settings: BackupSettings,
+) -> CommandResult<Option<SavedBackup>> {
+    let (backups, folders) = (backups.inner().clone(), folders.inner().clone());
     blocking(move || {
-        let Some(target) = local_path(dialog.blocking_save_file(), ErrorName::StorageFailed)? else { return Ok(None) };
-        backups.save(settings, &with_extension(&target, EXTENSION)).map(Some)
+        let dialog = file_dialog(&app, FileKind::Backup, SAVE_TITLE).add_filter(FILTER_NAME, &[EXTENSION]);
+        let picked = dialog.set_file_name(Local::now().format(FILE_NAME_FORMAT).to_string()).blocking_save_file();
+        let Some(target) = local_path(picked, ErrorName::StorageFailed)? else { return Ok(None) };
+        let saved = backups.save(settings, &with_extension(&target, EXTENSION))?;
+        folders.remember(FileKind::Backup, &target);
+        Ok(Some(saved))
     })
     .await
 }
 
 #[tauri::command]
-pub async fn backup_open(app: AppHandle, backups: Files<'_>) -> CommandResult<Option<OpenedBackup>> {
-    let dialog = dialog(&app, OPEN_TITLE).add_filter(ALL_FILES_NAME, &ALL_FILES);
-    let backups = backups.inner().clone();
+pub async fn backup_open(app: AppHandle, backups: Files<'_>, folders: State<'_, Arc<DialogFolders>>) -> CommandResult<Option<OpenedBackup>> {
+    let (backups, folders) = (backups.inner().clone(), folders.inner().clone());
     blocking(move || {
+        let dialog = file_dialog(&app, FileKind::Backup, OPEN_TITLE).add_filter(FILTER_NAME, &[EXTENSION]).add_filter(ALL_FILES_NAME, &ALL_FILES);
         let Some(path) = local_path(dialog.blocking_pick_file(), ErrorName::FileUnreadable)? else { return Ok(None) };
-        backups.open(&path).map(Some)
+        let opened = backups.open(&path)?;
+        folders.remember(FileKind::Backup, &path);
+        Ok(Some(opened))
     })
     .await
 }
@@ -53,20 +64,16 @@ pub async fn backup_restore(backups: Files<'_>, token: String, with_settings: bo
     blocking(move || backups.restore(&token, with_settings, open_book.as_deref())).await
 }
 
+/// How many books of restored backups wait for their PDF.
+#[tauri::command]
+pub async fn backup_waiting(backups: Files<'_>) -> CommandResult<usize> {
+    let backups = backups.inner().clone();
+    blocking(move || backups.waiting()).await
+}
+
 #[tauri::command]
 pub fn backup_discard(backups: Files<'_>, token: String) {
     backups.discard(&token);
-}
-
-fn dialog(app: &AppHandle, title: &str) -> FileDialogBuilder<tauri::Wry> {
-    let mut dialog = app.dialog().file().set_title(title).add_filter(FILTER_NAME, &[EXTENSION]);
-    if let Ok(documents) = app.path().document_dir() {
-        dialog = dialog.set_directory(documents);
-    }
-    match app.get_webview_window(MAIN_WINDOW) {
-        Some(window) => dialog.set_parent(&window),
-        None => dialog,
-    }
 }
 
 /// `None` when the dialog was closed.

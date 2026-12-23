@@ -18,6 +18,9 @@ use super::{FfmpegLocator, FfmpegProblem, FfmpegUnavailable, probe};
 
 const FFMPEG_PROGRAM: &str = "ffmpeg";
 const PATH_VARIABLE: &str = "PATH";
+/// Set by the AppImage's runtime: where its content is mounted, and the folder it was started from.
+const APPIMAGE_CONTENT_VARIABLE: &str = "APPDIR";
+const APPIMAGE_START_VARIABLE: &str = "OWD";
 const ANY_EXECUTE_BIT: u32 = 0o111;
 const INSTALL_FFMPEG: &str = "Install ffmpeg: on Fedora `sudo dnf install ffmpeg-free`, on Debian or Ubuntu `sudo apt install ffmpeg`.";
 
@@ -54,6 +57,18 @@ pub fn quiet_command(program: &Path) -> Command {
     Command::new(program)
 }
 
+/// The folder the app was started from: names without a folder are looked up there. An AppImage's start script goes to another one, and
+/// has to stay there, because the web view finds its own programs by it.
+pub fn start_folder() -> PathBuf {
+    let original = original_folder(env::var_os(APPIMAGE_CONTENT_VARIABLE), env::var_os(APPIMAGE_START_VARIABLE), env::current_exe().ok());
+    original.or_else(|| env::current_dir().ok()).unwrap_or_default()
+}
+
+/// Only for our own AppImage: a program that an AppImage started inherits its variables.
+fn original_folder(content: Option<OsString>, started_from: Option<OsString>, program: Option<PathBuf>) -> Option<PathBuf> {
+    program?.starts_with(content.filter(|content| !content.is_empty())?).then_some(started_from.map(PathBuf::from)).flatten()
+}
+
 fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & ANY_EXECUTE_BIT != 0)
 }
@@ -64,6 +79,18 @@ mod tests {
 
     const FULL_ENCODERS: &str = " A....D aac                  AAC (Advanced Audio Coding)";
     const FULL_MUXERS: &str = "  E  ipod            iPod H.264 MP4 (MPEG-4 Part 14)";
+
+    #[test]
+    fn only_our_own_appimage_tells_where_it_was_started() {
+        let started =
+            |content: Option<&str>, from: Option<&str>, program: &str| original_folder(content.map(Into::into), from.map(Into::into), Some(program.into()));
+
+        assert_eq!(started(Some("/tmp/.mount_x"), Some("/home/a/Books"), "/tmp/.mount_x/usr/bin/lectrice"), Some("/home/a/Books".into()));
+        assert_eq!(started(Some("/tmp/.mount_x"), None, "/tmp/.mount_x/usr/bin/lectrice"), None, "a runtime that doesn't tell");
+        assert_eq!(started(Some("/tmp/.mount_terminal"), Some("/home/a"), "/usr/bin/lectrice"), None, "started from another AppImage");
+        assert_eq!(started(Some(""), Some("/home/a"), "/usr/bin/lectrice"), None);
+        assert_eq!(started(None, None, "/usr/bin/lectrice"), None);
+    }
 
     /// A fake ffmpeg that prints the given lists for `-encoders` / `-muxers` and exits with `status`.
     fn fake_ffmpeg(folder: &Path, encoders: &str, muxers: &str, status: u8) {

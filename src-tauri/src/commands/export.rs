@@ -5,14 +5,14 @@
 use std::sync::Arc;
 
 use lectrice_desktop_infra::FfmpegProblem;
+use lectrice_desktop_infra::dialog_folders::{DialogFolders, FileKind};
 use lectrice_domain::{AppError, AudioExport, ErrorName};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, State};
 use tracing::warn;
 
+use super::dialogs::file_dialog;
 use super::{CommandResult, blocking};
-use crate::MAIN_WINDOW;
 use crate::engine_host::EngineHost;
 use crate::export_files::ExportFiles;
 use crate::export_watch::{AwakeSink, ExportWatch};
@@ -39,21 +39,16 @@ pub enum SaveAsDto {
     Cancelled,
 }
 
-/// The dialog opens in the user's Music folder with `{Title} - {Voice}.m4b`; the move can take seconds across disks.
+/// The dialog suggests `{Title} - {Voice}.m4b`; the move can take seconds across disks.
 #[tauri::command]
-pub async fn export_save_as(app: AppHandle, files: Files<'_>, export_id: String) -> CommandResult<SaveAsDto> {
+pub async fn export_save_as(app: AppHandle, files: Files<'_>, folders: State<'_, Arc<DialogFolders>>, export_id: String) -> CommandResult<SaveAsDto> {
     let worker = files.inner().clone();
     let id = export_id.clone();
     let suggested = blocking(move || worker.suggested_name(&id)).await?;
-    let mut dialog = app.dialog().file().set_title(SAVE_TITLE).set_file_name(suggested).add_filter(AUDIOBOOK_FILTER_NAME, &AUDIOBOOK_EXTENSIONS);
-    if let Ok(music) = app.path().audio_dir() {
-        dialog = dialog.set_directory(music);
-    }
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        dialog = dialog.set_parent(&window);
-    }
     let picked = blocking(move || {
-        dialog
+        file_dialog(&app, FileKind::Audiobook, SAVE_TITLE)
+            .set_file_name(suggested)
+            .add_filter(AUDIOBOOK_FILTER_NAME, &AUDIOBOOK_EXTENSIONS)
             .blocking_save_file()
             .map(|path| {
                 path.into_path().map_err(|error| AppError::new(ErrorName::RequestInvalid).with_detail("the chosen place isn't a local file").with_source(error))
@@ -62,8 +57,13 @@ pub async fn export_save_as(app: AppHandle, files: Files<'_>, export_id: String)
     })
     .await?;
     let Some(target) = picked else { return Ok(SaveAsDto::Cancelled) };
-    let worker = files.inner().clone();
-    let path = blocking(move || worker.save_to(&export_id, &target)).await?;
+    let (worker, folders) = (files.inner().clone(), folders.inner().clone());
+    let path = blocking(move || {
+        let path = worker.save_to(&export_id, &target)?;
+        folders.remember(FileKind::Audiobook, &target);
+        Ok(path)
+    })
+    .await?;
     Ok(SaveAsDto::Saved { path })
 }
 

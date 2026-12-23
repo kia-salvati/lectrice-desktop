@@ -97,6 +97,7 @@ fn a_restore_uses_the_bytes_that_were_read_and_lets_them_go() {
     let report = desk.backups.restore(&token, true, None).unwrap();
 
     assert_eq!((report.books_waiting, report.settings.unwrap().speed_percent), (1, Some(110)));
+    assert_eq!(desk.backups.waiting().unwrap(), 1, "until its PDF is added");
     assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::FileUnreadable, "let go");
     let again = desk.phone_backup();
     let token = desk.backups.open(&again).unwrap().token;

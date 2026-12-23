@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-backup-waiting"
+description = "Enables the backup_waiting command without any pre-configured scope."
+commands.allow = ["backup_waiting"]
+
+[[permission]]
+identifier = "deny-backup-waiting"
+description = "Denies the backup_waiting command without any pre-configured scope."
+commands.deny = ["backup_waiting"]

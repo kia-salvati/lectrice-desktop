@@ -1,6 +1,7 @@
 //! Desktop adapters that don't need Tauri, so their tests run anywhere. Per-OS code lives only in [`platform`].
 
 pub mod bounded_worker;
+pub mod dialog_folders;
 pub mod exporter;
 pub mod file_move;
 pub mod folders;

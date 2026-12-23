@@ -18,7 +18,7 @@ The installed app is offered under "Open with" for PDFs, one or several at once.
 PDFs by default; you can choose that yourself in your system. Uninstalling removes the entries.
 
 The AppImage isn't installed, so your system doesn't know it. If you added it to your menu (with AppImageLauncher, for
-example), pick it once under "Open with" → "Other application". From a terminal, give it full paths:
+example), pick it once under "Open with" → "Other application". From a terminal:
 `./Lectrice_….AppImage ~/Books/book.pdf`.
 
 ## License

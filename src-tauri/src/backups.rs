@@ -132,6 +132,11 @@ impl Backups {
         Ok(report)
     }
 
+    /// How many books of restored backups wait for their PDF.
+    pub fn waiting(&self) -> AppResult<usize> {
+        self.services()?.library.count_waiting.run(&self.context(), ())
+    }
+
     pub fn discard(&self, token: &str) {
         self.lock().backup.take_if(|(held, _)| held == token);
     }

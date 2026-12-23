@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "backup_open",
     "backup_restore",
     "backup_discard",
+    "backup_waiting",
     "book_removal_facts",
     "book_remove",
     "book_restore",

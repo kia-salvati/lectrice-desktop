@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use axum::http::HeaderValue;
 use lectrice_api::error::cause_chain;
+use lectrice_desktop_infra::dialog_folders::{DialogFolders, UserFolders};
 use lectrice_desktop_infra::library_owner::{self, Claim, LibraryOwner, Opened};
 use lectrice_desktop_infra::platform::power::AwakeReason;
 use lectrice_desktop_infra::window_theme::ThemeStore;
@@ -154,13 +155,14 @@ fn become_the_app(app: &App, data_root: &Path, opened: &Opened) -> Result<Arc<Li
 fn setup(app: &mut App) -> Result<(), NotStarted> {
     let folders = DesktopFolders::layout(&base_dirs(app)?);
     folders.create_all()?;
-    let opened = Opened { folder: std::env::current_dir().unwrap_or_default().into(), arguments: std::env::args_os().skip(1).collect() };
+    let opened = Opened { folder: lectrice_desktop_infra::platform::start_folder().into(), arguments: std::env::args_os().skip(1).collect() };
     let owner = become_the_app(app, &folders.data_root, &opened)?;
     app.manage(logging::init(&folders.logs)?);
     if !owner.is_locked() {
         warn!(service = SERVICE, "The library's drive can't lock files; two Lectrice could run on it");
     }
     app.manage(owner.clone());
+    app.manage(Arc::new(DialogFolders::open(&folders.data_root, user_folders(app))));
     // Before anything slow, so that no later start has to wait for a voice model.
     lifecycle::take_from_later_starts(app.handle(), owner)?;
     lifecycle::open_files(app.handle(), opened);
@@ -238,6 +240,12 @@ fn base_dirs(app: &App) -> AppResult<BaseDirs> {
         cache: path.app_cache_dir().map_err(path_error)?,
         logs: path.app_log_dir().map_err(path_error)?,
     })
+}
+
+/// One the system doesn't name is left out; the dialogs go on to the next.
+fn user_folders(app: &App) -> UserFolders {
+    let path = app.path();
+    UserFolders { home: path.home_dir().ok(), documents: path.document_dir().ok(), music: path.audio_dir().ok(), downloads: path.download_dir().ok() }
 }
 
 /// The page's own origin: the router's CORS layer allows it and the window loads nothing else. The dev server's in

@@ -4,6 +4,7 @@
 pub mod app_info;
 pub mod backup;
 pub mod books;
+mod dialogs;
 pub mod export;
 pub mod model;
 pub mod opened;
@@ -27,6 +28,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         backup::backup_open,
         backup::backup_restore,
         backup::backup_discard,
+        backup::backup_waiting,
         books::book_removal_facts,
         books::book_remove,
         books::book_restore,

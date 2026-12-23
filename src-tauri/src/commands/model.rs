@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
+use lectrice_desktop_infra::dialog_folders::{DialogFolders, FileKind};
 use lectrice_desktop_infra::models::{InstallSource, InstallState, InstallStep, ModelVariant, WaitReason};
 use lectrice_domain::{AppError, ErrorName};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, State};
 use tracing::warn;
 
+use super::dialogs::file_dialog;
 use super::{CommandResult, ErrorBody, blocking};
-use crate::MAIN_WINDOW;
 use crate::composition::MemoryShortage;
 use crate::engine_host::{EngineStatus, FailedSwitch};
 use crate::voice_models::{BundleOverview, DeleteOutcome, ExportUse, ModelOverview, StatusSink, VoiceModels};
@@ -67,12 +67,14 @@ pub enum ImportKind {
 
 /// Opens the system's file (or folder) dialog here, never in the page. `null` when the user cancels it.
 #[tauri::command]
-pub async fn model_import(app: AppHandle, models: Models<'_>, kind: ImportKind) -> CommandResult<Option<ModelStatusDto>> {
-    let mut dialog = app.dialog().file().set_title(IMPORT_TITLE);
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        dialog = dialog.set_parent(&window);
-    }
+pub async fn model_import(
+    app: AppHandle,
+    models: Models<'_>,
+    folders: State<'_, Arc<DialogFolders>>,
+    kind: ImportKind,
+) -> CommandResult<Option<ModelStatusDto>> {
     let picked = blocking(move || {
+        let dialog = file_dialog(&app, FileKind::VoiceModel, IMPORT_TITLE);
         let picked = match kind {
             ImportKind::Archive => dialog.add_filter(ARCHIVE_FILTER_NAME, &ARCHIVE_EXTENSIONS).blocking_pick_file(),
             ImportKind::Folder => dialog.blocking_pick_folder(),
@@ -85,8 +87,9 @@ pub async fn model_import(app: AppHandle, models: Models<'_>, kind: ImportKind) 
     })
     .await?;
     let Some(path) = picked else { return Ok(None) };
-    let models = models.inner().clone();
+    let (models, folders) = (models.inner().clone(), folders.inner().clone());
     blocking(move || {
+        folders.remember(FileKind::VoiceModel, &path);
         models.import(path)?;
         Ok(Some(models.overview().into()))
     })
