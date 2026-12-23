@@ -355,6 +355,9 @@ Gates: 325 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
 
 **On a Windows PC:** save a backup to another folder and press "Save a backup…" again: the dialog opens there. Delete that folder and press it again: it opens in Documents.
 
+## Waiting books can be forgotten (2026-12-23)
+New command `backup_forget_waiting()` → how many they were; the core deletes places, bookmarks and names for good, and the next backup no longer passes them on (test). The page asks before it.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.
