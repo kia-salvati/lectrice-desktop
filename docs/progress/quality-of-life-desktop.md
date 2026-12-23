@@ -294,6 +294,37 @@ power supply, invented PDFs)
 **One target folder for several worktrees:** the local `.cargo/config.toml` gives the crates of this worktree a `codegen-units` of their own, so that two worktrees
 don't write the same files (see the core's note).
 
+# With the core of round 12 (2026-12-23)
+
+**The new fields and functions of the core needed no change in the shell.** It compiles and does the right thing as it is; two gaps got tests:
+- `BackupSettings` goes through as the page sends it, so "Keep the computer awake" and "Keys with one letter" are in the file and come back, also when they are off.
+- `ExportRecord.text`: the watch on the export records passes them on whole. The shell makes no `NewExport` itself.
+- `DocumentMeta.failed_update`: the reasons come from the desktop's own PDF reader. A PDF that can't be read counts, so `isOutdated` is false after the first try. A missing or foreign
+  PDF worker is `PdfReaderMissing`, which doesn't count.
+- `DamagedBook`: `/api/documents/damaged` is one more route of the core's router. No adapter of ours stands in between.
+
+**Drop-down lists opened white in the dark theme, only in the AppImage.** Its start script (Tauri's `linuxdeploy-plugin-gtk`) sets `GTK_THEME` to `Adwaita:light` or `:dark`, by the system. GTK then ignores
+what the window asks for, and WebKitGTK lets GTK draw the open list. Shown with the round-12 state: the same app with and without that variable, and started by the AppImage's own script.
+- `composition/gtk_look.rs` lays the same theme in the window's colours over it, only where `GTK_THEME` is set. It has to be above the priority of the *settings*: that is where GTK puts its theme,
+  not at the one it calls "theme" (tried).
+- Same cause, so mended with it: whatever else GTK draws there, as the title bar on GNOME, and Light picked on a dark system. Looked at: only the lists.
+- Windows draws the lists in the web view, by the page's `color-scheme`. Not seen on a Windows PC.
+
+**Run in the real window** (release build, core and page of `lectrice-core-features`; own data folder, session bus, virtual display, silent sink, invented PDFs)
+
+| Checked | Result |
+|---|---|
+| The list of speeds: Dark at the start, Light picked while it runs, Light under `Adwaita:dark` | dark, white, white |
+| A cut `meta.json` | the library names the book; its PDF opened from outside repairs it, place and bookmark are back, the line is gone, also with the library on the screen |
+| A book of cleaner 9 whose PDF copy is broken | opens as saved; `isOutdated` true the first time, false after a restart |
+| Backup with both switches off, both turned on, restored | both off again; file 0600 |
+| Whole-book export | the ⋯ panel shows all of it with the ways out; the record says `"text":{"cleanerVersion":17}` |
+| "Back" after a jump | returns, then offers nothing; the next jump offers it again |
+| Search field in 840 pages | 37 to 89 ms from the key to the picture |
+
+Gates: 317 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt. `cargo -v` names the six core crates from `lectrice-core-features`.
+**`DOCS_RS=1`, which the Windows clippy needs, must not reach a Linux build:** `sherpa-onnx-sys` then links nothing. The next build without it puts that right.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.
@@ -321,3 +352,5 @@ Please go through these in order. For each one: what to do, and what should happ
 14. Install the new version while Lectrice reads a large PDF. Afterwards PDFs still open. If it says "Reinstall Lectrice", install once more and tell me.
 15. Uninstall. Lectrice is gone from "Open with".
 
+**Colours**
+16. Settings, Reading, Theme: Dark. Open a book, press ⋯ and open the lists for speed and voice: they are dark. The same with Light while Windows is dark: they are light.
