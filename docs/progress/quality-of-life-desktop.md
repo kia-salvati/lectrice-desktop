@@ -392,6 +392,30 @@ Gates: 327 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
 **The AppImage's packer comes out of the checked `linuxdeploy` (2026-12-24).** Tried without network, with the programs of round 14: Tauri called the script that stands for the packer, and the AppImage holds the same files, byte for byte, as the one the separate packer
 made (but for the new license notices), and starts with the checked runtime. That AppImage was not started. Tauri's tools are in a folder of their own for each build now, so `~/.cache/tauri` stays as it is.
 
+# The reader's buttons and notes (2026-12-24)
+How it looks and works is in the main repo, `docs/progress/quality-of-life-page.md` (N2 to N6). The shell passes the bookmarks' new routes through; one thing is its own.
+
+**Closing the window while a note is being written.** The app ends without telling the page, so up to two seconds of typing were lost. `window_close.rs`: the page says when the card of a note is open (`note_open`); then, and only then, a
+close request first asks it (`window-closing`) and waits up to 2 s for `window_close_answer`. The question about exports and phones comes after it.
+- The wait is on a thread of its own, because the page's answer needs the main one. A second press of the close button takes over from the first.
+- "No" keeps the window open: the note could not be saved, and its card says why. The page says it only once for the same text, so the next press closes the window.
+- A page that doesn't answer doesn't hold the window. A new page has no note open.
+
+**Run in the real window** (debug build with this core and page; own data folder, session bus, virtual display, silent sink, invented PDFs)
+
+| Checked | Result |
+|---|---|
+| Close request right after the last letter | closed after 0.4 s (0.3 s without a card), the note is whole |
+| "Reload" and "Back" of the web view's own menu 0.6 s after the last letter | the note is whole; the book is open again at its sentence, or the library is there |
+| The book's folder can't be written to | the window stays, the card says "The note was not saved. Try again."; the second request closes it |
+| A book plays, B twice, a note, Ctrl + Enter | it waits and goes on |
+| A note while an export runs | the export goes on and is done |
+| Typing a note in 840 pages, with the core, from key to screen | 43 to 68 ms, while a compiler ran beside it |
+| "Find" for a word of a note | "In your notes · 1" |
+| Words of the notes in the log | none |
+
+Gates: 331 tests (3 ignored), clippy `-D warnings` for Linux, fmt. **On Windows none of this was seen;** the checks 17 to 19 below are for that.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.
@@ -421,3 +445,8 @@ Please go through these in order. For each one: what to do, and what should happ
 
 **Colours**
 16. Settings, Reading, Theme: Dark. Open a book, press ⋯ and open the lists for speed and voice: they are dark. The same with Light while Windows is dark: they are light.
+
+**In a book**
+17. Open a book. "Library" stands at the top left and a gear at the top right, also while it plays and scrolls. Press both.
+18. While a sentence is read, press the small sign at its right: it is filled. Press it again: a card opens. Write a note and close the Lectrice window at once, without "Done". Start Lectrice again: the whole note is there.
+19. Write in a note, right-click beside the card and choose "Reload" ("Refresh"). The note is there afterwards. The same with "Back".
