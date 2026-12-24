@@ -63,6 +63,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         phone_helper::phone_helper_allow_this_network,
         window::window_theme,
         window::listening_state,
+        window::note_open,
+        window::window_close_answer,
     ]
 }
 

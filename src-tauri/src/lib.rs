@@ -17,6 +17,7 @@ pub mod phone_helper;
 #[cfg(test)]
 mod test_support;
 pub mod voice_models;
+pub mod window_close;
 pub mod window_look;
 
 use std::path::Path;
@@ -50,6 +51,7 @@ use crate::export_files::ExportFiles;
 use crate::keep_awake::{ListeningTimes, ListeningWatch};
 use crate::lifecycle::MainWindowFocus;
 use crate::open_files::OpenFiles;
+use crate::window_close::WindowClose;
 use crate::window_look::WindowLook;
 
 const SERVICE: &str = "shell";
@@ -82,6 +84,7 @@ impl From<AppError> for NotStarted {
 pub fn builder() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .manage(Arc::new(OpenFiles::default()))
+        .manage(WindowClose::default())
         // Not whether it is shown: `setup` does that, once the window has its colours.
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() - StateFlags::VISIBLE).build())
         .plugin(tauri_plugin_dialog::init())
@@ -215,11 +218,12 @@ fn setup(app: &mut App) -> Result<(), NotStarted> {
     WebviewWindowBuilder::from_config(app.handle(), window)
         .and_then(|builder| {
             let builder = builder.visible(false).on_navigation(move |url| lifecycle::may_navigate(url, &origin));
-            let builder = builder.on_page_load(move |_, load| {
+            let builder = builder.on_page_load(move |page, load| {
                 if load.event() == PageLoadEvent::Started {
                     listening.page_started();
                     open_files.page_started();
                     backups.page_started();
+                    page.app_handle().state::<WindowClose>().page_started();
                 }
             });
             builder.build()

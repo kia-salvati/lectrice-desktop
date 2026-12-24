@@ -46,6 +46,8 @@
     "allow-phone-helper-dismiss-version-mismatch",
     "allow-phone-helper-allow-this-network",
     "allow-window-theme",
-    "allow-listening-state"
+    "allow-listening-state",
+    "allow-note-open",
+    "allow-window-close-answer"
   ]
 }

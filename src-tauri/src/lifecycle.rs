@@ -25,10 +25,12 @@ use crate::export_watch::{ExportWatch, WindowFocus};
 use crate::keep_awake::ListeningWatch;
 use crate::open_files::OpenFiles;
 use crate::phone_helper::PhoneHelper;
+use crate::window_close::{ANSWER_LIMIT, WindowClose};
 use crate::window_look::WindowLook;
 
 const SERVICE: &str = "lifecycle";
 const QUIT_REQUEST_ID: &str = "quit";
+const WINDOW_CLOSING_EVENT: &str = "window-closing";
 const QUIT_TITLE: &str = "Quit Lectrice?";
 const EXPORT_MESSAGE: &str = "An export is running. It will continue the next time you open Lectrice.";
 const PHONE_MESSAGE: &str = "Your phone is using this computer for speech. It will carry on by itself.";
@@ -133,8 +135,25 @@ pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     }
 }
 
-/// The window never closes by itself: the app quits once the core has let its engine go ([`quit`]).
+/// The window never closes by itself: the page may have a note to save, then the app quits once the core has let its engine go ([`quit`]).
+/// Off the main thread, which the page needs for its answer.
 fn close_requested<R: Runtime>(window: &Window<R>) {
+    let window = window.clone();
+    std::thread::spawn(move || {
+        let ask = || {
+            if let Err(error) = window.emit(WINDOW_CLOSING_EVENT, ()) {
+                warn!(service = SERVICE, error = %error, "Cannot ask the page about closing");
+            }
+        };
+        if window.state::<WindowClose>().may_close(ask, ANSWER_LIMIT) {
+            close_unless_busy(&window);
+        } else {
+            info!(service = SERVICE, "The window stays open: the page has something that isn't saved");
+        }
+    });
+}
+
+fn close_unless_busy<R: Runtime>(window: &Window<R>) {
     let app = window.app_handle().clone();
     let host = app.state::<Arc<EngineHost>>().inner().clone();
     let removal = app.state::<Arc<BookRemoval>>().inner().clone();

@@ -42,6 +42,8 @@ const COMMANDS: &[&str] = &[
     "phone_helper_allow_this_network",
     "window_theme",
     "listening_state",
+    "note_open",
+    "window_close_answer",
 ];
 
 fn main() {
