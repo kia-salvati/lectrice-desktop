@@ -414,7 +414,7 @@ close request first asks it (`window-closing`) and waits up to 2 s for `window_c
 | "Find" for a word of a note | "In your notes · 1" |
 | Words of the notes in the log | none |
 
-Gates: 331 tests (3 ignored), clippy `-D warnings` for Linux, fmt. **On Windows none of this was seen;** the checks 17 to 19 below are for that.
+Gates: 331 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt. **On Windows none of this was seen;** the checks 17 to 19 below are for that.
 
 ## Checks on a real Windows PC
 
