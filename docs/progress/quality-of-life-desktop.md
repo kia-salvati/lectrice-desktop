@@ -438,7 +438,7 @@ was called by hand on a script that Tauri had written in round 12. That script w
 **The cause** is in WebKitGTK and was shown there without Lectrice: a clip that is taken away *or replaced* while it is being opened can lock the page's process for good. The numbers, the page's new rule (a clip is changed only when it is
 open) and what depends on it are in the main repo, `docs/progress/quality-of-life-page.md`.
 
-**Run in the real window**, with the 1,032-page book, the same script for both, and other programs keeping the computer busy. Each of the 11 freezes had the known two stacks; of the 10, the first was looked at, the others gave no answer for 17 s.
+**Run in the real window**, with the 1,032-page book, the same script for both, and other programs keeping the computer busy. Each of the 11 freezes had the known two stacks. The 10 gave no answer for 17 s; one from a try before had the same stacks.
 
 | | AppImage of round 15 | Now |
 |---|---|---|
