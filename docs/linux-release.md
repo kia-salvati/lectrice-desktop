@@ -39,9 +39,8 @@ GitHub removes its Ubuntu 22.04 machines on 17 April 2027, with days of planned 
 - **The start program (`type2-runtime`)** exists only under a moving address. On 2026-12-23 GitHub's own digest for it was the pinned one.
   When a newer one is uploaded the build stops: compare the new digest with the one GitHub shows for the file, read what changed, set the new
   values in `build-release.sh`, and test an AppImage.
-- **`linuxdeploy-plugin-appimage`** changed under its moving address on 2026-12-01, so the old pin could no longer be fetched. The pin is now the
-  numbered release of February 2025. GitHub has no digest for files of that age; the SHA-256 is the one that five unrelated public
-  projects pinned. That shows everybody gets the same file, not where it comes from. The laptop's checked copy of the older one stays valid.
+- **The program that packs the AppImage (`linuxdeploy-plugin-appimage`)** has no checksum from its makers. A copy of it is inside `linuxdeploy`, which is checked against GitHub's own digest, so the
+  build takes that one and gives Tauri a folder of tools of its own. Its `appimagetool` and `mksquashfs` are byte for byte those of the separate file used up to test round 14, and a trial packed the same files.
 
 ## What Ubuntu 22.04 offers, and what the app needs
 Read from the program of test round 14 and Ubuntu's package lists (2026-12-23).
@@ -75,6 +74,7 @@ refuses for `v0.2.0`.
 - [ ] `feature/quality-of-life` is merged into `main` in all three repos.
 
 **1. Core (`lectrice`) v0.5.0**
+- [ ] In all three repos the part "From the test on a real Windows PC" of `CHANGELOG.md` and of `docs/releases/` is filled in.
 - [ ] `CHANGELOG.md`: the date in place of "not released yet".
 - [ ] Tests, then `git push origin main v0.5.0`. The apps can't be built from the pin before this tag is on GitHub.
 

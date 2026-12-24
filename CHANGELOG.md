@@ -36,6 +36,10 @@ Uses the core and page 0.5.0.
 - File dialogs open in your own folders, also from the AppImage.
 - The log no longer has the name of your home folder.
 
+### From the test on a real Windows PC
+<!-- TO FILL IN before the release: the way back to the library, the Settings button, bookmarking the sentence that is read, notes on bookmarks, exports that wait
+behind other books, chapter titles cut in two. -->
+
 ### Safety
 - Stricter checks of PDFs, backups, files opened from outside and the link to the phone. Please update the phone app, too.
 
