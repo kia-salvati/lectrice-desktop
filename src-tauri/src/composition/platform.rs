@@ -1,7 +1,12 @@
 //! The adapter table: the only place that picks an OS's adapters.
 
+#[cfg(target_os = "linux")]
+use std::cell::Cell;
 use std::path::Path;
+#[cfg(target_os = "linux")]
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use lectrice_desktop_infra::FfmpegLocator;
 use lectrice_desktop_infra::link::MdnsAdvertiser;
@@ -146,22 +151,38 @@ pub fn theme_toolkit<R: Runtime>(_window: &WebviewWindow<R>, _theme: Theme) -> t
     Ok(())
 }
 
-/// `lost` hears why the process that draws the page ended, and answers whether the page is loaded again.
+/// `lost` hears why the process that draws the page ended, and answers whether the page is loaded again. A page that answers neither
+/// mouse nor keys for `patience` never will: its process is ended, so that it counts as lost, too.
 #[cfg(target_os = "linux")]
-pub fn on_page_process_lost<R: Runtime>(window: &WebviewWindow<R>, lost: impl Fn(&str) -> bool + Send + 'static) -> tauri::Result<()> {
+pub fn on_page_process_lost<R: Runtime>(window: &WebviewWindow<R>, patience: Duration, lost: impl Fn(&str) -> bool + Send + 'static) -> tauri::Result<()> {
     use webkit2gtk::WebViewExt;
     window.with_webview(move |webview| {
-        webview.inner().connect_web_process_terminated(move |view, reason| {
+        let view = webview.inner();
+        view.connect_web_process_terminated(move |view, reason| {
             if lost(&format!("{reason:?}")) {
                 view.reload();
             }
+        });
+        // WebKit says it when an event was not answered for some seconds, and again when the page is back.
+        let changes = Rc::new(Cell::new(0_u32));
+        view.connect_is_web_process_responsive_notify(move |view| {
+            changes.set(changes.get().wrapping_add(1));
+            if view.is_web_process_responsive() {
+                return;
+            }
+            let (view, changes, silent_since) = (view.clone(), changes.clone(), changes.get());
+            gtk::glib::timeout_add_local_once(patience, move || {
+                if changes.get() == silent_since {
+                    view.terminate_web_process();
+                }
+            });
         });
     })
 }
 
 /// WebView2 shows a page of its own then, which offers to load ours again. Not seen on a Windows PC.
 #[cfg(target_os = "windows")]
-pub fn on_page_process_lost<R: Runtime>(_window: &WebviewWindow<R>, _lost: impl Fn(&str) -> bool + Send + 'static) -> tauri::Result<()> {
+pub fn on_page_process_lost<R: Runtime>(_window: &WebviewWindow<R>, _patience: Duration, _lost: impl Fn(&str) -> bool + Send + 'static) -> tauri::Result<()> {
     Ok(())
 }
 

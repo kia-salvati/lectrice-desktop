@@ -1,5 +1,5 @@
-//! The page runs in a process of the web view's own. When that one dies (a crash, or a system without memory), the window stands still
-//! with its last picture. The page is loaded again then: its address names the open book, and the book's place is saved.
+//! The page runs in a process of the web view's own. When that one dies (a crash, or a system without memory) or hangs, the window stands
+//! still with its last picture. The page is loaded again then: its address names the open book, and the book's place is saved.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -15,6 +15,8 @@ const SERVICE: &str = "page_recovery";
 const MAX_RELOADS: usize = 3;
 /// A page that lived for so long starts anew. One that needs more memory than there is can take a while to die, each time.
 const SOUND_AFTER: Duration = Duration::from_secs(5 * 60);
+/// How long a page may answer neither mouse nor keys. The largest books keep it busy for two seconds, so a slow computer has room, too.
+const PATIENCE: Duration = Duration::from_secs(30);
 const GIVEN_UP_TITLE: &str = "Lectrice's window stopped working";
 const GIVEN_UP_MESSAGE: &str = "The computer may be short of memory. Close other programs, then close Lectrice and start it again. Your place is saved.";
 
@@ -43,7 +45,7 @@ impl Reloads {
 pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
     let reloads = Reloads::default();
     let own = window.clone();
-    let watched = platform::on_page_process_lost(window, move |reason| {
+    let watched = platform::on_page_process_lost(window, PATIENCE, move |reason| {
         let is_reloaded = reloads.take(Instant::now());
         if is_reloaded {
             warn!(service = SERVICE, reason, "The page's process ended; the page is loaded again");
