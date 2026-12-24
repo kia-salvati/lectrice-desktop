@@ -115,7 +115,10 @@ install -m 755 target/release/lectrice-pdf-worker "src-tauri/binaries/lectrice-p
 CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --no-bundle --config src-tauri/tauri.worker.conf.json -- --locked
 node scripts/linux-needs.mjs depends src-tauri/tauri.linux.conf.json \
   target/release/lectrice target/release/lectrice-pdf-worker native/lib/linux-x64/libpdfium.so >"$work_dir/depends.json"
-XDG_CACHE_HOME="$work_dir/cache" cargo tauri bundle --config src-tauri/tauri.worker.conf.json --config "$work_dir/depends.json" "$@"
+# The system's programs that the app starts, see that script.
+node -p 'JSON.stringify({ bundle: { linux: { appimage: { files: Object.fromEntries(process.argv.slice(2).map((name) => ["/usr/bin/" + name, process.argv[1]])) } } } })' \
+  "$ROOT/scripts/appimage-system-program.sh" ffmpeg xdg-open gio firewall-cmd >"$work_dir/system-programs.json"
+XDG_CACHE_HOME="$work_dir/cache" cargo tauri bundle --config src-tauri/tauri.worker.conf.json --config "$work_dir/depends.json" --config "$work_dir/system-programs.json" "$@"
 [ "$(head -c 2 "$tools/linuxdeploy-plugin-appimage.AppImage")" = "#!" ] || { echo "Tauri took another AppImage packer than the checked one." >&2; exit 1; }
 for appimage in target/release/bundle/appimage/*.AppImage; do
   if [ -f "$appimage" ]; then check_runtime_of "$appimage"; fi

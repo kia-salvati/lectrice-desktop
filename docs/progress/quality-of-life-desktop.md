@@ -481,6 +481,10 @@ with 0. Shown in the same container with the `.rpm` of round 16. `check-linux-pa
 **The second run** built and checked the files, and all six systems refused the AppImage. On Fedora the page's process crashed: no `libGLESv2.so.2`. On Ubuntu and Debian Lectrice ended at once: no CA certificates. Both are missing in bare
 containers only (`docs/linux-release.md`), so the test installs them now. Shown here with the same files in the same containers.
 
+**Found with the files of that run on a laptop:** the AppImage said that ffmpeg doesn't run. The test builds made on Fedora 44 didn't have this, because their libraries were the laptop's own. Links ("Newer versions on GitHub") go through `xdg-open` and
+`gio`, and the question about the firewall through `firewall-cmd`; both had the same illness. The cause and the cure are in `docs/linux-release.md`. The workflow asks for a working ffmpeg on all six systems now; with the old AppImage that
+fails on Fedora 44, with the new one it passes.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.

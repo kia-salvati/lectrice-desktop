@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tries the packages on the system it runs on: starts the AppImage with only what every desktop has, then installs the .deb or .rpm
-# with its own dependencies and starts that. It installs packages as root, so it runs only in a container.
+# with its own dependencies and starts that. At last both have to get on with the system's ffmpeg. It installs packages as root, so it
+# runs only in a container.
 # Usage: scripts/test-linux-packages.sh <folder with the packages>
 set -euo pipefail
 
@@ -19,11 +20,13 @@ if command -v apt-get >/dev/null; then
     libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libglx-mesa0 libegl-mesa0 libgmp10 libgpg-error0 libharfbuzz0b libpipewire-0.3-0 \
     libstdc++6 libwayland-client0 libx11-6 libx11-xcb1 libxcb1 zlib1g
   install_package() { apt-get install -qy --no-install-recommends "$folder"/*.deb; }
+  install_ffmpeg() { apt-get install -qy --no-install-recommends ffmpeg; }
 else
   dnf install -qy --setopt=install_weak_deps=False xorg-x11-server-Xvfb dbus-daemon dejavu-sans-fonts util-linux-core findutils alsa-lib expat \
     fontconfig freetype fribidi gmp harfbuzz libX11 libX11-xcb libcom_err libdrm libglvnd-egl libglvnd-gles libglvnd-glx libgpg-error libstdc++ \
     libwayland-client libxcb mesa-dri-drivers mesa-libEGL mesa-libGL mesa-libgbm pipewire-libs zlib-ng-compat
   install_package() { dnf install -qy --setopt=install_weak_deps=False "$folder"/*.rpm; }
+  install_ffmpeg() { dnf install -qy --setopt=install_weak_deps=False ffmpeg-free; }
 fi
 
 appimage=("$folder"/*.AppImage)
@@ -36,3 +39,7 @@ rm -rf "$work"
 install_package
 "$scripts/missing-libraries.sh" /usr/bin/lectrice /usr/bin/lectrice-pdf-worker /usr/lib/Lectrice/native
 "$scripts/smoke-test.sh" /usr/bin/lectrice
+
+# Lectrice looks at its start whether ffmpeg runs and can make an audiobook.
+install_ffmpeg
+for program in "${appimage[0]}" /usr/bin/lectrice; do MUST_LOG="Audio exporter ready" "$scripts/smoke-test.sh" "$program"; done

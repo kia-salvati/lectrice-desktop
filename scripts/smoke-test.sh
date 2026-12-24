@@ -2,6 +2,7 @@
 # Starts a Lectrice program on a virtual display with a home folder and session bus of its own, gives it an invented PDF,
 # and waits for the book in its library. That needs the window, the page, the core, the PDF worker and PDFium to work together.
 # Usage: scripts/smoke-test.sh <lectrice program or AppImage> [more arguments for it]
+# With MUST_LOG set, Lectrice's log must have that text, too.
 # With VIRTUAL_DISPLAY set (a DISPLAY or the full path of a Wayland socket) that one is used instead of starting Xvfb.
 set -euo pipefail
 
@@ -98,4 +99,5 @@ sleep "$STEADY_SECONDS"
 kill -0 "$app" 2>/dev/null || fail "Lectrice ended after the book was added"
 # Without its worker beside it, the app would load PDFium itself.
 grep -rqsF "$WORKER_IN_USE" "$XDG_DATA_HOME/$APP_ID/logs" || fail "the PDF worker wasn't used"
+[ -z "${MUST_LOG:-}" ] || grep -rqsF "$MUST_LOG" "$XDG_DATA_HOME/$APP_ID/logs" || fail "the log doesn't say: $MUST_LOG"
 echo "OK: the page and the PDF worker brought the book into the library after about $second s"

@@ -13,7 +13,7 @@ doesn't start on older systems; one on Ubuntu 22.04 runs from glibc 2.35 on. The
    (`scripts/check-linux-packages.sh`). Writes `SHA256SUMS` and keeps everything as the artifact `lectrice-linux-x64`.
 5. In clean Ubuntu 22.04 and 24.04, Debian 12 and 13, Fedora 43 and 44: starts the AppImage with only a desktop's basic libraries, then
    installs the `.deb` or `.rpm` and starts that (`scripts/test-linux-packages.sh`). Each start gets an invented PDF and passes when the
-   book is in the library, so the window, the page, the core, the PDF worker and PDFium all worked.
+   book is in the library, so the window, the page, the core, the PDF worker and PDFium all worked. Then the system's `ffmpeg` is installed and both start again: Lectrice must say in its log that it can make audiobooks.
 
 It runs on every version tag, and by hand under Actions → "Linux release files" → "Run workflow", which GitHub shows once the file is on `main`.
 
@@ -59,6 +59,10 @@ Read from the program of test round 14 and Ubuntu's package lists (2026-12-23).
 **What the AppImage takes from the system** beside the drivers: OpenGL ES (`libgles2`, on Fedora `libglvnd-gles`), which the web engine opens while it runs, and the CA certificates. Without the first no page appears, without the second
 Lectrice ends with a message. Bare containers have neither. The usual installations of GNOME, KDE, Xfce, LXDE, LXQt, Cinnamon and MATE on Ubuntu 22.04 and Debian 12 have both (asked `apt` on 2026-12-25); systems put together by hand
 may lack them. The web engine of the `.deb` and `.rpm` brings OpenGL ES along.
+
+**System programs inside the AppImage.** Its start program sets `LD_LIBRARY_PATH` (and more) to the AppImage's libraries, for every program that Lectrice starts, too. Built on Ubuntu 22.04 these are older than what a newer system's
+`ffmpeg` needs, so on Fedora no audiobook could be made. `scripts/appimage-system-program.sh` lies in the AppImage as `ffmpeg`, `xdg-open`, `gio` and `firewall-cmd`, takes those settings back and starts the system's program. **A new system
+program that the app starts needs its name in `build-release.sh`.** When `ffmpeg` isn't installed, the log says that it doesn't run, not that it isn't there.
 
 **The AppImage's web engine is older.** It carries Ubuntu 22.04's WebKitGTK, which Ubuntu last updated in January 2026; Ubuntu 24.04 has 2.52.6
 from November. Security fixes since then are missing. The `.deb` and `.rpm` use the system's engine, so the README recommends them.
