@@ -370,7 +370,8 @@ The causes and rules for the place, the full disk, the sound output and the card
 
 **D14-6, the window froze when the process that draws it died.** That is WebKitGTK's own process (`WebKitWebProcess`); ours goes on. Tauri tells of it on macOS only, but it hands out the web view, and WebKitGTK has a signal for it
 (`web-process-terminated`). `page_recovery.rs` loads the page again: its address names the book, and the place is saved at every sentence. Playback is paused then.
-- Three times within a minute; after that a dialog says what happened and to start Lectrice again. A page that dies at once would only keep the computer busy.
+- Three times in a row; after that a dialog says what happened and to start Lectrice again. A page that dies again and again would only keep the computer busy. The count starts anew only when a page has lived for five minutes: a book that needs
+  more memory than there is can take half a minute to die, each time (first it was three times within a minute, which such a page never reached).
 - A start of the page already ends the hold on sleep and lets go of an opened backup and files. Nothing else in the shell belongs to a page.
 - `webkit2gtk` (MIT) became a direct dependency at the version Tauri uses; nothing was downloaded.
 - **Windows: nothing changed.** WebView2 shows a page of its own then, which offers to load ours again (from its documentation, not seen).
@@ -387,6 +388,9 @@ The causes and rules for the place, the full disk, the sound output and the card
 | `WebKitWebProcess` killed while a book plays | frozen (test report) | the book is back at the sentence that played, paused; killed again and again, the dialog |
 
 Gates: 327 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
+
+**The AppImage's packer comes out of the checked `linuxdeploy` (2026-12-24).** Tried without network, with the programs of round 14: Tauri called the script that stands for the packer, and the AppImage holds the same files, byte for byte, as the one the separate packer
+made (but for the new license notices), and starts with the checked runtime. That AppImage was not started. Tauri's tools are in a folder of their own for each build now, so `~/.cache/tauri` stays as it is.
 
 ## Checks on a real Windows PC
 

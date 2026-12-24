@@ -19,12 +19,6 @@ APPRUN_URL=https://github.com/tauri-apps/binary-releases/releases/download/appru
 APPRUN_SHA256=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
 LINUXDEPLOY_URL=https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
 LINUXDEPLOY_SHA256=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
-# The newest numbered release (Tauri itself takes "continuous", which changes). GitHub has no digest for a file of that age: this
-# one is what several unrelated projects pinned for it (docs/linux-release.md).
-APPIMAGE_PLUGIN_URL=https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage
-APPIMAGE_PLUGIN_SHA256=992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3
-# An earlier "continuous" upload, no longer on GitHub: a copy checked back then is still good.
-APPIMAGE_PLUGIN_CACHED_SHA256=49d6a17160675a6bd1781699aae6bdf7692d98552e02a3671d2183d10547842e
 # What every AppImage starts with, so the first code that runs on another computer. A "continuous" build: a newer upload fails the
 # check, and the pin must be updated after checking the new digest. This one names commit fedfad5,
 # and is the one of the AppImages we built since v0.2.0. Its own checksum (`.digest_md5`) is still blank, the packer fills it in.
@@ -47,21 +41,19 @@ sha256_of() {
   sha256sum "$file" | cut -d' ' -f1
 }
 
-# Downloads `name` when missing; fails when the copy (cached or new) doesn't match its digest. A cached one may match `older_sha256`.
+# Downloads `name` when missing; fails when the copy (cached or new) doesn't match its digest.
 checked_tool() {
-  local name="$1" url="$2" sha256="$3" restore_magic="$4" older_sha256="${5:-}" path="$TAURI_TOOLS/$1" cached
+  local name="$1" url="$2" sha256="$3" restore_magic="$4" path="$TAURI_TOOLS/$1"
   if [ ! -f "$path" ]; then
     mkdir -p "$TAURI_TOOLS"
     curl -fsSL --proto '=https' -o "$work_dir/$name" "$url"
     [ "$(sha256_of "$work_dir/$name" no)" = "$sha256" ] || { echo "Downloaded $name doesn't match its SHA-256; not used." >&2; exit 1; }
     install -m 755 "$work_dir/$name" "$path"
   fi
-  cached="$(sha256_of "$path" "$restore_magic")"
-  [ "$cached" = "$sha256" ] || [ "$cached" = "$older_sha256" ] || { echo "$path doesn't match its SHA-256; delete it and run again." >&2; exit 1; }
+  [ "$(sha256_of "$path" "$restore_magic")" = "$sha256" ] || { echo "$path doesn't match its SHA-256; delete it and run again." >&2; exit 1; }
 }
 checked_tool AppRun-x86_64 "$APPRUN_URL" "$APPRUN_SHA256" no
 checked_tool linuxdeploy-07333c6-x86_64.AppImage "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256" yes
-checked_tool linuxdeploy-plugin-appimage.AppImage "$APPIMAGE_PLUGIN_URL" "$APPIMAGE_PLUGIN_SHA256" no "$APPIMAGE_PLUGIN_CACHED_SHA256"
 checked_tool type2-runtime-x86_64 "$APPIMAGE_RUNTIME_URL" "$APPIMAGE_RUNTIME_SHA256" no
 # Without this the packer downloads one itself and doesn't check it.
 export LDAI_RUNTIME_FILE="$TAURI_TOOLS/type2-runtime-x86_64"
@@ -74,11 +66,22 @@ check_runtime_of() {
   [ "$(sha256_of "$start" no)" = "$APPIMAGE_RUNTIME_SHA256" ] || { echo "$1 starts with another runtime than the checked one; don't use it." >&2; exit 1; }
 }
 
+# Tauri gets a folder of checked tools for this build only. It would download the program that packs the AppImage by itself; the same one is
+# inside the checked linuxdeploy, and a small script at the name Tauri looks for calls that.
+(cd "$work_dir" && "$TAURI_TOOLS/linuxdeploy-07333c6-x86_64.AppImage" --appimage-extract >/dev/null)
+linuxdeploy_dir="$work_dir/squashfs-root"
+packer="$linuxdeploy_dir/plugins/linuxdeploy-plugin-appimage/usr/bin/linuxdeploy-plugin-appimage"
+[ -x "$packer" ] || { echo "linuxdeploy has no $packer inside." >&2; exit 1; }
+tools="$work_dir/cache/tauri"
+mkdir -p "$tools"
+cp "$TAURI_TOOLS/AppRun-x86_64" "$TAURI_TOOLS/linuxdeploy-07333c6-x86_64.AppImage" "$tools/"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$packer" >"$tools/linuxdeploy-plugin-appimage.AppImage"
+chmod +x "$tools/linuxdeploy-plugin-appimage.AppImage"
+
 # Tauri's GStreamer plugin needs `patchelf`. Without a system one, the copy inside the checked linuxdeploy is used.
 if ! command -v patchelf >/dev/null; then
-  (cd "$work_dir" && "$TAURI_TOOLS/linuxdeploy-07333c6-x86_64.AppImage" --appimage-extract usr/bin/patchelf >/dev/null)
   mkdir -p "$work_dir/bin"
-  mv "$work_dir/squashfs-root/usr/bin/patchelf" "$work_dir/bin/"
+  cp "$linuxdeploy_dir/usr/bin/patchelf" "$work_dir/bin/"
   export PATH="$work_dir/bin:$PATH"
 fi
 
@@ -112,7 +115,8 @@ install -m 755 target/release/lectrice-pdf-worker "src-tauri/binaries/lectrice-p
 CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --no-bundle --config src-tauri/tauri.worker.conf.json -- --locked
 node scripts/linux-needs.mjs depends src-tauri/tauri.linux.conf.json \
   target/release/lectrice target/release/lectrice-pdf-worker native/lib/linux-x64/libpdfium.so >"$work_dir/depends.json"
-cargo tauri bundle --config src-tauri/tauri.worker.conf.json --config "$work_dir/depends.json" "$@"
+XDG_CACHE_HOME="$work_dir/cache" cargo tauri bundle --config src-tauri/tauri.worker.conf.json --config "$work_dir/depends.json" "$@"
+[ "$(head -c 2 "$tools/linuxdeploy-plugin-appimage.AppImage")" = "#!" ] || { echo "Tauri took another AppImage packer than the checked one." >&2; exit 1; }
 for appimage in target/release/bundle/appimage/*.AppImage; do
   if [ -f "$appimage" ]; then check_runtime_of "$appimage"; fi
 done
