@@ -471,6 +471,7 @@ the runs above, which was built before the last commits (documents and a test).
   the note in the log.
 - The large book and at once a small one opened from outside, 13 times: no freeze. Round 15 froze three of three times.
 - Another 15 minutes of listening, while other builds ran on the computer: 141 sentences, every one whole, at most 710 ms between two.
+- **The Windows installer** has the same 54 files as that of round 15; only the app and the PDF worker are others. It was not run.
 
 ## Checks on a real Windows PC
 
