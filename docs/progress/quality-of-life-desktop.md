@@ -438,7 +438,7 @@ was called by hand on a script that Tauri had written in round 12. That script w
 **The cause** is in WebKitGTK and was shown there without Lectrice: a clip that is taken away *or replaced* while it is being opened can lock the page's process for good. The numbers, the page's new rule (a clip is changed only when it is
 open) and what depends on it are in the main repo, `docs/progress/quality-of-life-page.md`.
 
-**Run in the real window**, with the 1,032-page book, the same random numbers for both, and other programs keeping the computer busy. "Froze" is counted only with the known two stacks in the frozen process.
+**Run in the real window**, with the 1,032-page book, the same script for both, and other programs keeping the computer busy. Each of the 11 freezes had the known two stacks; of the 10, the first was looked at, the others gave no answer for 17 s.
 
 | | AppImage of round 15 | Now |
 |---|---|---|
@@ -448,7 +448,7 @@ open) and what depends on it are in the main repo, `docs/progress/quality-of-lif
 | 20 times: open the book, close the window 0 to 3 s later | its process is gone after at most 6.9 s | 6.7 s |
 | Media keys and the system's media display, 15 steps | | the same answers |
 | Sound server stands still for 15 s while a book plays | the page stands still with it, and can be used again when it is back | the same |
-| Listening for 15 minutes, both at the same time: 145 sentences each, every one whole | from the end of a clip to the start of the next one 280 ms in the middle, 95 % under 470 ms | 240 ms, 95 % under 400 ms, longest 500 ms |
+| Listening for 15 minutes, both at the same time, 145 sentences each | from the end of a clip to the start of the next one 280 ms in the middle, 95 % under 470 ms | 240 ms, 95 % under 400 ms, longest 500 ms, every sentence whole |
 | Memory of the page before and after the 15 minutes | 448 → 471 MB | 450 → 471 MB |
 
 **A page that hangs is loaded again, too** (`page_recovery.rs`). Until now only a process that *ended* was noticed, and one that waits for itself doesn't end. WebKitGTK tells when its page has not answered a key, a wheel or the mouse for
@@ -463,6 +463,14 @@ be enough for a long burst, and waiting until the typing has come to rest is mor
 **Not seen:** Windows (another engine; the page's rule is the same there and was tried in Chrome), and a real desktop with real sound.
 
 Gates: 331 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
+
+## Test builds of round 16, the release candidate (2026-12-24)
+AppImage, deb, rpm and Windows installer from this worktree and `lectrice-core-features` (core at `7992e33`), made as in round 15 and without network. The app and the PDF worker in the AppImage are the same, byte for byte, as in the one of
+the runs above, which was built before the last commits (documents and a test).
+- **Smoke test of the AppImage:** the 1,032-page book opens in an empty library (18.6 s) and plays; a note is written, saved, found, and still there after a restart; "About" says 0.3.0; an export of 242 s of sound is done after 67 s; nothing of
+  the note in the log.
+- The large book and at once a small one opened from outside, 13 times: no freeze. Round 15 froze three of three times.
+- Another 15 minutes of listening, while other builds ran on the computer: 141 sentences, every one whole, at most 710 ms between two.
 
 ## Checks on a real Windows PC
 
@@ -498,3 +506,4 @@ Please go through these in order. For each one: what to do, and what should happ
 17. Open a book. "Library" stands at the top left and a gear at the top right, also while it plays and scrolls. Press both.
 18. While a sentence is read, press the small sign at its right: it is filled. Press it again: a card opens. Write a note and close the Lectrice window at once, without "Done". Start Lectrice again: the whole note is there.
 19. Write in a note, right-click beside the card and choose "Reload" ("Refresh"). The note is there afterwards. The same with "Back".
+20. Open your longest book and press "Library" at once, ten times. Then play it and hold the right arrow key for a few seconds. The window answers all the time, nothing is heard after "Library", and the sentences follow each other without a break.
