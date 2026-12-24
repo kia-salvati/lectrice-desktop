@@ -478,6 +478,9 @@ It built everything and ended without a word in "Check the packages". Ubuntu 22.
 with 0. Shown in the same container with the `.rpm` of round 16. `check-linux-packages.sh` compares the unpacked files with the checksums in the `.rpm` now, which says more than that answer did.
 `build-windows.sh` builds with `--locked`, like the Linux script.
 
+**The second run** built and checked the files, and all six systems refused the AppImage. On Fedora the page's process crashed: no `libGLESv2.so.2`. On Ubuntu and Debian Lectrice ended at once: no CA certificates. Both are missing in bare
+containers only (`docs/linux-release.md`), so the test installs them now. Shown here with the same files in the same containers.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.

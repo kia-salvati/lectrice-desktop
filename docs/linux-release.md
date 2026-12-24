@@ -56,6 +56,10 @@ Read from the program of test round 14 and Ubuntu's package lists (2026-12-23).
 | sherpa-onnx, onnxruntime | glibc 2.16, libstdc++ of GCC 11 | glibc 2.35, libstdc++ of GCC 12 |
 | PDFium | glibc 2.16, no libstdc++ | |
 
+**What the AppImage takes from the system** beside the drivers: OpenGL ES (`libgles2`, on Fedora `libglvnd-gles`), which the web engine opens while it runs, and the CA certificates. Without the first no page appears, without the second
+Lectrice ends with a message. Bare containers have neither. The usual installations of GNOME, KDE, Xfce, LXDE, LXQt, Cinnamon and MATE on Ubuntu 22.04 and Debian 12 have both (asked `apt` on 2026-12-25); systems put together by hand
+may lack them. The web engine of the `.deb` and `.rpm` brings OpenGL ES along.
+
 **The AppImage's web engine is older.** It carries Ubuntu 22.04's WebKitGTK, which Ubuntu last updated in January 2026; Ubuntu 24.04 has 2.52.6
 from November. Security fixes since then are missing. The `.deb` and `.rpm` use the system's engine, so the README recommends them.
 
