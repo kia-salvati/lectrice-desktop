@@ -12,7 +12,7 @@ Uses the core and page 0.5.0.
 - **Pictures and footnotes** of a book are kept, at their place.
 - **Find** for words, bookmarks and chapters; **bookmarks**; the **original page** of the PDF; **Back** after a jump.
 - **Sleep timer,** speeds in steps of 0.05, seven text sizes, a light, dark or system theme, and more keys. The voice and the speed picked last are used for every book.
-- **Backup** of places, bookmarks, book names and settings, also between computer and phone.
+- **Backup** of places, bookmarks with their notes, book names and settings, also between computer and phone.
 - **Open with Lectrice** in the file manager, one or many PDFs at once, also while Lectrice runs. Lectrice never makes itself the default.
 - **Stays awake** while an export runs or a book plays, as long as the computer is plugged in. A switch turns off the part for listening.
 - A **notification** when an audiobook is ready and another window is in front.
@@ -37,8 +37,10 @@ Uses the core and page 0.5.0.
 - The log no longer has the name of your home folder.
 
 ### From the test on a real Windows PC
-<!-- TO FILL IN before the release: the way back to the library, the Settings button, bookmarking the sentence that is read, notes on bookmarks, exports that wait
-behind other books, chapter titles cut in two. -->
+<!-- TO FILL IN before the release: exports that wait behind other books, chapter titles cut in two. -->
+- **"Library" at the top left and Settings at the top right** of every open book, always there.
+- **A bookmark sign beside the sentence that is read.** One press saves the sentence, another one opens a card for a **note**. Notes are found by "Find" and are in the backup.
+- Closing the window while a note is being written saves it first.
 
 ### Safety
 - Stricter checks of PDFs, backups, files opened from outside and the link to the phone. Please update the phone app, too.

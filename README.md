@@ -11,7 +11,7 @@ Status: beta (v0.3.0, core v0.5.0). Installers are on the [releases page](https:
 - **Reads aloud** in 28 English voices from 0.75× to 2×, with a sleep timer. The computer stays awake while you listen, if it is plugged in.
 - **Chapters, search, bookmarks,** and any page as the PDF shows it.
 - **Audiobooks:** a whole book as one M4B file with chapters.
-- **Backup** of places, bookmarks and settings, also to and from the Android app.
+- **Backup** of places, bookmarks with their notes, and settings, also to and from the Android app. The file shows which books you read, and your notes.
 - **Helps your phone:** pair [Lectrice for Android](https://github.com/kia-salvati/lectrice-android), and the computer makes its speech, inside your own Wi-Fi. Off until you turn it on.
 
 Three voice models to choose from: Fast (about 111 MB, recommended), Small (about 111 MB) and Full quality (about 326 MB).
