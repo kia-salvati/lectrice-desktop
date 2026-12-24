@@ -473,6 +473,11 @@ the runs above, which was built before the last commits (documents and a test).
 - Another 15 minutes of listening, while other builds ran on the computer: 141 sentences, every one whole, at most 710 ms between two.
 - **The Windows installer** has the same 54 files as that of round 15; only the app and the PDF worker are others. It was not run.
 
+## The first run of the workflow (2026-12-25)
+It built everything and ended without a word in "Check the packages". Ubuntu 22.04's `rpm2cpio` (4.17) unpacks all 53 files of a Tauri `.rpm`, but ends with 1, because Tauri doesn't note the size of the content in it; Fedora's ends
+with 0. Shown in the same container with the `.rpm` of round 16. `check-linux-packages.sh` compares the unpacked files with the checksums in the `.rpm` now, which says more than that answer did.
+`build-windows.sh` builds with `--locked`, like the Linux script.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.

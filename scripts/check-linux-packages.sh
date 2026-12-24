@@ -24,7 +24,12 @@ appimage="$(only .AppImage)"
 mkdir "$work/deb" "$work/deb-control" "$work/rpm" "$work/appimage"
 ar p "$deb" data.tar.gz | tar -xz -C "$work/deb"
 ar p "$deb" control.tar.gz | tar -xz -C "$work/deb-control"
-rpm2cpio "$rpm" | (cd "$work/rpm" && cpio -idm --quiet)
+# Ubuntu 22.04's rpm2cpio ends with 1 for every .rpm of Tauri: the size of the content isn't noted in them. So its answer doesn't count;
+# what came out is compared with the .rpm's own checksums.
+rpm2cpio "$rpm" >"$work/rpm.cpio" || true
+(cd "$work/rpm" && cpio -idm --quiet <"$work/rpm.cpio")
+rpm -qp --queryformat '[%{FILEDIGESTS}  .%{FILENAMES}\n]' "$rpm" 2>/dev/null | grep -E '^[0-9a-f]{64}  ' >"$work/rpm.sha256"
+(cd "$work/rpm" && sha256sum --check --quiet --strict "$work/rpm.sha256") || wrong "the .rpm's content doesn't match its checksums"
 chmod +x "$appimage"
 (cd "$work/appimage" && "$appimage" --appimage-extract >/dev/null)
 

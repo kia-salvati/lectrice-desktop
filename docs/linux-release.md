@@ -9,7 +9,7 @@ doesn't start on older systems; one on Ubuntu 22.04 runs from glibc 2.35 on. The
    (`scripts/check-release-pins.sh`).
 3. Builds the PDF worker, the app and the packages (`scripts/build-release.sh`, `--locked`). The script measures which glibc the programs
    need and writes it into the `.deb` and `.rpm`.
-4. Looks into the packages: nothing may need more than glibc 2.35, and the PDF worker must be of the app's version
+4. Looks into the packages: nothing may need more than glibc 2.35, the PDF worker must be of the app's version, and the files in the `.rpm` must match its checksums
    (`scripts/check-linux-packages.sh`). Writes `SHA256SUMS` and keeps everything as the artifact `lectrice-linux-x64`.
 5. In clean Ubuntu 22.04 and 24.04, Debian 12 and 13, Fedora 43 and 44: starts the AppImage with only a desktop's basic libraries, then
    installs the `.deb` or `.rpm` and starts that (`scripts/test-linux-packages.sh`). Each start gets an invented PDF and passes when the
