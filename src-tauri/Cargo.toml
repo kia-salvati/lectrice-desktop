@@ -26,7 +26,16 @@ tower = { version = "=0.5.3", features = ["util"] }
 http-body-util = "=0.1.5"
 tokio = { workspace = true, features = ["sync"] }
 serde.workspace = true
+serde_json.workspace = true
+# Today's date where the user is, for a backup's name. The version the core uses.
+chrono = { version = "=0.4.45", default-features = false, features = ["clock"] }
 lectrice-link.workspace = true
+
+# To hand the window a notification's activation token, and for the colours of what GTK draws. The version Tauri uses.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "=0.18.2"
+# To notice that the process which draws the page ended or hangs. The version Tauri uses.
+webkit2gtk = { version = "=2.0.2", features = ["v2_34"] }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.3", features = [] }
@@ -34,7 +43,6 @@ tauri-build = { version = "=2.7.3", features = [] }
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
-serde_json.workspace = true
 # The phone's side of the link, for the helper's end-to-end tests over loopback.
 lectrice-link = { workspace = true, features = ["client", "testing"] }
 tracing-subscriber.workspace = true

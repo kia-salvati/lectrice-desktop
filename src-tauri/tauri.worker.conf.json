@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/lectrice-pdf-worker"]
+  }
+}

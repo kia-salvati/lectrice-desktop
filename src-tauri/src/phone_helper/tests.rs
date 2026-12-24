@@ -8,7 +8,6 @@ use std::sync::{Condvar, Mutex, OnceLock};
 
 use lectrice_app::speech::{SpeechPriority, SynthesisGate};
 use lectrice_desktop_infra::CpuGateTurns;
-use lectrice_desktop_infra::platform::helper::SleepHold;
 use lectrice_domain::{Audio, SpeechEngine, SpeechRequest, Voice, VoiceId};
 use lectrice_infra::SystemClock;
 use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
@@ -18,6 +17,7 @@ use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make
 use tempfile::TempDir;
 
 use super::*;
+use crate::test_support::FakeSleep;
 
 const ENGINE_ID: &str = "kokoro-v1.0-lectrice-fast-v1";
 const MISSING_ENGINE_ID: &str = "kokoro-v1.0";
@@ -33,6 +33,10 @@ const PHONE_NAME: &str = "Test phone";
 const SENTENCE_MARK: &str = "garden path";
 const OWN_MARK: &str = "OWN";
 const WAIT: Duration = Duration::from_secs(10);
+/// The helper lets 16 MB of unread answers wait, each counted as at least 128 bytes.
+const UNREAD_ANSWERS: u64 = 16 * 1024 * 1024 / 128;
+/// How long sending that many pings may take. An unoptimized build needs about 9 s on an idle computer.
+const FLOOD_WAIT: Duration = Duration::from_secs(90);
 
 fn sentence(item_id: u32) -> String {
     format!("Sentence number {item_id} is about a small {SENTENCE_MARK}.")
@@ -203,26 +207,6 @@ struct OpenFirewall;
 impl FirewallCheck for OpenFirewall {
     fn check(&self, _port: u16, _interface: &str, _first_listen: bool) -> Option<FirewallNotice> {
         None
-    }
-}
-
-#[derive(Default)]
-struct FakeSleep {
-    held: Arc<AtomicUsize>,
-}
-
-struct Held(Arc<AtomicUsize>);
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-impl SleepInhibitor for FakeSleep {
-    fn hold(&self) -> AppResult<SleepHold> {
-        self.held.fetch_add(1, Ordering::SeqCst);
-        Ok(SleepHold::new(Held(self.held.clone())))
     }
 }
 
@@ -430,7 +414,7 @@ fn a_paired_phone_gets_all_100_clips() {
     }
     clips.sort_unstable();
     assert_eq!(clips, (1..=100).collect::<Vec<_>>());
-    assert_eq!(desk.sleep.held.load(Ordering::SeqCst), 1, "idle sleep held while making");
+    assert_eq!(desk.sleep.held(), 1, "idle sleep held while making");
     assert!(wait_until(|| !desk.helper.holds_sleep()), "and let go after the queue emptied");
 
     session.close(ByeReason::Idle);
@@ -441,6 +425,30 @@ fn a_paired_phone_gets_all_100_clips() {
     assert!(*desk.sink.0.lock().unwrap() > 0, "the window was told");
     desk.helper.quit();
     assert_logs_are_clean(Some(&code));
+}
+
+#[test]
+fn a_desktop_that_hangs_holds_up_neither_a_phones_sentence_nor_the_status_nor_quitting() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let session = phone.open_session(address);
+    let hangs = desk.sleep.answers.lock().unwrap();
+
+    make(&session, 1, [1]);
+    let clip = (0..10).find_map(|_| match session.next_event(WAIT) {
+        Some(ClientEvent::Clip { item_id, .. }) => Some(item_id),
+        _ => None,
+    });
+
+    assert_eq!(clip, Some(1));
+    assert!(wait_until(|| desk.sleep.asked() == 1));
+    let started = Instant::now();
+    assert_eq!(desk.helper.status().phones.len(), 1);
+    desk.helper.quit();
+    assert!(started.elapsed() < WAIT);
+    drop(hangs);
+    assert!(wait_until(|| desk.sleep.held() == 0 && !desk.helper.holds_sleep()), "a hold that comes too late is given back");
 }
 
 #[test]
@@ -615,8 +623,8 @@ fn a_missing_model_and_an_older_computer_show_in_the_status() {
     assert!(wait_until(|| desk.helper.status().model_request.is_some()));
     let request = desk.helper.status().model_request.unwrap();
     assert_eq!(
-        (request.bundle_id.as_str(), request.display_name.as_str(), request.download_bytes, request.phone_name.as_str()),
-        (MISSING_BUNDLE_ID, "Full quality", 349_906_910, PHONE_NAME)
+        (request.bundle_id.as_str(), request.display_name.as_str(), request.model_name.as_str(), request.download_bytes, request.phone_name.as_str()),
+        (MISSING_BUNDLE_ID, "Full quality", "Kokoro 82M v1.0", 349_906_910, PHONE_NAME)
     );
     desk.helper.dismiss_model_request();
     let _ = session.open(open_request(MISSING_ENGINE_ID, REVISION), WAIT);
@@ -735,13 +743,14 @@ fn a_paired_phone_that_floods_and_never_reads_is_dropped_and_the_desktop_keeps_w
 
     let started = Instant::now();
     let mut sent = 0u64;
-    while desk.helper.has_active_session() && started.elapsed() < WAIT {
+    while desk.helper.has_active_session() && started.elapsed() < FLOOD_WAIT {
         if raw.send(&ClientMessage::Ping { t_ms: sent }).is_err() {
             break;
         }
         sent += 1;
     }
     assert!(wait_until(|| !desk.helper.has_active_session()), "the session ended after {sent} unread pongs");
+    assert!(sent > UNREAD_ANSWERS, "{sent} pings: something ended the session before the limit did");
     assert_eq!(desk.helper.status().phones[0].state, PhoneState::Offline);
 
     // The desktop's own speech still gets its turn, and the same phone can come back and get clips.

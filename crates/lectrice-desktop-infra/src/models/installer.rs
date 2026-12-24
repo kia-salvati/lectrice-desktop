@@ -1,15 +1,16 @@
 //! Gets a voice-model bundle onto disk: download (resumable, checked), or import from an archive or a folder; one job
 //! at a time, on its own thread. The state machine mirrors Android's.
 //!
-//! `Starting → Downloading ⇄ Paused`, `Downloading → WaitingForNetwork → Downloading` (network errors, backoff),
-//! `Downloading (retrying) → Failed` (damaged twice), `→ NoSpace`, then `Checking → Unpacking → Idle` with the bundle
-//! installed. Engine loading is the shell's part ([`InstallObserver::installed`]).
+//! `Starting → Downloading ⇄ Paused`, `Downloading → WaitingForNetwork → Downloading` (network errors, backoff) or
+//! `→ Failed` (too many tries without a new byte; the bytes are kept), `Downloading (retrying) → Failed` (damaged
+//! twice), `→ NoSpace`, then `Checking → Unpacking → Idle` with the bundle installed. Engine loading is the shell's part ([`InstallObserver::installed`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use lectrice_domain::{AppError, AppResult, ErrorName};
+use serde::Serialize;
 use tracing::{info, warn};
 
 use super::files::copy_kept_files;
@@ -19,7 +20,7 @@ use super::space::FreeSpace;
 use super::store::{BundleStore, InstallSource};
 use super::unpack::unpack_archive;
 use super::{download, import};
-use crate::fs_util::{BYTES_PER_MB, elapsed_ms};
+use crate::fs_util::{BYTES_PER_MB, elapsed_ms, os_error_code};
 
 const SERVICE: &str = "model_installer";
 const THREAD_NAME: &str = "model-installer";
@@ -52,6 +53,7 @@ pub enum InstallState {
         bytes_done: u64,
         bytes_total: u64,
         retry_in_seconds: u64,
+        reason: WaitReason,
     },
     /// Hashing an archive, or finding out which bundle an import is.
     Checking {
@@ -67,6 +69,7 @@ pub enum InstallState {
     Failed {
         bundle_id: Option<String>,
         source: InstallSource,
+        step: InstallStep,
         error: ErrorName,
     },
     NoSpace {
@@ -74,6 +77,10 @@ pub enum InstallState {
         source: InstallSource,
         needed_bytes: u64,
         free_bytes: u64,
+    },
+    /// An import of a model that is installed already: nothing was changed.
+    AlreadyInstalled {
+        bundle_id: String,
     },
 }
 
@@ -87,7 +94,8 @@ impl InstallState {
             | Self::Paused { bundle_id, .. }
             | Self::WaitingForNetwork { bundle_id, .. }
             | Self::Unpacking { bundle_id, .. }
-            | Self::NoSpace { bundle_id, .. } => Some(bundle_id.as_str()),
+            | Self::NoSpace { bundle_id, .. }
+            | Self::AlreadyInstalled { bundle_id } => Some(bundle_id.as_str()),
             Self::Checking { bundle_id, .. } | Self::Failed { bundle_id, .. } => bundle_id.as_deref(),
         };
         named == Some(bundle_id)
@@ -96,6 +104,10 @@ impl InstallState {
     /// The download is running (not paused): it can be paused or cancelled.
     fn is_transfer(&self) -> bool {
         matches!(self, Self::Starting { .. } | Self::Downloading { .. } | Self::WaitingForNetwork { .. })
+    }
+
+    fn is_refused_import(&self) -> bool {
+        matches!(self, Self::Failed { source: InstallSource::Import, .. } | Self::NoSpace { source: InstallSource::Import, .. } | Self::AlreadyInstalled { .. })
     }
 
     /// The bundle whose partial download this state is about.
@@ -122,6 +134,37 @@ impl InstallState {
     }
 }
 
+/// The part of an install that failed, so the page can name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InstallStep {
+    /// The server has no such file or refuses it (4xx); another try isn't likely to help.
+    Request,
+    /// The server answered every try with an error that may pass (5xx).
+    Download,
+    /// The connection failed on every try. What was loaded is kept, and another try goes on from there.
+    Connection,
+    /// The archive or folder isn't (exactly) a known model.
+    Check,
+    Unpack,
+    /// Moving the unpacked files into place.
+    Install,
+}
+
+/// Why a download waits before it tries again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WaitReason {
+    /// No connection could be made.
+    Unreachable,
+    /// Connected, but nothing came any more.
+    Stalled,
+    /// The connection ended too early.
+    Cut,
+    /// The server answered with an error that may pass.
+    Server,
+}
+
 /// Told about every change, so the shell can show it and load the engine.
 pub trait InstallObserver: Send + Sync {
     /// Called with the installer's lock held, so states arrive in order: don't call back into the installer here.
@@ -136,8 +179,8 @@ pub struct InstallerSettings {
     pub space_margin_bytes: u64,
     pub first_retry_delay: Duration,
     pub max_retry_delay: Duration,
-    /// 5xx answers are retried like network errors this many times.
-    pub transient_status_retries: u32,
+    /// The download ends after this many tries in a row that brought no new byte.
+    pub tries_without_progress: u32,
     pub progress_interval: Duration,
     pub speed_window: Duration,
     /// Speed and time left only after this much data, so the first numbers aren't wild.
@@ -145,13 +188,13 @@ pub struct InstallerSettings {
 }
 
 impl Default for InstallerSettings {
-    /// The same limits as the Android app's installer.
+    /// The same limits as the Android app's installer: a minute and a half of waiting in all.
     fn default() -> Self {
         Self {
             space_margin_bytes: 200 * BYTES_PER_MB,
-            first_retry_delay: Duration::from_secs(30),
-            max_retry_delay: Duration::from_secs(5 * 60),
-            transient_status_retries: 3,
+            first_retry_delay: Duration::from_secs(1),
+            max_retry_delay: Duration::from_secs(30),
+            tries_without_progress: 8,
             progress_interval: Duration::from_millis(250),
             speed_window: Duration::from_secs(5),
             estimate_after: Duration::from_secs(3),
@@ -197,6 +240,8 @@ pub(super) enum Outcome {
 
 pub(super) enum Wait {
     Elapsed,
+    /// The user pressed "Try now".
+    TryNow,
     Stop,
 }
 
@@ -219,15 +264,8 @@ impl ModelInstaller {
     /// Removes what a crash left behind; a partial download found on disk shows as paused.
     pub fn new(deps: InstallerDeps) -> AppResult<Self> {
         let InstallerDeps { manifest, store, source, space, observer, settings } = deps;
-        let removed = store.clean_up(&manifest)?;
-        let state = manifest
-            .bundles
-            .iter()
-            .find_map(|bundle| {
-                let bytes_done = store.partial_bytes(&bundle.id);
-                (bytes_done > 0).then(|| InstallState::Paused { bundle_id: bundle.id.clone(), bytes_done, bytes_total: bundle.archive_bytes })
-            })
-            .unwrap_or(InstallState::Idle);
+        let removed = store.clean_up(&manifest);
+        let state = resting_state(&manifest, &store);
         info!(service = SERVICE, removed_leftovers = removed, state = ?state, "Model installer ready");
         let control = Mutex::new(Control { state, job: None });
         Ok(Self { shared: Arc::new(Shared { manifest, store, source, settings, space, observer, control, wake: Condvar::new() }) })
@@ -284,9 +322,25 @@ impl ModelInstaller {
         info!(service = SERVICE, bundle_id, bytes_done, "Model download paused");
     }
 
-    /// Stops the download and deletes its partial file. Does nothing unless the state is about a download.
+    /// Stops the download and deletes its partial file. After a refused import it only clears the refusal, and a
+    /// download paused before it shows again. A running import stops at its next check: nothing is installed, unless
+    /// it was already done.
     pub fn cancel(&self) -> AppResult<()> {
         let mut control = self.shared.lock();
+        if control.job.is_none() && control.state.is_refused_import() {
+            self.shared.set_state(&mut control, resting_state(&self.shared.manifest, &self.shared.store));
+            info!(service = SERVICE, "Refused model import dismissed");
+            return Ok(());
+        }
+        if let Some(job) = control.job.as_mut().filter(|job| job.download.is_none()) {
+            job.request = Request::Cancel;
+            let resting = resting_state(&self.shared.manifest, &self.shared.store);
+            self.shared.set_state(&mut control, resting);
+            drop(control);
+            self.shared.wake.notify_all();
+            info!(service = SERVICE, "Model import cancelled");
+            return Ok(());
+        }
         let Some(bundle_id) = control.state.download_bundle().map(str::to_string) else { return Ok(()) };
         match control.job.as_mut() {
             Some(job) => job.request = Request::Cancel,
@@ -349,17 +403,23 @@ impl Shared {
         self.lock().job.as_ref().is_some_and(|job| job.request != Request::Run)
     }
 
-    /// Waits out a retry delay; a pause, cancel or "try now" ends it early.
-    pub fn wait_retry(&self, delay: Duration) -> Wait {
+    /// Shows `waiting` and waits out the retry delay; a pause, cancel or "try now" ends it early. One lock for both, so
+    /// a "try now" pressed as soon as the wait shows isn't lost.
+    pub fn wait_retry(&self, waiting: InstallState, delay: Duration) -> Wait {
         let mut control = self.lock();
-        if let Some(job) = control.job.as_mut() {
+        if let Some(job) = control.job.as_mut().filter(|job| job.request == Request::Run) {
             job.retry_now = false;
+            self.set_state(&mut control, waiting);
         }
         let (control, _) = self
             .wake
             .wait_timeout_while(control, delay, |control| control.job.as_ref().is_some_and(|job| job.request == Request::Run && !job.retry_now))
             .unwrap_or_else(PoisonError::into_inner);
-        if control.job.as_ref().is_some_and(|job| job.request == Request::Run) { Wait::Elapsed } else { Wait::Stop }
+        match control.job.as_ref().filter(|job| job.request == Request::Run) {
+            Some(job) if job.retry_now => Wait::TryNow,
+            Some(_) => Wait::Elapsed,
+            None => Wait::Stop,
+        }
     }
 
     /// `NoSpace` when the models folder's drive has less than `needed_bytes` free.
@@ -383,8 +443,8 @@ impl Shared {
     }
 
     /// A failure as a state; a full disk becomes `NoSpace` with the numbers measured now.
-    pub fn failed(&self, bundle: &Bundle, source: InstallSource, error: &AppError) -> InstallState {
-        warn!(service = SERVICE, bundle_id = %bundle.id, source = ?source, error = %error, "Model install failed");
+    pub fn failed(&self, bundle: &Bundle, source: InstallSource, step: InstallStep, error: &AppError) -> InstallState {
+        warn!(service = SERVICE, bundle_id = %bundle.id, source = ?source, step = ?step, os_error = os_error_code(error), error = %error, "Model install failed");
         if error.primary() == ErrorName::StorageFull {
             let archive_left = match source {
                 InstallSource::Download => bundle.archive_bytes.saturating_sub(self.store.partial_bytes(&bundle.id)),
@@ -395,17 +455,21 @@ impl Shared {
                 return no_space;
             }
         }
-        InstallState::Failed { bundle_id: Some(bundle.id.clone()), source, error: error.primary() }
+        InstallState::Failed { bundle_id: Some(bundle.id.clone()), source, step, error: error.primary() }
     }
 
     /// Unpacks a checked archive and installs it.
     pub fn install_archive(&self, bundle: &Bundle, archive: &Path, source: InstallSource) -> InstallState {
         self.publish(InstallState::Unpacking { bundle_id: bundle.id.clone(), source });
         let started = Instant::now();
-        let unpacked = self.store.begin_unpack(&bundle.id).and_then(|target| unpack_archive(archive, &self.manifest, bundle, &target));
+        let unpacked =
+            self.store.begin_unpack(&bundle.id).and_then(|target| unpack_archive(archive, &self.manifest, bundle, &target, &|| self.stop_requested()));
         match unpacked {
-            Ok(bytes) => self.commit(bundle, source, bytes, started),
-            Err(error) => self.discard(bundle, source, &error),
+            Ok(bytes) => {
+                info!(service = SERVICE, bundle_id = %bundle.id, bytes, unpack_ms = elapsed_ms(started), "Model archive unpacked");
+                self.commit(bundle, source, bytes, started)
+            }
+            Err(error) => self.discard(bundle, source, InstallStep::Unpack, &error),
         }
     }
 
@@ -414,35 +478,44 @@ impl Shared {
         self.publish(InstallState::Unpacking { bundle_id: bundle.id.clone(), source: InstallSource::Import });
         let started = Instant::now();
         let target = self.store.begin_unpack(&bundle.id)?;
-        let copied = copy_kept_files(folder, &self.manifest, bundle, &target).and_then(|copied| {
+        let copied = copy_kept_files(folder, &self.manifest, bundle, &target, &|| self.stop_requested()).and_then(|copied| {
             if copied.digest == bundle.files_sha256 {
                 return Ok(copied.bytes);
             }
             Err(AppError::new(ErrorName::ModelChecksumMismatch).with_detail(format!("the folder's files don't match bundle {}", bundle.id)))
         });
         match copied {
+            Ok(_) if self.store.installed(bundle).is_some() => {
+                if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
+                    warn!(service = SERVICE, bundle_id = %bundle.id, error = %cleanup, "Cannot remove the unpack folder");
+                }
+                Ok(import::already_installed(bundle))
+            }
             Ok(bytes) => Ok(self.commit(bundle, InstallSource::Import, bytes, started)),
             Err(error) => {
-                self.store.discard_unpack(&bundle.id)?;
+                if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
+                    warn!(service = SERVICE, bundle_id = %bundle.id, error = %cleanup, "Cannot remove the unpack folder");
+                }
                 Err(error)
             }
         }
     }
 
     fn commit(&self, bundle: &Bundle, source: InstallSource, bytes: u64, started: Instant) -> InstallState {
-        if let Err(error) = self.store.commit(bundle, source).and_then(|_| self.store.delete_download(&bundle.id)) {
-            return self.discard(bundle, source, &error);
+        if let Err(error) = self.store.commit(bundle, source) {
+            return self.discard(bundle, source, InstallStep::Install, &error);
         }
+        self.store.discard_download(&bundle.id);
         info!(service = SERVICE, bundle_id = %bundle.id, source = ?source, bytes, install_ms = elapsed_ms(started), "Model installed");
         self.observer.installed(&bundle.id);
         InstallState::Idle
     }
 
-    fn discard(&self, bundle: &Bundle, source: InstallSource, error: &AppError) -> InstallState {
+    fn discard(&self, bundle: &Bundle, source: InstallSource, step: InstallStep, error: &AppError) -> InstallState {
         if let Err(cleanup) = self.store.discard_unpack(&bundle.id) {
             warn!(service = SERVICE, bundle_id = %bundle.id, error = %cleanup, "Cannot remove the unpack folder");
         }
-        self.failed(bundle, source, error)
+        self.failed(bundle, source, step, error)
     }
 
     /// Ends the job: a pause or cancel asked meanwhile wins over what the thread ended with. A download resumed while
@@ -457,14 +530,16 @@ impl Shared {
             }
         }
         let state = match (request, outcome) {
-            (Request::Cancel, _) => {
-                if let Some(bundle_id) = &bundle_id
-                    && let Err(error) = self.store.delete_download(bundle_id)
-                {
-                    warn!(service = SERVICE, bundle_id, error = %error, "Cannot delete the cancelled download");
+            (Request::Cancel, _) => match &bundle_id {
+                Some(bundle_id) => {
+                    if let Err(error) = self.store.delete_download(bundle_id) {
+                        warn!(service = SERVICE, bundle_id, error = %error, "Cannot delete the cancelled download");
+                    }
+                    InstallState::Idle
                 }
-                InstallState::Idle
-            }
+                // An import: a download paused before it shows again.
+                None => resting_state(&self.manifest, &self.store),
+            },
             (Request::Pause, _) | (Request::Run, Outcome::Stopped) => match bundle_id.and_then(|id| self.manifest.bundle(&id).ok().cloned()) {
                 Some(bundle) => {
                     InstallState::Paused { bytes_done: self.store.partial_bytes(&bundle.id), bytes_total: bundle.archive_bytes, bundle_id: bundle.id }
@@ -475,6 +550,15 @@ impl Shared {
         };
         self.set_state(&mut control, state);
     }
+}
+
+/// The state without a job: a partial download on disk is a paused one.
+fn resting_state(manifest: &Manifest, store: &BundleStore) -> InstallState {
+    let partial = manifest.bundles.iter().find_map(|bundle| {
+        let bytes_done = store.partial_bytes(&bundle.id);
+        (bytes_done > 0).then(|| InstallState::Paused { bundle_id: bundle.id.clone(), bytes_done, bytes_total: bundle.archive_bytes })
+    });
+    partial.unwrap_or(InstallState::Idle)
 }
 
 fn busy() -> AppError {

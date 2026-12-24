@@ -1,10 +1,10 @@
 //! What Windows knows about the network adapters (`GetAdaptersAddresses`) and the MAC address of a neighbour it has
 //! already talked to (`GetIpNetEntry2`). Read-only: nothing is sent on the network and nothing is changed.
 //!
-//! With `lectrice-desktop-dpapi`, the only crates in the workspace with `unsafe` (the others forbid it). Windows
-//! answers with linked lists inside a buffer we own; every pointer is checked to lie inside that buffer before it is
-//! read, so a wrong answer can give wrong facts but never a read outside the buffer. On other systems the crate is
-//! empty.
+//! With `lectrice-desktop-dpapi`, `lectrice-desktop-winmem` and `lectrice-desktop-winpower`, the only crates in the
+//! workspace with `unsafe` (the others forbid it). Windows answers with linked lists inside a buffer we own; every
+//! pointer is checked to lie inside that buffer before it is read, so a wrong answer can give wrong facts but never a
+//! read outside the buffer. On other systems the crate is empty.
 #![cfg(windows)]
 
 use std::io;

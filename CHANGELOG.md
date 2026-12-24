@@ -1,0 +1,70 @@
+# Changelog
+
+What changed in Lectrice for desktop, in plain words. Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html); while in beta (0.x), a new
+minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
+[changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
+
+## [0.3.0] - not released yet
+
+Uses the core and page 0.5.0.
+
+### Added
+- **Pictures and footnotes** of a book are kept, at their place.
+- **Find** for words, bookmarks and chapters; **bookmarks**; the **original page** of the PDF; **Back** after a jump.
+- **Sleep timer,** speeds in steps of 0.05, seven text sizes, a light, dark or system theme, and more keys. The voice and the speed picked last are used for every book.
+- **Backup** of places, bookmarks with their notes, book names and settings, also between computer and phone.
+- **Open with Lectrice** in the file manager, one or many PDFs at once, also while Lectrice runs. Lectrice never makes itself the default.
+- **Stays awake** while an export runs or a book plays, as long as the computer is plugged in. A switch turns off the part for listening.
+- A **notification** when an audiobook is ready and another window is in front.
+- Books can be renamed, and removed with Undo. Opening a PDF, an import of a voice model and an update of a book can be cancelled.
+- Exports can be paused and continued, and say before the start when the disk is too full.
+- The voice models say which model and build they are.
+
+### Changed
+- **The Linux files run on many more systems:** glibc 2.35 is enough (Ubuntu 22.04, Debian 12, Fedora 43 and newer). The packages say what they need.
+- PDFs are read in a program of its own beside the app. A PDF that breaks it ends in a message.
+- One Lectrice for each library, also when it is started twice at the same moment.
+- Saved books are cleaned again once, when you open them the first time. Places and bookmarks stay.
+
+### Fixed
+- **Voice downloads:** a download that was complete could end with an error, or hang at the end. It is now finished as soon as every byte is there. One that got stuck goes on by
+  itself, and the messages name what happened.
+- On Windows, a downloaded voice is installed also while another program, such as a virus scanner, holds its files.
+- A voice that needs more memory than is free is refused with a message. Before, the app could vanish.
+- When the part that draws the window ends or hangs, the page comes back at the same sentence. Before, the window froze (Linux).
+- The window froze when a book was left, or a sentence skipped, while its sound was just being opened (Linux).
+- A full disk no longer keeps a book from being opened, and what couldn't be saved is named.
+- File dialogs open in your own folders, also from the AppImage.
+- The log no longer has the name of your home folder.
+
+### From the test on a real Windows PC
+- **"Library" at the top left and Settings at the top right** of every open book, always there.
+- **A bookmark sign beside the sentence that is read.** One press saves the sentence, another one opens a card for a **note**. Notes are found by "Find" and are in the backup.
+- Closing the window while a note is being written saves it first.
+- **An export no longer waits for books that you opened and left before,** and its time left no longer counts waiting. One that has to wait says so.
+- A chapter title that the end of a page cut in two is one entry in the list.
+
+### Safety
+- Stricter checks of PDFs, backups, files opened from outside and the link to the phone. Please update the phone app, too.
+
+### Known limits
+- The AppImage carries its own web engine, which is older than the one your system keeps up to date. Take the `.deb` or `.rpm` where you can.
+- The installers aren't signed, and there is no automatic update.
+- On Windows, the detection of networks for the phone helper is little tested.
+- Going back to 0.2.0 loses book names, bookmarks and the times of places.
+
+## [0.2.0] - 2026-11-14
+
+Uses the core and page 0.4.0.
+- Three voice models: Fast (recommended), Full quality and Small. Downloads are checked and can be continued; a model can also be imported.
+- The computer can make the speech for a paired phone in the same Wi-Fi.
+- Exported audiobooks can be played by the phone app, sentence by sentence.
+- The AppImage is back. Clearer errors, better use with the keyboard and screen readers, and stricter protection of the app's files.
+
+## [0.1.0] - 2026-10-25
+
+The first release, for Linux and Windows, with the core and page 0.3.0.
+
+[0.3.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/kia-salvati/lectrice-desktop/releases/tag/v0.1.0

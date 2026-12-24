@@ -7,6 +7,7 @@ use axum::http::{Request, Response};
 use axum::response::IntoResponse;
 use http_body_util::{BodyExt, Limited};
 use lectrice_api::error::ApiError;
+use lectrice_api::routes::REQUESTS_PREFIX;
 use lectrice_domain::{AppError, ErrorName};
 use tokio::sync::{RwLock, RwLockWriteGuard};
 use tower::ServiceExt;
@@ -20,6 +21,8 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 /// The router sits behind a lock so an engine reload can swap in one built on new services.
 pub struct Bridge {
     router: RwLock<Router>,
+    /// Cancels requests, also while the other routes wait for a new engine: what is to be cancelled may hold that up.
+    cancels: Router,
 }
 
 /// While it is held, new requests wait (they aren't refused); the engine reload swaps the router through it.
@@ -33,7 +36,11 @@ impl ClosedBridge<'_> {
 
 impl Bridge {
     pub fn new(router: Router) -> Self {
-        Self { router: RwLock::new(router) }
+        Self { router: RwLock::new(router), cancels: Router::new() }
+    }
+
+    pub fn with_cancels(self, cancels: Router) -> Self {
+        Self { cancels, ..self }
     }
 
     /// Blocks until the requests being routed have their router: call it from a plain thread, never from async code.
@@ -46,7 +53,8 @@ impl Bridge {
             let detail = format!("host {:?} is not served", request.uri().host());
             return error_response(AppError::new(ErrorName::RouteNotFound).with_detail(detail)).await;
         }
-        let router = self.router.read().await.clone();
+        let is_cancel = request.uri().path().starts_with(REQUESTS_PREFIX);
+        let router = if is_cancel { self.cancels.clone() } else { self.router.read().await.clone() };
         let response = match router.oneshot(to_router_request(request)).await {
             Ok(response) => response,
             Err(never) => match never {},

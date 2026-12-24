@@ -20,9 +20,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use lectrice_desktop_infra::link::{Advertisement, Advertiser, Advertising, FsIdentityStore, FsPeerStore, HelperSettings, HelperSettingsStore};
 use lectrice_desktop_infra::models::Manifest;
-use lectrice_desktop_infra::platform::helper::{
-    CurrentNetwork, FirewallCheck, FirewallNotice, NetworkIdentity, SleepHold, SleepInhibitor, typed_computer_name,
-};
+use lectrice_desktop_infra::platform::helper::{CurrentNetwork, FirewallCheck, FirewallNotice, NetworkIdentity, typed_computer_name};
+use lectrice_desktop_infra::platform::power::{AwakeReason, SleepHold, SleepInhibitor};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_link::limits::Timing;
 use lectrice_link::server::{CpuGate, EngineProvider, Server, ServerConfig, ServerDeps, ServerEvent, ServerObserver};
@@ -151,6 +150,8 @@ struct HelperState {
     version_mismatch: Option<VersionMismatch>,
     busy: bool,
     sleep: Option<SleepHold>,
+    /// The hold was asked for; the desktop hasn't answered yet.
+    asking_for_hold: bool,
     idle_since: Option<Instant>,
 }
 
@@ -549,7 +550,7 @@ impl PhoneHelper {
         settings.computer_name.clone().unwrap_or_else(|| self.default_computer_name.clone())
     }
 
-    fn on_event(&self, event: ServerEvent) {
+    fn on_event(self: &Arc<Self>, event: ServerEvent) {
         match event {
             ServerEvent::Pairing(_) => {}
             ServerEvent::SessionStarted { peer, .. } => {
@@ -594,6 +595,7 @@ impl PhoneHelper {
                     state.model_request = Some(ModelRequest {
                         bundle_id: bundle.id.clone(),
                         display_name: bundle.name.clone(),
+                        model_name: bundle.model_name.clone(),
                         download_bytes: bundle.archive_bytes,
                         phone_name,
                     });
@@ -608,21 +610,34 @@ impl PhoneHelper {
     }
 
     /// Held from the first queued item; released `sleep_release` after the last one (on the housekeeping tick).
-    fn update_sleep(&self) {
+    fn update_sleep(self: &Arc<Self>) {
         let mut state = lock(&self.state);
         let busy = state.sessions.values().any(|activity| activity.busy());
         if busy && !state.busy {
             state.idle_since = None;
-            if state.sleep.is_none() {
-                match self.platform.sleep.hold() {
-                    Ok(hold) => state.sleep = Some(hold),
-                    Err(error) => warn!(service = SERVICE, error = %error, "Cannot hold off idle sleep"),
-                }
+            if state.sleep.is_none() && !state.asking_for_hold {
+                // The desktop may take seconds to answer. Neither the phone's sentence nor the status waits for it.
+                let helper = self.clone();
+                state.asking_for_hold = spawn("phone-awake", move || helper.hold_sleep())
+                    .inspect_err(|error| warn!(service = SERVICE, error = %error, "Cannot hold off idle sleep"))
+                    .is_ok();
             }
         } else if !busy && state.busy {
             state.idle_since = Some(Instant::now());
         }
         state.busy = busy;
+    }
+
+    fn hold_sleep(&self) {
+        let hold = self.platform.sleep.hold(AwakeReason::PhoneSpeech);
+        let mut state = lock(&self.state);
+        state.asking_for_hold = false;
+        match hold {
+            // It may be over by now; then the hold ends here.
+            Ok(hold) if state.busy || state.idle_since.is_some() => state.sleep = Some(hold),
+            Ok(_) => {}
+            Err(error) => warn!(service = SERVICE, error = %error, "Cannot hold off idle sleep"),
+        }
     }
 
     fn release_sleep_when_idle(&self) {

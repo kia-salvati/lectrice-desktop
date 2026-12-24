@@ -2,16 +2,17 @@
 
 use std::sync::Arc;
 
-use lectrice_desktop_infra::models::{InstallSource, InstallState, ModelVariant};
+use lectrice_desktop_infra::dialog_folders::{DialogFolders, FileKind};
+use lectrice_desktop_infra::models::{InstallSource, InstallState, InstallStep, ModelVariant, WaitReason};
 use lectrice_domain::{AppError, ErrorName};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
-use tauri_plugin_dialog::DialogExt;
+use tauri::{AppHandle, Emitter, State};
 use tracing::warn;
 
+use super::dialogs::file_dialog;
 use super::{CommandResult, ErrorBody, blocking};
-use crate::MAIN_WINDOW;
-use crate::engine_host::EngineStatus;
+use crate::composition::MemoryShortage;
+use crate::engine_host::{EngineStatus, FailedSwitch};
 use crate::voice_models::{BundleOverview, DeleteOutcome, ExportUse, ModelOverview, StatusSink, VoiceModels};
 
 pub const MODEL_STATUS_EVENT: &str = "model-status";
@@ -66,12 +67,14 @@ pub enum ImportKind {
 
 /// Opens the system's file (or folder) dialog here, never in the page. `null` when the user cancels it.
 #[tauri::command]
-pub async fn model_import(app: AppHandle, models: Models<'_>, kind: ImportKind) -> CommandResult<Option<ModelStatusDto>> {
-    let mut dialog = app.dialog().file().set_title(IMPORT_TITLE);
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        dialog = dialog.set_parent(&window);
-    }
+pub async fn model_import(
+    app: AppHandle,
+    models: Models<'_>,
+    folders: State<'_, Arc<DialogFolders>>,
+    kind: ImportKind,
+) -> CommandResult<Option<ModelStatusDto>> {
     let picked = blocking(move || {
+        let dialog = file_dialog(&app, FileKind::VoiceModel, IMPORT_TITLE);
         let picked = match kind {
             ImportKind::Archive => dialog.add_filter(ARCHIVE_FILTER_NAME, &ARCHIVE_EXTENSIONS).blocking_pick_file(),
             ImportKind::Folder => dialog.blocking_pick_folder(),
@@ -84,8 +87,9 @@ pub async fn model_import(app: AppHandle, models: Models<'_>, kind: ImportKind) 
     })
     .await?;
     let Some(path) = picked else { return Ok(None) };
-    let models = models.inner().clone();
+    let (models, folders) = (models.inner().clone(), folders.inner().clone());
     blocking(move || {
+        folders.remember(FileKind::VoiceModel, &path);
         models.import(path)?;
         Ok(Some(models.overview().into()))
     })
@@ -143,6 +147,7 @@ pub struct ModelStatusDto {
     bundles: Vec<BundleDto>,
     active_bundle_id: Option<String>,
     engine: EngineDto,
+    failed_switch: Option<FailedSwitchDto>,
     download: DownloadDto,
     free_bytes: Option<u64>,
     setup_dismissed: bool,
@@ -154,6 +159,8 @@ pub struct BundleDto {
     id: String,
     variant: ModelVariant,
     name: String,
+    model_name: String,
+    build_name: String,
     archive_name: String,
     download_bytes: u64,
     installed_bytes: u64,
@@ -180,7 +187,22 @@ pub enum EngineDto {
     Missing,
     Loading { bundle_id: Option<String> },
     Ready { bundle_id: Option<String> },
-    Failed { bundle_id: Option<String>, error: ErrorBody },
+    Failed { bundle_id: Option<String>, error: ErrorBody, memory: Option<MemoryDto> },
+}
+
+/// Too little memory was the reason.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryDto {
+    needed_bytes: u64,
+    available_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedSwitchDto {
+    bundle_id: String,
+    memory: Option<MemoryDto>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -190,11 +212,12 @@ pub enum DownloadDto {
     Starting { bundle_id: String, bytes_done: u64, bytes_total: u64 },
     Downloading { bundle_id: String, bytes_done: u64, bytes_total: u64, bytes_per_second: Option<u64>, seconds_left: Option<u64>, retrying: bool },
     Paused { bundle_id: String, bytes_done: u64, bytes_total: u64 },
-    WaitingForNetwork { bundle_id: String, bytes_done: u64, bytes_total: u64, retry_in_seconds: u64 },
+    WaitingForNetwork { bundle_id: String, bytes_done: u64, bytes_total: u64, retry_in_seconds: u64, reason: WaitReason },
     Checking { bundle_id: Option<String>, source: InstallSource },
     Unpacking { bundle_id: String, source: InstallSource },
-    Failed { bundle_id: Option<String>, source: InstallSource, error: ErrorBody },
+    Failed { bundle_id: Option<String>, source: InstallSource, step: InstallStep, error: ErrorBody },
     NoSpace { bundle_id: String, source: InstallSource, needed_bytes: u64, free_bytes: u64 },
+    AlreadyInstalled { bundle_id: String },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -211,6 +234,7 @@ impl From<ModelOverview> for ModelStatusDto {
             bundles: overview.bundles.into_iter().map(BundleDto::from).collect(),
             active_bundle_id: overview.active_bundle,
             engine: overview.engine.into(),
+            failed_switch: overview.failed_switch.map(FailedSwitchDto::from),
             download: overview.download.into(),
             free_bytes: overview.free_bytes,
             setup_dismissed: overview.setup_dismissed,
@@ -225,6 +249,8 @@ impl From<BundleOverview> for BundleDto {
             id: bundle.id,
             variant: bundle.variant,
             name: bundle.name,
+            model_name: bundle.model_name,
+            build_name: bundle.build_name,
             archive_name: bundle.archive_name,
             download_bytes: bundle.archive_bytes,
             installed_bytes: bundle.installed_bytes,
@@ -251,8 +277,21 @@ impl From<EngineStatus> for EngineDto {
             EngineStatus::Missing => Self::Missing,
             EngineStatus::Loading { bundle_id } => Self::Loading { bundle_id },
             EngineStatus::Ready { bundle_id } => Self::Ready { bundle_id },
-            EngineStatus::Failed { bundle_id, error } => Self::Failed { bundle_id, error: error.into() },
+            EngineStatus::Failed { bundle_id, error, shortage } => Self::Failed { bundle_id, error: error.into(), memory: shortage.map(MemoryDto::from) },
         }
+    }
+}
+
+impl From<MemoryShortage> for MemoryDto {
+    fn from(shortage: MemoryShortage) -> Self {
+        let MemoryShortage { needed_bytes, available_bytes } = shortage;
+        Self { needed_bytes, available_bytes }
+    }
+}
+
+impl From<FailedSwitch> for FailedSwitchDto {
+    fn from(failed: FailedSwitch) -> Self {
+        Self { bundle_id: failed.bundle_id, memory: failed.shortage.map(MemoryDto::from) }
     }
 }
 
@@ -265,13 +304,14 @@ impl From<InstallState> for DownloadDto {
                 Self::Downloading { bundle_id, bytes_done, bytes_total, bytes_per_second, seconds_left, retrying }
             }
             InstallState::Paused { bundle_id, bytes_done, bytes_total } => Self::Paused { bundle_id, bytes_done, bytes_total },
-            InstallState::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds } => {
-                Self::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds }
+            InstallState::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds, reason } => {
+                Self::WaitingForNetwork { bundle_id, bytes_done, bytes_total, retry_in_seconds, reason }
             }
             InstallState::Checking { bundle_id, source } => Self::Checking { bundle_id, source },
             InstallState::Unpacking { bundle_id, source } => Self::Unpacking { bundle_id, source },
-            InstallState::Failed { bundle_id, source, error } => Self::Failed { bundle_id, source, error: error.into() },
+            InstallState::Failed { bundle_id, source, step, error } => Self::Failed { bundle_id, source, step, error: error.into() },
             InstallState::NoSpace { bundle_id, source, needed_bytes, free_bytes } => Self::NoSpace { bundle_id, source, needed_bytes, free_bytes },
+            InstallState::AlreadyInstalled { bundle_id } => Self::AlreadyInstalled { bundle_id },
         }
     }
 }

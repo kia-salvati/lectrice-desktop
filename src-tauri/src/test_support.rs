@@ -1,14 +1,18 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
+use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, PowerState, SleepHold, SleepInhibitor};
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
-use lectrice_domain::AppResult;
-use lectrice_infra::PdfiumTextSource;
+use lectrice_domain::{
+    AppError, AppResult, Cancellation, Deadline, EncodedImage, ErrorName, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource,
+};
 use tempfile::TempDir;
 
-use crate::composition::{self, Core, EngineChoice};
+use crate::composition::{self, Core, EngineChoice, PdfAccess};
 use crate::engine_host::EngineHost;
 
 #[cfg(target_os = "linux")]
@@ -17,7 +21,7 @@ const NATIVE_TARGET: &str = "linux-x64";
 const NATIVE_TARGET: &str = "win-x64";
 
 /// pdfium binds once per process, so every test shares one reader.
-static PDF_READER: OnceLock<Arc<PdfiumTextSource>> = OnceLock::new();
+static PDF_READER: OnceLock<PdfAccess> = OnceLock::new();
 
 pub struct NoFfmpeg;
 
@@ -28,15 +32,49 @@ impl FfmpegLocator for NoFfmpeg {
 }
 
 /// `native/fetch.sh` puts it there.
-pub fn pdf_reader() -> Arc<PdfiumTextSource> {
+pub fn pdf_reader() -> PdfAccess {
     PDF_READER
         .get_or_init(|| {
             let library =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../native/lib").join(NATIVE_TARGET).join(lectrice_desktop_infra::native::pdfium_file_name());
             assert!(library.is_file(), "{} is missing: run native/fetch.sh", library.display());
-            composition::open_pdf_reader(&library).unwrap()
+            composition::open_pdf_reader(composition::PdfReaderChoice::InProcess, &library, FakeMemory::plenty()).unwrap()
         })
         .clone()
+}
+
+/// Reads every PDF until the import is cancelled.
+pub struct EndlessReader;
+
+impl PdfTextSource for EndlessReader {
+    fn read_runs(&self, _pdf: &[u8], cancellation: &Cancellation) -> AppResult<PdfContent> {
+        loop {
+            cancellation.check()?;
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl PdfFigureSource for EndlessReader {
+    fn render_figures(
+        &self,
+        _pdf: &[u8],
+        _regions: &[FigureRegion],
+        _start: &mut dyn FnMut() -> AppResult<Deadline>,
+        _cancellation: &Cancellation,
+        _store: &mut dyn FnMut(usize, EncodedImage) -> AppResult<()>,
+    ) -> AppResult<Vec<usize>> {
+        unreachable!("no PDF is ever read")
+    }
+}
+
+/// A core whose imports only end when they are cancelled.
+pub fn endless_host(root: &TempDir) -> Arc<EngineHost> {
+    let folders = folders(root);
+    folders.create_all().unwrap();
+    let core =
+        composition::start(&folders, PdfAccess { reader: Arc::new(EndlessReader), pages: None }, Arc::new(NoFfmpeg), FakeMemory::plenty(), None).unwrap();
+    Arc::new(EngineHost::new(core, None, HeaderValue::from_static(ORIGIN)))
 }
 
 pub fn folders(root: &TempDir) -> DesktopFolders {
@@ -44,17 +82,109 @@ pub fn folders(root: &TempDir) -> DesktopFolders {
     DesktopFolders::layout(&BaseDirs { logs: local_data.join("logs"), local_data, cache: root.path().join("cache") })
 }
 
+/// Counts the holds that exist.
+#[derive(Default)]
+pub struct FakeSleep {
+    held: Arc<AtomicUsize>,
+    asked: AtomicUsize,
+    /// A system without such a service.
+    pub missing: AtomicBool,
+    /// Lock it, and the desktop hangs.
+    pub answers: Mutex<()>,
+}
+
+struct Held(Arc<AtomicUsize>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl FakeSleep {
+    pub fn held(&self) -> usize {
+        self.held.load(Ordering::SeqCst)
+    }
+
+    pub fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+impl SleepInhibitor for FakeSleep {
+    fn hold(&self, _reason: AwakeReason) -> AppResult<SleepHold> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        drop(self.answers.lock().unwrap());
+        if self.missing.load(Ordering::SeqCst) {
+            return Err(AppError::new(ErrorName::Internal));
+        }
+        self.held.fetch_add(1, Ordering::SeqCst);
+        Ok(SleepHold::new(Held(self.held.clone())))
+    }
+}
+
+pub struct FakePower(Mutex<PowerState>);
+
+impl FakePower {
+    pub fn new(state: PowerState) -> Self {
+        Self(Mutex::new(state))
+    }
+
+    pub fn set(&self, state: PowerState) {
+        *self.0.lock().unwrap() = state;
+    }
+}
+
+impl PowerSource for FakePower {
+    fn state(&self) -> PowerState {
+        *self.0.lock().unwrap()
+    }
+}
+
+#[track_caller]
+pub fn wait_until(done: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < end, "not in time");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Says the number it holds.
+pub struct FakeMemory(pub AtomicU64);
+
+impl FakeMemory {
+    pub fn plenty() -> Arc<Self> {
+        Arc::new(Self(AtomicU64::new(u64::MAX / 2)))
+    }
+}
+
+impl MemoryProbe for FakeMemory {
+    fn free_memory(&self) -> Option<FreeMemory> {
+        let bytes = self.0.load(Ordering::SeqCst);
+        Some(FreeMemory { ram_bytes: bytes, with_swap_bytes: bytes })
+    }
+}
+
 pub fn start(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, engine: Option<&EngineChoice>) -> AppResult<Core> {
+    start_with(root, ffmpeg, FakeMemory::plenty(), engine)
+}
+
+pub fn start_with(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, memory: Arc<FakeMemory>, engine: Option<&EngineChoice>) -> AppResult<Core> {
     let folders = folders(root);
     folders.create_all()?;
-    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), engine)
+    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), memory, engine)
 }
 
 pub const ORIGIN: &str = "tauri://localhost";
 
 /// The core over the library in `root`, without ffmpeg.
 pub fn host(root: &TempDir, engine: Option<&EngineChoice>, bundle_id: Option<&str>) -> Arc<EngineHost> {
-    let core = start(root, NoFfmpeg, engine).unwrap();
+    host_with(root, FakeMemory::plenty(), engine, bundle_id)
+}
+
+pub fn host_with(root: &TempDir, memory: Arc<FakeMemory>, engine: Option<&EngineChoice>, bundle_id: Option<&str>) -> Arc<EngineHost> {
+    let core = start_with(root, NoFfmpeg, memory, engine).unwrap();
     Arc::new(EngineHost::new(core, bundle_id.map(str::to_string), HeaderValue::from_static(ORIGIN)))
 }
 

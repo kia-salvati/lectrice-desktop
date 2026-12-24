@@ -2,9 +2,14 @@
 //! registry's error shape `{ error: { name, code, message } }`, like the HTTP routes.
 
 pub mod app_info;
+pub mod backup;
+pub mod books;
+mod dialogs;
 pub mod export;
 pub mod model;
+pub mod opened;
 pub mod phone_helper;
+pub mod window;
 
 use lectrice_api::error::cause_chain;
 use lectrice_domain::{AppError, ErrorName};
@@ -19,10 +24,21 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         app_info::app_info,
         app_info::open_link,
         app_info::licenses,
+        backup::backup_save,
+        backup::backup_open,
+        backup::backup_restore,
+        backup::backup_discard,
+        backup::backup_waiting,
+        backup::backup_forget_waiting,
+        books::book_removal_facts,
+        books::book_remove,
+        books::book_restore,
+        books::book_purge,
         export::export_list,
         export::export_save_as,
         export::export_reveal,
         export::export_availability,
+        export::export_awake,
         model::model_status,
         model::model_download_start,
         model::model_download_pause,
@@ -31,6 +47,9 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         model::model_activate,
         model::model_delete,
         model::model_setup_dismiss,
+        opened::take_opened_files,
+        opened::drop_opened_files,
+        opened::import_opened_file,
         phone_helper::phone_helper_status,
         phone_helper::phone_helper_set_enabled,
         phone_helper::phone_helper_pair_start,
@@ -42,6 +61,10 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         phone_helper::phone_helper_dismiss_model_request,
         phone_helper::phone_helper_dismiss_version_mismatch,
         phone_helper::phone_helper_allow_this_network,
+        window::window_theme,
+        window::listening_state,
+        window::note_open,
+        window::window_close_answer,
     ]
 }
 

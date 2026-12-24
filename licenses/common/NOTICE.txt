@@ -48,6 +48,15 @@ nlohmann/json            3.12.0                                MIT              
 hclust-cpp               csukuangfj/hclust-cpp 2026-02-25      BSD-2-Clause          native/hclust-cpp.txt
 
 
+Inside the Lectrice core
+------------------------
+
+Adobe Glyph List: Copyright 2002-2019 Adobe, BSD-3-Clause (adobe-glyph-list.txt).
+Sonic, the change of speed in exports: Copyright 2010 Bill Cox, as adapted in AndroidX Media3, Copyright 2017 The Android Open Source
+Project. Ported to Rust. Apache-2.0 (LICENSE-APACHE.txt).
+jpeg-encoder, for the pictures of a book: MIT or Apache-2.0, and the IJG license for parts of it. This software is based in part on the work
+of the Independent JPEG Group.
+
 Shipped next to the app
 -----------------------
 

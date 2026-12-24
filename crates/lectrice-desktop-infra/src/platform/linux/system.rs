@@ -1,20 +1,22 @@
 //! Linux: memory from `/proc/meminfo`, the host name, and files only the user can read (mode 0600 in a 0700 folder).
 
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
-use std::io::{self, Write};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::platform::helper::{MemoryInfo, OpenedKey, SystemMemory};
+use crate::platform::write_beside;
 
-const MEMINFO: &str = "/proc/meminfo";
+pub(super) const MEMINFO: &str = "/proc/meminfo";
 const HOSTNAME: &str = "/proc/sys/kernel/hostname";
 const TOTAL_KEY: &str = "MemTotal";
 const AVAILABLE_KEY: &str = "MemAvailable";
 const KIB: u64 = 1024;
 const PRIVATE_FILE_MODE: u32 = 0o600;
 const PRIVATE_DIR_MODE: u32 = 0o700;
-const TEMP_EXTENSION: &str = "tmp";
+/// From `<fcntl.h>`, the same on x86-64 and arm64.
+const O_NONBLOCK: i32 = 0o4000;
 
 pub struct ProcMemory {
     meminfo: PathBuf,
@@ -39,17 +41,34 @@ impl SystemMemory for ProcMemory {
 }
 
 pub fn parse_meminfo(meminfo: &str) -> Option<MemoryInfo> {
-    let kib = |key: &str| {
-        meminfo.lines().find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            (name == key).then(|| value.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).flatten()
-        })
-    };
-    Some(MemoryInfo { total_bytes: kib(TOTAL_KEY)? * KIB, available_bytes: kib(AVAILABLE_KEY)? * KIB })
+    Some(MemoryInfo { total_bytes: meminfo_bytes(meminfo, TOTAL_KEY)?, available_bytes: meminfo_bytes(meminfo, AVAILABLE_KEY)? })
+}
+
+pub(super) fn meminfo_bytes(meminfo: &str, key: &str) -> Option<u64> {
+    meminfo.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        (name == key).then(|| value.trim().trim_end_matches("kB").trim().parse::<u64>().ok()).flatten().map(|kib| kib * KIB)
+    })
 }
 
 pub fn host_name() -> Option<String> {
     fs::read_to_string(HOSTNAME).ok()
+}
+
+/// Linux lets a file be moved or deleted while it is open; a network or Windows-formatted drive may still refuse for a
+/// moment.
+pub fn is_file_in_use(error: &io::Error) -> bool {
+    matches!(error.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy | io::ErrorKind::DirectoryNotEmpty)
+}
+
+/// Whether looking at `path` is harmless. Linux tells devices and pipes apart without opening them.
+pub fn may_name_a_file(_path: &Path) -> bool {
+    true
+}
+
+/// For reading. A pipe that took a file's place would otherwise wait for someone to write into it.
+pub fn open_without_waiting(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path)
 }
 
 /// Creates the folder (and its parents) and makes it the user's only.
@@ -76,15 +95,13 @@ pub fn make_private_file(path: &Path) -> io::Result<()> {
 
 /// Written to a new 0600 file next to it, flushed, then renamed over it: never half a file, never readable by others.
 pub fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let temp = path.with_extension(TEMP_EXTENSION);
-    match fs::remove_file(&temp) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(PRIVATE_FILE_MODE).open(&temp)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&temp, path)
+    write_beside(path, bytes, |temp| {
+        match fs::remove_file(temp) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        OpenOptions::new().write(true).create_new(true).mode(PRIVATE_FILE_MODE).open(temp)
+    })
 }
 
 #[cfg(test)]

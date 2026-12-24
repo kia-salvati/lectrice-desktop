@@ -1,4 +1,7 @@
 //! The state machine against a fake source and fake free space, with a tiny fake archive (no network, no model).
+//! [`over_http`] goes through the real HTTP client against a local server.
+
+mod over_http;
 
 use std::collections::VecDeque;
 use std::fs;
@@ -7,11 +10,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use super::*;
-use crate::models::source::{ModelStream, Opened, SourceError};
+use crate::models::source::{Answer, ModelStream, NetworkFault, Opened, SourceError};
 use crate::models::test_fixtures::{BUNDLE_ID, Extra, FakeBundleFiles, fake_archive, manifest_for, write_archive};
 
 const CHUNK_BYTES: usize = 4096;
 const WAIT: Duration = Duration::from_secs(10);
+const TRIES: usize = 8;
 const PLENTY_OF_SPACE: u64 = u64::MAX / 2;
 /// Long enough that a test acts during the wait.
 const LONG_RETRY: Duration = Duration::from_secs(30);
@@ -55,12 +59,17 @@ impl ModelSource for FakeSource {
             Plan::CutAfter(sent) => (true, self.archive[from..from + sent].to_vec(), true),
             Plan::Corrupt => (true, self.archive[from..].iter().map(|byte| !byte).collect(), false),
             Plan::Status(code) => return Err(SourceError::Status { code }),
-            Plan::NetworkDown => return Err(SourceError::Network { detail: "offline".into() }),
+            Plan::NetworkDown => return Err(network(NetworkFault::Unreachable)),
         };
         let chunks = bytes.chunks(CHUNK_BYTES).map(<[u8]>::to_vec).collect();
         bytes.clear();
-        Ok(Opened { resumed, stream: Box::new(FakeStream { chunks, cut }) })
+        let answer = Answer { status: if resumed { 206 } else { 200 }, content_length: None, protocol: "fake".into() };
+        Ok(Opened { resumed, answer, stream: Box::new(FakeStream { chunks, cut }) })
     }
+}
+
+fn network(fault: NetworkFault) -> SourceError {
+    SourceError::Network { fault, os_error: None, detail: "fake".into() }
 }
 
 struct FakeStream {
@@ -72,7 +81,7 @@ impl ModelStream for FakeStream {
     fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, SourceError> {
         match self.chunks.pop_front() {
             Some(chunk) => Ok(Some(chunk)),
-            None if self.cut => Err(SourceError::Network { detail: "cut".into() }),
+            None if self.cut => Err(network(NetworkFault::Cut)),
             None => Ok(None),
         }
     }
@@ -298,16 +307,91 @@ fn a_client_error_fails_at_once() {
 }
 
 #[test]
-fn server_errors_are_retried_three_times() {
-    let unavailable = Plan::Status(503);
-    let recovering = Setup::new(&[unavailable, unavailable, unavailable]);
-    recovering.installer.download(BUNDLE_ID).unwrap();
-    recovering.until_settled();
-    recovering.assert_installed(InstallSource::Download);
+fn a_failure_names_its_step_and_a_wait_its_reason() {
+    let refused = Setup::new(&[Plan::Status(404)]);
+    refused.installer.download(BUNDLE_ID).unwrap();
+    assert!(matches!(refused.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Request, .. })));
 
-    let failing = Setup::new(&[unavailable; 4]);
+    let damaged = Setup::new(&[Plan::Corrupt, Plan::Corrupt]);
+    damaged.installer.download(BUNDLE_ID).unwrap();
+    assert!(matches!(damaged.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Check, .. })));
+
+    let unsafe_archive = Setup::with(fake_archive(&[Extra::Symlink]), &[], PLENTY_OF_SPACE, Duration::from_millis(1));
+    unsafe_archive.installer.download(BUNDLE_ID).unwrap();
+    assert!(matches!(unsafe_archive.until_settled().last(), Some(InstallState::Failed { step: InstallStep::Unpack, .. })));
+
+    for (plan, expected) in [(Plan::Status(503), WaitReason::Server), (Plan::NetworkDown, WaitReason::Unreachable), (Plan::CutAfter(10_000), WaitReason::Cut)] {
+        let waiting = Setup::new(&[plan]);
+        waiting.installer.download(BUNDLE_ID).unwrap();
+        let states = waiting.until_settled();
+        assert!(states.iter().any(|state| matches!(state, InstallState::WaitingForNetwork { reason, .. } if *reason == expected)), "{expected:?}");
+    }
+}
+
+#[test]
+fn a_download_ends_after_eight_tries_that_bring_nothing() {
+    for plan in [Plan::Status(503), Plan::NetworkDown, Plan::CutAfter(0)] {
+        let recovering = Setup::new(&[plan; TRIES - 1]);
+        recovering.installer.download(BUNDLE_ID).unwrap();
+        recovering.until_settled();
+        recovering.assert_installed(InstallSource::Download);
+
+        let failing = Setup::new(&[plan; TRIES]);
+        failing.installer.download(BUNDLE_ID).unwrap();
+        assert_eq!(failed_with(&failing.until_settled()), Some(ErrorName::ModelDownloadFailed));
+        assert_eq!(failing.source.offsets().len(), TRIES);
+    }
+}
+
+#[test]
+fn a_try_that_brings_bytes_starts_the_count_again() {
+    let failing = Setup::new(
+        &[[Plan::CutAfter(10_000)].as_slice(), &[Plan::NetworkDown; TRIES - 2], &[Plan::CutAfter(10_000)], &[Plan::NetworkDown; TRIES - 2]].concat(),
+    );
+
     failing.installer.download(BUNDLE_ID).unwrap();
-    assert_eq!(failed_with(&failing.until_settled()), Some(ErrorName::ModelDownloadFailed));
+    failing.until_settled();
+
+    failing.assert_installed(InstallSource::Download);
+}
+
+#[test]
+fn giving_up_keeps_the_bytes_and_another_try_goes_on_from_them() {
+    let setup = Setup::new(&[[Plan::CutAfter(10_000)].as_slice(), &[Plan::NetworkDown; TRIES - 1]].concat());
+    setup.installer.download(BUNDLE_ID).unwrap();
+    let failed = setup.until_settled().pop();
+    assert!(matches!(failed, Some(InstallState::Failed { step: InstallStep::Connection, .. })), "{failed:?}");
+    assert_eq!(setup.store.partial_bytes(BUNDLE_ID), 10_000);
+
+    setup.installer.download(BUNDLE_ID).unwrap();
+    setup.until_settled();
+
+    setup.assert_installed(InstallSource::Download);
+    assert_eq!(setup.source.offsets().last(), Some(&10_000));
+}
+
+#[test]
+fn the_waits_grow_from_one_second_to_thirty() {
+    let InstallerSettings { first_retry_delay, max_retry_delay, tries_without_progress, .. } = InstallerSettings::default();
+    let growing = std::iter::successors(Some(first_retry_delay), |delay| Some((*delay * 2).min(max_retry_delay)));
+    let waits: Vec<u64> = growing.take(tries_without_progress as usize - 1).map(|delay| delay.as_secs()).collect();
+
+    assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+}
+
+/// The page says that another try isn't likely to help for a file that is gone, and to wait for a server with a problem.
+#[test]
+fn a_refused_request_and_a_failing_server_are_told_apart() {
+    for (code, tries, expected) in [(404, 1, InstallStep::Request), (403, 1, InstallStep::Request), (500, TRIES, InstallStep::Download)] {
+        let setup = Setup::new(&vec![Plan::Status(code); tries]);
+        setup.installer.download(BUNDLE_ID).unwrap();
+
+        let failed = setup.until_settled().pop();
+
+        let named = matches!(failed, Some(InstallState::Failed { step, error: ErrorName::ModelDownloadFailed, .. }) if step == expected);
+        assert!(named, "{code}: {failed:?}");
+        assert_eq!(setup.source.offsets().len(), tries, "{code}");
+    }
 }
 
 #[test]
@@ -398,6 +482,40 @@ fn imports_an_unpacked_folder() {
 }
 
 #[test]
+fn an_installed_model_imported_again_changes_nothing_and_says_so() {
+    let setup = Setup::new(&[]);
+    let archive = write_archive(setup.root.path(), &fake_archive(&[]));
+    setup.installer.import(archive.clone()).unwrap();
+    setup.until_settled();
+    let folder = FakeBundleFiles::write(setup.root.path().join("unpacked"));
+
+    for again in [archive, folder] {
+        setup.installer.import(again).unwrap();
+        let states = setup.until(|state| matches!(state, InstallState::AlreadyInstalled { .. }));
+        assert_eq!(states.last(), Some(&InstallState::AlreadyInstalled { bundle_id: BUNDLE_ID.into() }));
+        setup.installer.cancel().unwrap();
+        assert_eq!(setup.installer.state(), InstallState::Idle, "the message is dismissed");
+    }
+    assert_eq!(setup.installed(), [BUNDLE_ID]);
+}
+
+#[test]
+fn an_import_cancelled_while_it_runs_installs_nothing_or_had_finished() {
+    let setup = Setup::new(&[]);
+    let archive = write_archive(setup.root.path(), &fake_archive(&[]));
+
+    setup.installer.import(archive).unwrap();
+    setup.installer.cancel().unwrap();
+    assert_eq!(setup.installer.state(), InstallState::Idle);
+    setup.until_settled();
+
+    // A cancel after the last step is too late; any other leaves nothing behind.
+    let installed = setup.installed();
+    assert!(installed.is_empty() || installed == [BUNDLE_ID], "{installed:?}");
+    assert_eq!(setup.installer.state(), InstallState::Idle);
+}
+
+#[test]
 fn a_changed_folder_is_not_a_model() {
     let setup = Setup::new(&[]);
     let folder = FakeBundleFiles::write(setup.root.path().join("unpacked"));
@@ -419,6 +537,52 @@ fn a_wrong_or_missing_file_is_refused() {
     assert_eq!(failed_with(&setup.until_settled()), Some(ErrorName::ModelChecksumMismatch));
     setup.installer.import(setup.root.path().join("missing.tar.bz2")).unwrap();
     assert_eq!(failed_with(&setup.until_settled()), Some(ErrorName::FileUnreadable));
+}
+
+/// A cut-off, longer or changed copy names the bundle it is a copy of, so the page can say it isn't whole.
+#[test]
+fn a_broken_copy_of_a_model_is_refused_as_that_model() {
+    let archive = fake_archive(&[]);
+    let changed_end = [&archive[..archive.len() - 1], b"?"].concat();
+    for copy in [archive[..archive.len() - 100].to_vec(), [archive.as_slice(), b"more"].concat(), changed_end] {
+        let setup = Setup::new(&[]);
+
+        setup.installer.import(write_archive(setup.root.path(), &copy)).unwrap();
+
+        let refused = setup.until_settled().pop();
+        let expected = InstallState::Failed {
+            bundle_id: Some(BUNDLE_ID.into()),
+            source: InstallSource::Import,
+            step: InstallStep::Check,
+            error: ErrorName::ModelChecksumMismatch,
+        };
+        assert_eq!(refused, Some(expected), "{} of {} bytes", copy.len(), archive.len());
+        assert!(setup.installed().is_empty());
+    }
+}
+
+#[test]
+fn a_refused_import_can_be_dismissed_and_keeps_a_paused_downloads_bytes() {
+    let setup = Setup::with(fake_archive(&[]), &[Plan::CutAfter(8192)], PLENTY_OF_SPACE, LONG_RETRY);
+    let wrong = setup.root.path().join("notes.tar.bz2");
+    fs::write(&wrong, b"not a model").unwrap();
+
+    setup.installer.import(wrong.clone()).unwrap();
+    setup.until_settled();
+    setup.installer.cancel().unwrap();
+    assert_eq!(setup.installer.state(), InstallState::Idle);
+
+    setup.installer.download(BUNDLE_ID).unwrap();
+    setup.until(|state| matches!(state, InstallState::WaitingForNetwork { .. }));
+    setup.installer.pause();
+    // Once for the request, once when the job has ended.
+    setup.until(|state| matches!(state, InstallState::Paused { .. }));
+    setup.until(|state| matches!(state, InstallState::Paused { .. }));
+    setup.installer.import(wrong).unwrap();
+    setup.until(|state| matches!(state, InstallState::Failed { .. }));
+    setup.installer.cancel().unwrap();
+
+    assert!(matches!(setup.installer.state(), InstallState::Paused { bytes_done: 8192, .. }), "the paused download shows again");
 }
 
 /// The real bundles next to this repo (`../lectrice/models/`): their kept files must match the manifest's digests.
@@ -484,7 +648,7 @@ fn the_real_fast_archive_downloads_resumes_and_unpacks_to_the_pinned_files() {
     let manifest = Manifest::builtin().unwrap();
     let bundle = manifest.bundles.iter().find(|bundle| bundle.variant == crate::models::ModelVariant::Fast).unwrap().clone();
     let settings =
-        crate::models::HttpSettings { user_agent: "Lectrice/0.1.0".into(), connect_timeout: Duration::from_secs(15), read_timeout: Duration::from_secs(30) };
+        crate::models::HttpSettings { user_agent: "Lectrice/0.1.0".into(), connect_timeout: Duration::from_secs(15), read_timeout: Duration::from_secs(10) };
     let root = tempfile::tempdir().unwrap();
     let (installer, states, recorder, store) =
         real_installer(root.path(), Arc::new(crate::models::HttpModelSource::new(settings).unwrap()), Arc::new(crate::models::DiskFreeSpace));
@@ -507,7 +671,7 @@ fn the_real_fast_archive_downloads_resumes_and_unpacks_to_the_pinned_files() {
     assert!(first_progress >= paused_bytes, "the server ignored the range: {first_progress} < {paused_bytes}");
     assert_eq!(next_settled(&states, DOWNLOAD_WAIT), InstallState::Idle);
     assert_eq!(*recorder.installed.lock().unwrap(), vec![bundle.id.clone()]);
-    let copied = copy_kept_files(&store.bundle_dir(&bundle.id), &manifest, &bundle, &root.path().join("check")).unwrap();
+    let copied = copy_kept_files(&store.bundle_dir(&bundle.id), &manifest, &bundle, &root.path().join("check"), &|| false).unwrap();
     assert_eq!((copied.digest, copied.bytes), (bundle.files_sha256.clone(), bundle.installed_bytes));
     eprintln!("paused at {paused_bytes} bytes, resumed at {first_progress}");
 }

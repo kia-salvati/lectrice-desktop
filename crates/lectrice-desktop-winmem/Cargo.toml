@@ -1,0 +1,22 @@
+[package]
+name = "lectrice-desktop-winmem"
+description = "Windows only: how much memory this process can still get. One of the four crates here that call Win32 directly."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Already in the tree through Tauri; pinned like the rest.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
+
+# Not the workspace lints: they forbid `unsafe`, and one Win32 call is this crate's whole job. Every unsafe block must
+# say why it is sound.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

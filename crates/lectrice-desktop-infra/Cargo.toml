@@ -26,17 +26,26 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-n
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { workspace = true, features = ["rt"] }
 lectrice-link.workspace = true
-# The phone helper: mDNS advertising (pure Rust, no async runtime), the interface list it also uses, and the
-# idle-sleep inhibitor (logind on Linux, SetThreadExecutionState on Windows).
+# The phone helper: mDNS advertising (pure Rust, no async runtime) and the interface list it also uses.
 mdns-sd = { version = "=0.21.7", default-features = false }
 if-addrs = "=0.15.0"
-keepawake = "=0.6.1"
+
+# D-Bus: keeping the computer awake and notifications. Already in the tree through the single-instance plugin.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "=5.19.0"
+# Time limits for connecting, which zbus has none for. What zbus itself runs on, at the same versions.
+async-io = "=2.6.0"
+futures-lite = "=2.6.1"
 
 # The phone helper's identity key is wrapped with the Windows user's DPAPI key; the network it is on is known by the
 # gateway's MAC address from Windows' adapter and neighbour tables.
 [target.'cfg(windows)'.dependencies]
 lectrice-desktop-dpapi.workspace = true
+lectrice-desktop-winmem.workspace = true
 lectrice-desktop-winnet.workspace = true
+lectrice-desktop-winpower.workspace = true
+# Toast notifications. Already in the tree through Tauri.
+windows = { version = "=0.62.2", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,6 +1,9 @@
 //! [`ModelSource`] over HTTPS: follows redirects (GitHub sends release assets to its asset host), resumes with
-//! `Range`, gives up on a read that stalls. TLS uses the OS certificate store; `HTTPS_PROXY` is honoured.
+//! `Range`, gives up on a read that stalls. Every request gets its own connection, so a retry never goes back to one
+//! that is stuck. TLS uses the OS certificate store; `HTTPS_PROXY` is honoured.
 
+use std::error::Error;
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +12,7 @@ use reqwest::StatusCode;
 use reqwest::header::{RANGE, USER_AGENT};
 use tokio::runtime::Runtime;
 
-use super::source::{ModelSource, ModelStream, Opened, SourceError};
+use super::source::{Answer, ModelSource, ModelStream, NetworkFault, Opened, SourceError};
 
 #[derive(Debug, Clone)]
 pub struct HttpSettings {
@@ -36,7 +39,12 @@ impl HttpModelSource {
             .map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot start the download runtime").with_source(error))?;
         let client = {
             let _inside_runtime = runtime.enter();
-            reqwest::Client::builder().connect_timeout(settings.connect_timeout).read_timeout(settings.read_timeout).build()
+            reqwest::Client::builder()
+                .connect_timeout(settings.connect_timeout)
+                .read_timeout(settings.read_timeout)
+                // Without the pool, HTTP/2 requests don't share a connection either.
+                .pool_max_idle_per_host(0)
+                .build()
         }
         .map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot create the download client").with_source(error.without_url()))?;
         Ok(Self { client, user_agent: settings.user_agent, runtime: Arc::new(runtime) })
@@ -56,7 +64,8 @@ impl ModelSource for HttpModelSource {
             StatusCode::OK => false,
             status => return Err(SourceError::Status { code: status.as_u16() }),
         };
-        Ok(Opened { resumed, stream: Box::new(HttpStream { response, runtime: self.runtime.clone() }) })
+        let answer = Answer { status: response.status().as_u16(), content_length: response.content_length(), protocol: format!("{:?}", response.version()) };
+        Ok(Opened { resumed, answer, stream: Box::new(HttpStream { response, runtime: self.runtime.clone() }) })
     }
 }
 
@@ -72,9 +81,19 @@ impl ModelStream for HttpStream {
     }
 }
 
-/// Without the URL: the logs never carry addresses.
+/// With its causes ("connection reset", a refused certificate) but without the URL: the logs never carry addresses.
 fn network(error: reqwest::Error) -> SourceError {
-    SourceError::Network { detail: error.without_url().to_string() }
+    let error = error.without_url();
+    let fault = if error.is_connect() {
+        NetworkFault::Unreachable
+    } else if error.is_timeout() {
+        NetworkFault::Stalled
+    } else {
+        NetworkFault::Cut
+    };
+    let causes = || std::iter::successors(Some(&error as &dyn Error), |&cause| cause.source());
+    let os_error = causes().find_map(|cause| cause.downcast_ref::<io::Error>()?.raw_os_error());
+    SourceError::Network { fault, os_error, detail: causes().map(ToString::to_string).collect::<Vec<_>>().join(": ") }
 }
 
 #[cfg(test)]

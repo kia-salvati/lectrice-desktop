@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-window-close-answer"
+description = "Enables the window_close_answer command without any pre-configured scope."
+commands.allow = ["window_close_answer"]
+
+[[permission]]
+identifier = "deny-window-close-answer"
+description = "Denies the window_close_answer command without any pre-configured scope."
+commands.deny = ["window_close_answer"]

@@ -1,0 +1,18 @@
+[package]
+name = "lectrice-desktop-pdf-worker"
+description = "The PDF worker program the app ships beside itself: PDFium in its own process, with memory and time limits."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "lectrice-pdf-worker"
+path = "src/main.rs"
+
+[dependencies]
+lectrice-pdf-worker.workspace = true
+
+[lints]
+workspace = true

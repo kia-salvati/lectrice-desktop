@@ -1,18 +1,20 @@
 [workspace]
 resolver = "3"
-members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winnet", "src-tauri"]
+members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winmem", "crates/lectrice-desktop-winnet", "crates/lectrice-desktop-winpower", "crates/lectrice-desktop-pdf-worker", "src-tauri"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
 lectrice-desktop-infra = { path = "crates/lectrice-desktop-infra" }
 lectrice-desktop-dpapi = { path = "crates/lectrice-desktop-dpapi" }
+lectrice-desktop-winmem = { path = "crates/lectrice-desktop-winmem" }
 lectrice-desktop-winnet = { path = "crates/lectrice-desktop-winnet" }
+lectrice-desktop-winpower = { path = "crates/lectrice-desktop-winpower" }
 # The shared core and its web layer, pinned to a main-repo release. Local builds use the .cargo/config.toml override.
 lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }
 lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }
@@ -20,6 +22,8 @@ lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.
 lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }
 # The phone helper link (file 24).
 lectrice-link = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0", features = ["server"] }
+# Reads PDFs in a program of its own, with memory and time limits (docs/2026-12-21-pdf-process-spec.md in the main repo).
+lectrice-pdf-worker = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.4.0" }
 
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["json", "env-filter"] }

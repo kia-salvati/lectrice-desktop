@@ -17,7 +17,8 @@ pub const ROOT: &str = "fake-bundle";
 pub const BUNDLE_ID: &str = "fake-fp32";
 const ENGINE_ID: &str = "fake-engine";
 const MODEL_FILE: &str = "model.onnx";
-const MODEL_BYTES: usize = 96 * 1024;
+/// Several bzip2 blocks (100 KB each here), so a cut copy still has a readable start, like the real archives.
+const MODEL_BYTES: usize = 256 * 1024;
 const ARCHIVE_FILE: &str = "fake.tar.bz2";
 pub const URL: &str = "https://models.invalid/fake.tar.bz2";
 const FILE_MODE: u32 = 0o644;
@@ -129,6 +130,8 @@ pub fn manifest_for(archive: &[u8]) -> Manifest {
         id: BUNDLE_ID.into(),
         variant: ModelVariant::Fp32,
         name: "Fake".into(),
+        model_name: "Test Model v1".into(),
+        build_name: "original".into(),
         engine_id: ENGINE_ID.into(),
         archive_name: ARCHIVE_FILE.into(),
         url: URL.into(),

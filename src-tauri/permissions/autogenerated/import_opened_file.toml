@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-opened-file"
+description = "Enables the import_opened_file command without any pre-configured scope."
+commands.allow = ["import_opened_file"]
+
+[[permission]]
+identifier = "deny-import-opened-file"
+description = "Denies the import_opened_file command without any pre-configured scope."
+commands.deny = ["import_opened_file"]

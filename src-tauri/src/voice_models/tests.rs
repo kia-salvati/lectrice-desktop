@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use lectrice_desktop_infra::models::files::copy_kept_files;
-use lectrice_desktop_infra::models::{ModelVariant, Opened, SourceError};
+use lectrice_desktop_infra::models::{ModelVariant, NetworkFault, Opened, SourceError};
 use lectrice_domain::ExportRecordStore;
 use lectrice_infra::FsExportRecordStore;
 use tempfile::TempDir;
@@ -27,7 +27,7 @@ struct NoNetwork;
 
 impl ModelSource for NoNetwork {
     fn open(&self, _url: &str, _offset: u64) -> Result<Opened, SourceError> {
-        Err(SourceError::Network { detail: "offline".into() })
+        Err(SourceError::Network { fault: NetworkFault::Unreachable, os_error: None, detail: "offline".into() })
     }
 }
 
@@ -62,7 +62,7 @@ fn fake_bundle(root: &Path, id: &str, variant: ModelVariant, model_file: &str) -
     bundle.model_file = model_file.into();
     bundle.extra_files = Vec::new();
     let single = Manifest { bundles: vec![bundle.clone()], ..builtin };
-    let copied = copy_kept_files(&folder, &single, &bundle, &root.join(format!("{id}-digest"))).unwrap();
+    let copied = copy_kept_files(&folder, &single, &bundle, &root.join(format!("{id}-digest")), &|| false).unwrap();
     bundle.files_sha256 = copied.digest;
     bundle.installed_bytes = copied.bytes;
     (bundle, folder)
@@ -154,7 +154,7 @@ fn the_first_imported_bundle_becomes_active_and_its_engine_is_loaded() {
     let overview = setup.models.overview();
     assert_eq!(overview.active_bundle.as_deref(), Some(FULL));
     assert!(overview.bundles[0].installed && overview.bundles[0].active);
-    assert_eq!(overview.engine, EngineStatus::Failed { bundle_id: Some(FULL.into()), error: ErrorName::SpeechEngineUnavailable });
+    assert_eq!(overview.engine, EngineStatus::Failed { bundle_id: Some(FULL.into()), error: ErrorName::SpeechEngineUnavailable, shortage: None });
     let prefs = PrefsStore::open(test_support::folders(&setup.root).models).get();
     assert_eq!(prefs.active_bundle.as_deref(), Some(FULL));
 }
@@ -215,6 +215,27 @@ fn not_now_is_remembered() {
 
     assert!(setup.models.overview().setup_dismissed);
     assert!(PrefsStore::open(test_support::folders(&setup.root).models).get().setup_dismissed);
+}
+
+/// A kill while an engine loads leaves the mark; the second in a row must not keep the app from starting.
+#[test]
+fn a_load_that_ended_the_app_twice_is_left_out_at_the_next_start() {
+    let setup = Setup::new();
+    setup.import(0);
+    let models = test_support::folders(&setup.root).models;
+    let (manifest, store) = (setup.models.installer.manifest().clone(), BundleStore::new(&models));
+    let prefs = PrefsStore::open(&models);
+    assert_eq!(prefs.get().interrupted_loads, 0, "a load that came back, even with a failure, leaves no mark");
+    let started_with = |interrupted| {
+        prefs.update(|prefs| prefs.interrupted_loads = interrupted).unwrap();
+        startup_target(&manifest, &store, &prefs).map(|target| target.bundle_id)
+    };
+
+    assert_eq!(started_with(1).as_deref(), Some(FULL));
+    assert_eq!(started_with(2), None);
+
+    let during = marked_load(&prefs, || PrefsStore::open(&models).get().interrupted_loads);
+    assert_eq!((during, PrefsStore::open(&models).get().interrupted_loads), (3, 0));
 }
 
 #[test]

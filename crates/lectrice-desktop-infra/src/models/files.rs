@@ -44,11 +44,12 @@ pub struct CopiedFiles {
 /// Copies `bundle`'s kept files from `source` (a bundle folder) into `target`, hashing them on the way.
 /// `FileUnreadable` when a file can't be read, `ModelChecksumMismatch` when a required file is missing or a kept
 /// path is a link (never followed).
-pub fn copy_kept_files(source: &Path, manifest: &Manifest, bundle: &Bundle, target: &Path) -> AppResult<CopiedFiles> {
+/// `stop` is asked before each file; `RequestCancelled` when it says yes.
+pub fn copy_kept_files(source: &Path, manifest: &Manifest, bundle: &Bundle, target: &Path, stop: Stop<'_>) -> AppResult<CopiedFiles> {
     let mut digest = FilesDigest::default();
     let mut bytes = 0;
     for file in manifest.required_files(bundle) {
-        bytes += copy_one(source, file, target, &mut digest)?;
+        bytes += copy_one(source, file, target, &mut digest, stop)?;
     }
     for folder in &manifest.shared_folders {
         let mut pending = vec![folder.clone()];
@@ -62,7 +63,7 @@ pub fn copy_kept_files(source: &Path, manifest: &Manifest, bundle: &Bundle, targ
                 if kind.is_dir() {
                     pending.push(child);
                 } else {
-                    bytes += copy_one(source, &child, target, &mut digest)?;
+                    bytes += copy_one(source, &child, target, &mut digest, stop)?;
                 }
             }
         }
@@ -70,7 +71,10 @@ pub fn copy_kept_files(source: &Path, manifest: &Manifest, bundle: &Bundle, targ
     Ok(CopiedFiles { digest: digest.finish(), bytes })
 }
 
-fn copy_one(source: &Path, relative: &str, target: &Path, digest: &mut FilesDigest) -> AppResult<u64> {
+fn copy_one(source: &Path, relative: &str, target: &Path, digest: &mut FilesDigest, stop: Stop<'_>) -> AppResult<u64> {
+    if stop() {
+        return Err(cancelled());
+    }
     let from = source.join(relative);
     let metadata = fs::symlink_metadata(&from).map_err(|_| not_a_model(format!("{relative} is missing")))?;
     if !metadata.is_file() {
@@ -109,6 +113,13 @@ pub fn create_file(target: &Path, relative: &str) -> AppResult<File> {
 }
 
 /// The registry's "damaged / not a voice model" name.
+/// Asked during a long copy or unpack: the user cancelled the import.
+pub type Stop<'a> = &'a dyn Fn() -> bool;
+
+pub fn cancelled() -> AppError {
+    AppError::new(ErrorName::RequestCancelled).with_detail("the model import was cancelled")
+}
+
 pub fn not_a_model(detail: String) -> AppError {
     AppError::new(ErrorName::ModelChecksumMismatch).with_detail(detail)
 }
@@ -131,7 +142,7 @@ mod tests {
         let source = FakeBundleFiles::write(root.path().join("source"));
         let target = root.path().join("target");
 
-        let copied = copy_kept_files(&source, &manifest, bundle, &target).unwrap();
+        let copied = copy_kept_files(&source, &manifest, bundle, &target, &|| false).unwrap();
 
         assert_eq!(copied.digest, bundle.files_sha256);
         assert_eq!(copied.bytes, bundle.installed_bytes);
@@ -147,7 +158,7 @@ mod tests {
         let source = FakeBundleFiles::write(root.path().join("source"));
         fs::remove_file(source.join("voices.bin")).unwrap();
 
-        let error = copy_kept_files(&source, &manifest, bundle, &root.path().join("target")).err().unwrap();
+        let error = copy_kept_files(&source, &manifest, bundle, &root.path().join("target"), &|| false).err().unwrap();
 
         assert_eq!(error.primary(), ErrorName::ModelChecksumMismatch);
     }
@@ -162,7 +173,7 @@ mod tests {
         fs::remove_file(source.join("tokens.txt")).unwrap();
         std::os::unix::fs::symlink("/etc/hostname", source.join("tokens.txt")).unwrap();
 
-        let error = copy_kept_files(&source, &manifest, bundle, &root.path().join("target")).err().unwrap();
+        let error = copy_kept_files(&source, &manifest, bundle, &root.path().join("target"), &|| false).err().unwrap();
 
         assert_eq!(error.primary(), ErrorName::ModelChecksumMismatch);
     }

@@ -21,3 +21,4 @@ e361d842da1d290351860ad6dcce2673a1e42e4f873a3ae1ff4eb92c6adaa882  common/native/
 9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d  common/tauri.txt  https://crates.io/crates/tauri/2.12.4 (LICENSE-MIT)
 da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93  common/react.txt  https://www.npmjs.com/package/react/v/19.3.1 (LICENSE)
 246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30  windows/FFmpeg-COPYING.LGPLv2.1.txt  https://ffmpeg.org/releases/ffmpeg-8.0.3.tar.xz (COPYING.LGPLv2.1)
+16ee10201e59970e68c3abc27c677877c45752c02e636c6411801a7cc1361091  common/adobe-glyph-list.txt  the head of glyphlist.txt (https://github.com/adobe-type-tools/agl-aglfn, table version 2.0), as it is in the core's repo
