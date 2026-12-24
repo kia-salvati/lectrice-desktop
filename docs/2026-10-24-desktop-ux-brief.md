@@ -40,7 +40,7 @@ No new colour tokens.
 |---|---|---|
 | Models | **Full quality** `kokoro-en-v1_0-fp32`: 350 MB download, 384 MB on disk. **Smaller** `kokoro-en-v1_0-int8`: 132 MB download, 173 MB on disk | spec §9.1 |
 | Space needed to install | download left + installed + 200 MB → Full **934 MB**, Smaller **505 MB** | spec §9.2 |
-| English voices | 28, same in both models; default `af_heart` = "Heart · American English" | Android 16, main CLAUDE.md |
+| English voices | 28, same in both models; default `af_heart` = "Heart · American English" | Android 16 |
 | Sample line (fixed) | "This is how I sound when I read your books aloud." (route `GET /api/voices/{id}/sample` exists) | Android 01 §3.7, `lectrice-api` |
 | Download states | Choosing → Downloading ⇄ Paused → Verifying → Ready; plus WaitingForNetwork (retry 30 s → 5 min), Retrying (1st damaged), Failed (2nd damaged = `ModelChecksumMismatch`, HTTP = `ModelDownloadFailed`), NoSpace (`StorageFull`), EngineFailed | spec §9.2 |
 | Import | a `.tar.bz2` whose SHA-256 matches the manifest: `kokoro-multi-lang-v1_0.tar.bz2` or `kokoro-int8-multi-lang-v1_0.tar.bz2` | spec §9.2 |
@@ -284,7 +284,7 @@ license list as an accordion. Reached from the settings page. Pairs with UX2-A.
 2. The ffmpeg message says "**restart Lectrice**" after installing. A "Check again" button instead would need the app to
    look for ffmpeg again while running (small extra work in D6). Worth it?
 3. Paths: this brief and the options file live in `lectrice-desktop/docs/` and `lectrice-desktop/design/` (as the
-   orchestrator asked), while the desktop CLAUDE.md and plan D5 say `../lectrice/docs` and `../lectrice/design`. Which
+   orchestrator asked), while plan D5 says `../lectrice/docs` and `../lectrice/design`. Which
    one should be the rule from now on?
 
 Notes for Opus (wiring, not for the user): D6 says "export a chapter range", but the HTTP export route takes only

@@ -19,7 +19,7 @@ Same in all options: the "voice needed" ready-card (P3), the version toast (P4),
 
 **Picked (Opus, 2026-11-13, the user can change it): P1-A + P2-A.** Options file:
 `design/2026-11-13-phone-helper-options.html`. P2-B also showed a flaw when built: the floating chip covers the
-library header's Settings button. The options file predates security review S4/S5: its `wrong-code` and `checking`
+library header's Settings button. The options file is older than the rules on wrong codes: its `wrong-code` and `checking`
 states show the old behaviour (a new code after wrong tries); §3 and §4.2 below are the current rules and the app
 follows them.
 
@@ -184,7 +184,7 @@ tab as today (the card closes once the download starts).
 
 ### 4.2 Pairing card
 
-Security review S4 changed this part: a wrong code never brings a new code by itself; the third wrong code closes the
+Changed on 2026-11-13: a wrong code never brings a new code by itself; the third wrong code closes the
 card's code, and only the user's click opens a new one.
 
 - Container: `bg2`, radius 12px, padding 1.5rem, 1px `line`.
@@ -251,7 +251,7 @@ body "{phoneName} has an older Lectrice. Update it to use this computer." ✕ �
   - P3+P4: `model-card-library` · `model-card-reader` · `model-card-rail` (chapters rail open) · `toast-update-computer`
     · `toast-update-phone`.
 - The countdown really runs in `showing` (2:00 → 0:00, then switch to `expired` on its own); "Copy" shows "Copied".
-- Placeholder content: computer "Kia's laptop", address `192.168.1.20:47878`, extra address `10.0.0.5:47878`, code
+- Placeholder content: computer "Sam's laptop", address `192.168.1.20:47878`, extra address `10.0.0.5:47878`, code
   `482913` (wrong-code: `705 218`), library and reader text invented (gardens or software; **never text from the user's
   books**).
 - **No visible scrollbars anywhere** (`scrollbar-width: none` + `::-webkit-scrollbar { display: none }`); scrolling

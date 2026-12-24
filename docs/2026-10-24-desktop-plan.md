@@ -19,7 +19,7 @@ anything UNVERIFIED that is now verified, open points).
   frontend changes in the main repo: `npm run lint`, `npm test`, `npm run build` (both `--mode desktop` and the
   default), and the web app still works against `cargo run -p lectrice-api`.
 - **Running the Linux build here** = `cargo tauri dev` (or `cargo tauri build --bundles rpm` and installing the
-  `.rpm`), opening a real PDF from `~/Desktop`, playing a few sentences.
+  `.rpm`), opening a real PDF, playing a few sentences.
 - No commits, no pushes, no tags unless the user says so (propose groups and messages first). No book text in any
   file. Downloads only from official sources (GitHub releases of the projects, ffmpeg.org, crates.io, npm) or a
   checksummed mirror. Every native download is pinned in `native/SHA256SUMS`.
@@ -162,7 +162,7 @@ Runs **in parallel** with D3/D4; only the "user picks" moments wait.
 
 ### W3 · Test round on the user's Windows PC (user, guided by Opus)
 
-- Copy `target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe` to the PC (RustDesk file transfer, USB or a
+- Copy `target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe` to the PC (any file transfer, USB or a
   LAN share).
 - Checklist (the user ticks and reports; Opus writes `W3.md` and fixes in a follow-up step):
   1. Install: SmartScreen "More info → Run anyway"; installs without admin; Start menu entry.

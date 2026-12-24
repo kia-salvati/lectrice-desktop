@@ -1,6 +1,6 @@
 # W2-fix · The Windows installer installed nothing (Opus, 2026-10-25)
 
-## Bug (W3, the user's PC)
+## Bug (W3, a real Windows PC)
 
 The wizard ended with "Completed", but its details list had only "Completed", `%LOCALAPPDATA%\Lectrice` didn't exist,
 and the desktop shortcut pointed to a missing `lectrice.exe`. Defender removed nothing.

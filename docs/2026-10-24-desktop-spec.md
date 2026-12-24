@@ -1,7 +1,7 @@
 # Lectrice Desktop: design spec (D0, 2026-10-24)
 
 Status: **draft for the user's review.** Build agents follow `2026-10-24-desktop-plan.md`.
-Read with: the main repo's `CLAUDE.md`, `docs/2026-10-21-design-spec.md` (the web/backend contract),
+Read with: the main repo's `docs/2026-10-21-design-spec.md` (the web/backend contract),
 `docs/2026-10-23-android-spec.md` §3 (two repos in sync) and `docs/android-logic/01-first-run-and-model-download.md`.
 
 Words used here:
@@ -191,7 +191,7 @@ Every command is listed in the app's capability file; no plugin permission is gr
 - `app.security.csp`: `default-src 'self'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost lectrice:
   http://lectrice.localhost; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline';
   object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`
-  (`'unsafe-inline'` only for styles; the last three were added by the 2026-11-13 security review, S14: no `<base>`
+  (`'unsafe-inline'` only for styles; the last three were added on 2026-11-13: no `<base>`
   can redirect relative URLs, no form can post anywhere, and no page can frame the app).
 - The app's data, cache and log folders are created `0700` on Linux (and set to it at every start); a "Save as…"
   export is `0600` (S11). On Windows they are under the user's own `%LOCALAPPDATA%`.
@@ -277,7 +277,7 @@ Logic goes to Opus; new screens and their styles follow the design flow (§16).
   `SHERPA_ONNX_ARCHIVE_DIR=native/downloads` (the crate's own offline switch). Digests above are GitHub's published
   asset digests, read 2026-10-24.
 - Same version as the main repo (`pdfium_7881` feature of `pdfium-render 0.9.4`, sherpa-onnx `=1.13.8`).
-- All downloads come from GitHub releases of the projects themselves (reachable from this network).
+- All downloads come from GitHub releases of the projects themselves.
 
 ## 8. Export (M4B) and ffmpeg
 
@@ -443,8 +443,8 @@ Tauri identifier `app.lectrice.desktop` (it names the folders, so it must not ch
 | **Wine here** (optional) | run `ffmpeg.exe` and the Tauri-free test binaries (`lectrice-desktop-infra`, core) | WebView2 under Wine isn't reliable: never a substitute for the real PC |
 | **The user's Windows PC** | everything visible: install, SmartScreen, first run, play, export, save, uninstall | manual; checklist per step in the plan |
 
-Recommendation: both cross-build (daily work) and CI (releases). Getting the installer to the Windows PC: RustDesk's
-file transfer, a USB stick or a LAN share (not a GitHub release: public releases are for real versions).
+Recommendation: both cross-build (daily work) and CI (releases). Getting the installer to the Windows PC: a file
+transfer, a USB stick or a LAN share (not a GitHub release: public releases are for real versions).
 
 ## 14. Updates and signing (later)
 

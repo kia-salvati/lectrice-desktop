@@ -33,7 +33,7 @@ were just written. Two things made it worse:
   was never loaded;
 - every such failure was shown as "The download failed".
 
-That this is what happened on the user's Windows PC is likely but not proven: it needs the log from that PC (the line
+That this is what happened on the Windows PC it was reported from is likely but not proven: it needs the log from that PC (the line
 "Model install failed"). It doesn't explain a failure on Linux.
 
 ## What changed

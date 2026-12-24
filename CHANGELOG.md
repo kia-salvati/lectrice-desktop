@@ -4,7 +4,7 @@ What changed in Lectrice for desktop, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
-## [0.3.0] - not released yet
+## [0.3.0] - 2026-12-24
 
 Uses the core and page 0.5.0.
 
@@ -37,7 +37,8 @@ Uses the core and page 0.5.0.
 - File dialogs open in your own folders, also from the AppImage.
 - The log no longer has the name of your home folder.
 
-### From the test on a real Windows PC
+### The newest parts
+They answer a test of an earlier build on a real Windows PC. So far they have run only on Linux.
 - **"Library" at the top left and Settings at the top right** of every open book, always there.
 - **A bookmark sign beside the sentence that is read.** One press saves the sentence, another one opens a card for a **note**. Notes are found by "Find" and are in the backup.
 - Closing the window while a note is being written saves it first.

@@ -1,4 +1,4 @@
-//! Windows parts of the phone helper. Several are first versions (checked on the user's PC):
+//! Windows parts of the phone helper. Several are first versions (checked on a real PC):
 //! - Windows' own Public / Private mark for the network isn't read (TODO: `INetworkListManager`), so there is no
 //!   Public-network notice; the helper's own allow-list and Windows Defender Firewall are the guards;
 //! - memory is reported as unknown, so no second engine is loaded for a phone.

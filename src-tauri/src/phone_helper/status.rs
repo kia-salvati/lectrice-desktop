@@ -235,7 +235,7 @@ mod tests {
         let status = PhoneHelperStatus {
             enabled: true,
             listening: Listening::Ready,
-            computer_name: "Kia's laptop".into(),
+            computer_name: "Sam's laptop".into(),
             addresses: vec!["192.168.1.20:47878".into()],
             notice: None,
             network: Network::Allowed { name: None },
@@ -263,7 +263,7 @@ mod tests {
             json!({
                 "enabled": true,
                 "listening": "ready",
-                "computerName": "Kia's laptop",
+                "computerName": "Sam's laptop",
                 "addresses": ["192.168.1.20:47878"],
                 "notice": null,
                 "network": { "kind": "allowed", "name": null },

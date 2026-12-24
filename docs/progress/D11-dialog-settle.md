@@ -36,7 +36,7 @@ are untouched.
 The mock-mode build (`vite build --mode mock`) served from the scratchpad; a CDP script put an invented 60-byte
 `invented.pdf` (`%PDF-1.4 …`) into the hidden input and fired `change` (what a dialog does), or dispatched a `drop`
 on the drop zone. A `MutationObserver` records when an `<h2>` starting with "Reading " first exists, in ms after the
-event. No book from `~/Desktop` was used; the log held only ms and booleans.
+event. No real book was used; the log held only ms and booleans.
 
 | Run | `hasFocus()` at `change` | "Reading …" first seen |
 |---|---|---|

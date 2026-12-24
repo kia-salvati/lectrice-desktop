@@ -6,14 +6,14 @@ this page asks for. Nothing here needs admin rights.
 ## 0. Copy the files over
 
 On the laptop, everything is in one folder:
-`~/Desktop/learning/lectrice-desktop/target/x86_64-pc-windows-msvc/release-for-windows/`
+`lectrice-desktop/target/x86_64-pc-windows-msvc/release-for-windows/`
 
 - `Lectrice_…_x64-setup.exe`: the installer
 - `lighthouse-test.pdf`: a short made-up book (two chapters) for the tests
 - `SHA256SUMS`: the installer's checksum
 - this checklist
 
-Copy the folder to the Windows PC with RustDesk's file transfer (or a USB stick), for example into `Downloads`.
+Copy the folder to the Windows PC with any file transfer (or a USB stick), for example into `Downloads`.
 Optional check in PowerShell: `Get-FileHash .\Lectrice_*-setup.exe` must match the number in `SHA256SUMS`.
 
 ## 1. Install

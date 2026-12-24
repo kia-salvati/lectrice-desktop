@@ -28,7 +28,7 @@ and the Windows installer and `release-for-windows/` were not touched.
 - **Input:** a small Wayland client using KWin's `org_kde_kwin_fake_input`. It does the real click on **Open PDF…**
   (or the first-run **Open a PDF…**), then in the GTK "Select File" dialog: Ctrl+L, types the path, Enter.
 - **PDFs, all invented:** a book-like 147-page PDF (16 chapters × 6 sections, a contents page, running headers, page
-  numbers, code listings, an outline: 1,180 blocks in the reader) and a short 5-page one. No book from `~/Desktop` was
+  numbers, code listings, an outline: 1,180 blocks in the reader) and a short 5-page one. No real book was
   opened or played.
 
 ## What the frames show
@@ -49,7 +49,7 @@ updates, so that frame stays on screen until WebKit sends a new one. That's norm
 ## The NVIDIA idea (`WEBKIT_DISABLE_COMPOSITING_MODE` / `WEBKIT_DISABLE_DMABUF_RENDERER`)
 
 This laptop is hybrid. The screen (`eDP`) is driven by the **AMD Radeon 680M**. Plasma's KWin renders on it
-(`supportInformation`: radeonsi, Mesa 26.0.3). The RTX 3080 Ti runs nothing (`nvidia-smi`: no processes). The app
+(`supportInformation`: radeonsi, Mesa 26.0.3). The second graphics card runs nothing (`nvidia-smi`: no processes). The app
 started in the real session opens only the AMD render node (`/dev/dri/renderD128`) in its UI process and in
 `WebKitWebProcess`, and no `/dev/nvidia*` device. glvnd loads NVIDIA's EGL library, but nothing renders through it.
 So WebKitGTK + NVIDIA is not the cause here, and setting those variables at start would only cost speed: the
@@ -58,7 +58,7 @@ So WebKitGTK + NVIDIA is not the cause here, and setting those variables at star
 ## Fix
 
 Nothing to fix in the app's code. The app's frames are complete and in order. The mix comes from the desktop's
-window-close animation, which the app can't turn off for its dialogs. Through RustDesk, the fade is also
+window-close animation, which the app can't turn off for its dialogs. Over a remote desktop, the fade is also
 video-encoded, which makes it look worse.
 
 Things the user can choose (design/UX items, **not built**):

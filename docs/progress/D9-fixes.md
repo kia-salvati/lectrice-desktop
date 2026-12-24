@@ -1,6 +1,6 @@
 # D9 · Two bugs from the user's Linux test (Opus, 2026-10-25)
 
-1. A constant "zzzz" buzz under the voice (heard through RustDesk).
+1. A constant "zzzz" buzz under the voice (heard over a remote desktop).
 2. The "import successful" screen jumbled for a split second after importing a PDF.
 
 Nothing committed or pushed. Main repo `frontend/` on `feature/desktop-support`: 3 small edits. Desktop repo: docs
@@ -25,7 +25,7 @@ from the audio cache, so the same bytes). Analysis with numpy (`~/.local/opt/ort
 | Clicks or jumps | none (the largest second difference is 1.7× the 99.99th percentile, normal for speech) |
 
 So the app sends the voice out clean, with no added noise, hum or crackle, at 1× and 1.5×. The buzz is added later,
-in RustDesk's audio path (its capture, resampling or codec). The browser comparison was skipped because the user's
+in the remote desktop's audio path (its capture, resampling or codec). The browser comparison was skipped because the user's
 own test settled it. No playback code changed.
 
 ## Bug 2: what flashed, and the fix
@@ -59,8 +59,8 @@ After the fix (same capture): "The voice is ready" keeps its size from the first
 pick is "Reading invented.pdf…". The page log shows no idle drop zone.
 
 Not reproduced: a garbled ("jumbled") image. At 60 fps every frame here was a complete, correct screen. If the user still
-sees a garbled flash, the likely cause is the same as the buzz: RustDesk's video encoder blurs or breaks up big
-full-window changes (light/dark screen swaps) for a moment. Worth a look on the PC itself. Not covered: real frames
+sees a garbled flash, the likely cause is the same as the buzz: the remote desktop's video encoder blurs or breaks up big
+full-window changes (light/dark screen swaps) for a moment. Worth a look at the screen itself. Not covered: real frames
 under native Wayland (no capture tool without a portal prompt). WebKit's snapshots there showed the same clean
 sequence.
 
@@ -75,11 +75,11 @@ while importing.
 | Frontend `npx tsc -b`, `npm run lint`, `npm test` | ok, 37 passed |
 | Web `npm run build` + `grep -rlE "tauri\|__TAURI\|convertFileSrc\|lectrice:\|Voice setup\|Export audiobook\|kokoro-en-v1_0\|model-status\|export_save_as\|The voice is ready" dist/` | nothing found |
 | Desktop `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` | ok; shell 38, infra 69 (+2 ignored) |
-| `.rpm` (`scripts/build-release.sh --bundles rpm`) | `Lectrice-0.1.0-1.x86_64.rpm` 24,401,366 B, sha256 `831b7121fe8f6eab5e05c540fd573c1f4fc9cbb6bade9ff21d6f5e4f50d4ac96`; no `/home/kia` in the binary |
+| `.rpm` (`scripts/build-release.sh --bundles rpm`) | `Lectrice-0.1.0-1.x86_64.rpm` 24,401,366 B, sha256 `831b7121fe8f6eab5e05c540fd573c1f4fc9cbb6bade9ff21d6f5e4f50d4ac96`; no path of the home folder in the binary |
 | Windows (`LECTRICE_MAIN_DIR=../lectrice scripts/build-windows.sh`) | `Lectrice_0.1.0_x64-setup.exe` 13,746,152 B, sha256 `04c73a0bf9f0fb9e22e62ffce3865f2196bd25527d78ccce4bfd6bf72117c9fb`; copied to `release-for-windows/`, `SHA256SUMS` rewritten and checked, `W2.md` updated |
 
 Logs: the probe runs logged only ids, counts and ms (sentence-audio paths carry the document hash and sentence
-number). No book from `~/Desktop` was opened or played.
+number). No real book was opened or played.
 
 Cleanup: the probe example, its two temporary dev-dependencies (`Cargo.toml`/`Cargo.lock` restored byte for byte),
 the captures, the scratch library and model copies, the null sink and the scratch servers are gone. Left behind:

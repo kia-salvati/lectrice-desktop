@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn typed_names_are_checked_not_changed() {
-        assert_eq!(typed_computer_name("  Kia's laptop ").as_deref(), Some("Kia's laptop"));
+        assert_eq!(typed_computer_name("  Sam's laptop ").as_deref(), Some("Sam's laptop"));
         assert_eq!(typed_computer_name(&"é".repeat(MAX_NAME_CHARS)).map(|name| name.chars().count()), Some(MAX_NAME_CHARS));
         assert_eq!(typed_computer_name(&"x".repeat(MAX_NAME_CHARS + 1)), None);
         assert_eq!(typed_computer_name("   "), None);

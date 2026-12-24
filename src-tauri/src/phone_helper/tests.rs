@@ -651,9 +651,9 @@ fn forgetting_and_renaming_reach_the_server_and_the_store() {
     let session = phone.open_session(address);
 
     assert_eq!(desk.helper.rename("\u{202e}evil").unwrap_err().primary(), ErrorName::RequestInvalid);
-    desk.helper.rename("  Kia's laptop ").unwrap();
-    assert_eq!(desk.helper.status().computer_name, "Kia's laptop");
-    assert_eq!(desk.advertiser.started.lock().unwrap().last().unwrap().instance_name, "Kia's laptop");
+    desk.helper.rename("  Sam's laptop ").unwrap();
+    assert_eq!(desk.helper.status().computer_name, "Sam's laptop");
+    assert_eq!(desk.advertiser.started.lock().unwrap().last().unwrap().instance_name, "Sam's laptop");
     assert_eq!(desk.advertiser.live.load(Ordering::SeqCst), 1);
     assert_eq!(desk.helper.set_port(80).unwrap_err().primary(), ErrorName::RequestInvalid);
 
@@ -721,7 +721,7 @@ fn a_stranger_on_the_network_gets_nothing_and_changes_nothing() {
 fn a_phone_with_a_disguised_or_oversized_name_cannot_pair() {
     let desk = Desk::start(Duration::ZERO);
     let address = desk.enable();
-    for name in ["Kia's phone\u{202e}enohp", "line\nbreak", "tab\there", &"x".repeat(41), "   "] {
+    for name in ["Sam's phone\u{202e}enohp", "line\nbreak", "tab\there", &"x".repeat(41), "   "] {
         let code = desk.code();
         let config = ClientConfig { device_name: name.into(), app_version: "0.4.0".into(), timing: link_timing(), allow_loopback: true };
         let result = pair(address, &PairingCode::parse(&code).unwrap(), &StaticKeys::generate().unwrap(), &config);
