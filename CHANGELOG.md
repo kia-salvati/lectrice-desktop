@@ -37,10 +37,11 @@ Uses the core and page 0.5.0.
 - The log no longer has the name of your home folder.
 
 ### From the test on a real Windows PC
-<!-- TO FILL IN before the release: exports that wait behind other books, chapter titles cut in two. -->
 - **"Library" at the top left and Settings at the top right** of every open book, always there.
 - **A bookmark sign beside the sentence that is read.** One press saves the sentence, another one opens a card for a **note**. Notes are found by "Find" and are in the backup.
 - Closing the window while a note is being written saves it first.
+- **An export no longer waits for books that you opened and left before,** and its time left no longer counts waiting. One that has to wait says so.
+- A chapter title that the end of a page cut in two is one entry in the list.
 
 ### Safety
 - Stricter checks of PDFs, backups, files opened from outside and the link to the phone. Please update the phone app, too.
