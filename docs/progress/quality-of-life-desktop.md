@@ -416,6 +416,24 @@ close request first asks it (`window-closing`) and waits up to 2 s for `window_c
 
 Gates: 331 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt. **On Windows none of this was seen;** the checks 17 to 19 below are for that.
 
+# Test builds of round 15, the release candidate (2026-12-24)
+Desktop 0.3.0 with core and page 0.5.0 (core at `b1e15f5`), all from this worktree and `lectrice-core-features`: AppImage, deb, rpm, Windows installer.
+
+**The Windows installer without network.** Tauri fetches `nsis_tauri_utils.dll` at every build on Linux (it looks for `NSIS.exe`, which only its Windows tools have) and deletes its tool folder before. In the test rounds before, `makensis`
+was called by hand on a script that Tauri had written in round 12. That script would have been wrong now: the old version number and size, and without `licenses/adobe-glyph-list.txt`, which came later. Now Tauri writes it and calls `makensis`:
+1. `scripts/build-windows.sh --no-bundle`
+2. `cargo tauri bundle --target x86_64-pc-windows-msvc --config src-tauri/tauri.worker.conf.json`, with `target/nsis-bin` first in `PATH`, `XDG_CACHE_HOME` on an empty folder (so `~/.cache/tauri` stays as it is), and
+   `TAURI_BUNDLER_TOOLS_GITHUB_MIRROR_TEMPLATE='http://127.0.0.1:8099/<asset>'`, where a small file server gives out the cached DLL. Tauri checks its SHA-1 as always.
+
+**Over an installed 0.2.0** (read in the script, not run): the version is higher now, so the installer has a new page. "Uninstall before installing" is chosen at first; "Do not uninstall" is what we want. Both keep books and voices, unless
+"Delete the application data" is ticked in the uninstaller. A running Lectrice is ended after a question. Every file of 0.2.0 has its place in 0.3.0, so nothing is left over; the "Open with" entries are written again each time.
+
+**Found in the smoke test: the window freezes on Linux when a book is left within about a second of its opening.** Not new, the AppImage of round 14 does it, too. Not fixed yet.
+- Two of two times with the 1,032-page book and another book opened from outside at once; not after 1.5 s (8 times) or 4 s (5 times), and not in 168 quick jumps in a book.
+- The cause, from the stack of the frozen `WebKitWebProcess`: `useAudioElement` lets go of its element (`removeAttribute('src')`, `load()`) while WebKitGTK still opens the clip. The main thread takes GStreamer's pipeline down and waits for
+  a lock that the `wavparse` thread has, and that one waits for the main thread. The process doesn't end, so `page_recovery.rs` hears nothing.
+- Windows has another engine; there it was not looked at.
+
 ## Checks on a real Windows PC
 
 Please go through these in order. For each one: what to do, and what should happen.
