@@ -428,11 +428,41 @@ was called by hand on a script that Tauri had written in round 12. That script w
 **Over an installed 0.2.0** (read in the script, not run): the version is higher now, so the installer has a new page. "Uninstall before installing" is chosen at first; "Do not uninstall" is what we want. Both keep books and voices, unless
 "Delete the application data" is ticked in the uninstaller. A running Lectrice is ended after a question. Every file of 0.2.0 has its place in 0.3.0, so nothing is left over; the "Open with" entries are written again each time.
 
-**Found in the smoke test: the window freezes on Linux when a book is left within about a second of its opening.** Not new, the AppImage of round 14 does it, too. Not fixed yet.
+**Found in the smoke test: the window freezes on Linux when a book is left within about a second of its opening.** Not new, the AppImage of round 14 does it, too. Fixed, see the next part.
 - Two of two times with the 1,032-page book and another book opened from outside at once; not after 1.5 s (8 times) or 4 s (5 times), and not in 168 quick jumps in a book.
 - The cause, from the stack of the frozen `WebKitWebProcess`: `useAudioElement` lets go of its element (`removeAttribute('src')`, `load()`) while WebKitGTK still opens the clip. The main thread takes GStreamer's pipeline down and waits for
   a lock that the `wavparse` thread has, and that one waits for the main thread. The process doesn't end, so `page_recovery.rs` hears nothing.
 - Windows has another engine; there it was not looked at.
+
+# The frozen window (2026-12-24, after test round 15)
+**The cause** is in WebKitGTK and was shown there without Lectrice: a clip that is taken away *or replaced* while it is being opened can lock the page's process for good. The numbers, the page's new rule (a clip is changed only when it is
+open) and what depends on it are in the main repo, `docs/progress/quality-of-life-page.md`.
+
+**Run in the real window**, with the 1,032-page book, the same random numbers for both, and other programs keeping the computer busy. "Froze" is counted only with the known two stacks in the frozen process.
+
+| | AppImage of round 15 | Now |
+|---|---|---|
+| 200 times: open the book, leave it 0 to 3 s after it is there | froze 10 times | 0 |
+| 300 steps, jumps in text and chapters, each after 10 to 500 ms, with changes of speed and voice meanwhile | froze 11 times | 0, and it played at every one of 15 looks |
+| Memory of the page after the 200 / the 300 | 399 / 503 MB | 447 / 596 MB |
+| 20 times: open the book, close the window 0 to 3 s later | its process is gone after at most 6.9 s | 6.7 s |
+| Media keys and the system's media display, 15 steps | | the same answers |
+| Sound server stands still for 15 s while a book plays | the page stands still with it, and can be used again when it is back | the same |
+| Listening for 15 minutes, both at the same time: 145 sentences each, every one whole | from the end of a clip to the start of the next one 280 ms in the middle, 95 % under 470 ms | 240 ms, 95 % under 400 ms, longest 500 ms |
+| Memory of the page before and after the 15 minutes | 448 → 471 MB | 450 → 471 MB |
+
+**A page that hangs is loaded again, too** (`page_recovery.rs`). Until now only a process that *ended* was noticed, and one that waits for itself doesn't end. WebKitGTK tells when its page has not answered a key, a wheel or the mouse for
+3 seconds (`is-web-process-responsive`), and again when it is back. If it isn't back 30 s later, its process is ended, and what is there for a dead one does the rest: the book is back at its sentence, paused, three times at most.
+- **False alarms:** the largest books keep the page busy for two seconds. Tried: stopped for 24 s, the page went on and had lost none of twelve key presses. A computer that sleeps doesn't count, its clock stands still.
+- Stopped for good: back after 33 s, two times in a row. A page that is hung and that nobody touches isn't noticed; it is with the first key or movement of the mouse.
+- What it can cost: up to two seconds of typing in a note, and a PDF that was dropped on the window and is still being read. `webkit2gtk` has its feature `v2_34` switched on for it, which Tauri does anyway.
+
+**Closing the window during a very fast burst of typing loses its last letters** (12 ms a letter). Left as it is: WebKitGTK hands the page one key at a time, and the shell's question goes past those that wait. A fixed wait in the page would not
+be enough for a long burst, and waiting until the typing has come to rest is more than a line. At human speed nothing waits.
+
+**Not seen:** Windows (another engine; the page's rule is the same there and was tried in Chrome), and a real desktop with real sound.
+
+Gates: 331 tests (3 ignored), clippy `-D warnings` for Linux and Windows, fmt.
 
 ## Checks on a real Windows PC
 

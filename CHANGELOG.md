@@ -31,7 +31,8 @@ Uses the core and page 0.5.0.
   itself, and the messages name what happened.
 - On Windows, a downloaded voice is installed also while another program, such as a virus scanner, holds its files.
 - A voice that needs more memory than is free is refused with a message. Before, the app could vanish.
-- When the part that draws the window ends, the page comes back at the same sentence. Before, the window froze (Linux).
+- When the part that draws the window ends or hangs, the page comes back at the same sentence. Before, the window froze (Linux).
+- The window froze when a book was left, or a sentence skipped, while its sound was just being opened (Linux).
 - A full disk no longer keeps a book from being opened, and what couldn't be saved is named.
 - File dialogs open in your own folders, also from the AppImage.
 - The log no longer has the name of your home folder.
