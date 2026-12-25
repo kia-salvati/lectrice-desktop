@@ -33,6 +33,8 @@ Uses the core and page 0.5.1.
 - A voice that needs more memory than is free is refused with a message. Before, the app could vanish.
 - When the part that draws the window ends or hangs, the page comes back at the same sentence. Before, the window froze (Linux).
 - The window froze when a book was left, or a sentence skipped, while its sound was just being opened (Linux).
+- **After a pause the computer comes to rest.** Speech went on being made for the next 10 minutes of the book, also with the window minimised or after a book was only opened. It now stops a minute after the last
+  sentence and goes on when you listen again. Exports go on.
 - A full disk no longer keeps a book from being opened, and what couldn't be saved is named.
 - File dialogs open in your own folders, also from the AppImage.
 - The log no longer has the name of your home folder.
