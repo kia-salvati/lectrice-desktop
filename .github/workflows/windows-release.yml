@@ -1,0 +1,148 @@
+# Builds the Windows installer with Microsoft's compiler and tries it on clean machines: install, read a PDF aloud, update, uninstall.
+# The files are kept as a workflow artifact; nothing is released from here. What to do before and after: docs/windows-release.md.
+name: Windows release files
+
+on:
+  workflow_dispatch:
+    inputs:
+      published:
+        description: Try the published installer of this version instead of building one (say 0.3.1)
+        default: ''
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  ARTIFACT: lectrice-windows-x64
+  RELEASES: https://github.com/kia-salvati/lectrice-desktop/releases/download
+  # The newest published version, which the update starts from.
+  OLDER_VERSION: 0.3.1
+  OLDER_SHA256: d2f38cf04736f33383bb6c19b0a113dd404df9854768abf7f1b7734bf862218e
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ffmpeg:
+    name: FFmpeg
+    if: inputs.published == ''
+    runs-on: ubuntu-24.04
+    container: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+    timeout-minutes: 30
+    steps:
+      - name: Install git
+        run: dnf install -qy --setopt=install_weak_deps=False git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the compiler that the pinned file was made with
+        run: scripts/setup-ffmpeg-builder.sh
+      - name: Build ffmpeg.exe and compare it with its pin
+        run: native/ffmpeg/build-windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-windows-x64
+          path: native/bin/win-x64/ffmpeg.exe
+          if-no-files-found: error
+
+  build:
+    needs: ffmpeg
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Leave line ends as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-windows-x64
+          path: native/bin/win-x64
+      - name: Install the build tools
+        run: scripts/setup-windows-builder.sh
+      - name: Check that the version, the core's tag, the lock file and the page agree
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/check-release-pins.sh "$RELEASE_TAG"
+      - name: Build the app, the PDF worker and the installer
+        run: scripts/build-windows-msvc.sh
+      - name: Check the installer and compare it with the published one
+        run: |
+          mkdir release
+          cp target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe release/
+          curl -fsSL --retry 5 -o older.exe "$RELEASES/v$OLDER_VERSION/Lectrice_${OLDER_VERSION}_x64-setup.exe"
+          echo "$OLDER_SHA256  older.exe" | sha256sum --check --strict
+          version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
+          node scripts/check-windows-installer.mjs release/*.exe "$version" older.exe
+          cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: release/
+          if-no-files-found: error
+
+  try:
+    name: Try on ${{ matrix.system }}
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.published != '')) }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-2022, windows-2025]
+    steps:
+      - name: Leave line ends as they are
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.published == ''
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: release
+      - name: Fetch the published installers and a voice
+        env:
+          PUBLISHED: ${{ inputs.published }}
+        run: |
+          mkdir -p release try/evidence
+          if [ -n "$PUBLISHED" ]; then
+            [[ "$PUBLISHED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $PUBLISHED" >&2; exit 1; }
+            for file in "Lectrice_${PUBLISHED}_x64-setup.exe" SHA256SUMS; do curl -fsSL --retry 5 -o "release/$file" "$RELEASES/v$PUBLISHED/$file"; done
+          fi
+          setup="$(cd release && ls -- *-setup.exe)"
+          (cd release && grep -F "  $setup" SHA256SUMS | sha256sum --check --strict)
+          version="${setup#Lectrice_}"
+          echo "VERSION=${version%_x64-setup.exe}" >>"$GITHUB_ENV"
+          mv "release/$setup" try/setup.exe
+          curl -fsSL --retry 5 -o try/older.exe "$RELEASES/v$OLDER_VERSION/Lectrice_${OLDER_VERSION}_x64-setup.exe"
+          echo "$OLDER_SHA256  try/older.exe" | sha256sum --check --strict
+          scripts/fetch-voice.sh "$PWD/try/voice"
+          cp scripts/smoke-test.ps1 scripts/test-windows-installer.ps1 try/
+      - name: Show the machine
+        shell: pwsh
+        run: |
+          (Get-ComputerInfo).OsName; quser
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+          Get-Service Audiosrv, AudioEndpointBuilder, TermService | Format-Table Name, Status, StartType
+          Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction Ignore | Format-List name, pv
+          exit 0
+      - name: Install, read aloud, update, uninstall, as this machine's user, without a loudspeaker
+        shell: pwsh
+        env:
+          LECTRICE_EVIDENCE: ${{ github.workspace }}\try\evidence
+        run: scripts/test-windows-installer.ps1 try\setup.exe $env:VERSION try\voice try\older.exe $env:OLDER_VERSION
+      - name: The same as a user without rights, with a loudspeaker
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: scripts/run-in-remote-session.ps1 try test-windows-installer.ps1 "{folder}\setup.exe $env:VERSION {folder}\voice {folder}\older.exe $env:OLDER_VERSION -Loudspeaker"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: evidence-${{ matrix.system }}
+          path: try/evidence/
