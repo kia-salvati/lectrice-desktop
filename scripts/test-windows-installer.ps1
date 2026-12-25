@@ -55,7 +55,7 @@ function Uninstall {
   Start-Process (Join-Path $program 'uninstall.exe') -ArgumentList '/S' -Wait
   # The uninstaller goes on as a copy of itself in another folder.
   for ($second = 0; $second -lt 60 -and ((Test-Path $program) -or (Test-Path $uninstallKey)); $second++) { Start-Sleep -Seconds 1 }
-  Assert (-not (Test-Path $program)) "the uninstaller left: $((Get-ChildItem $program -Recurse -File -ErrorAction Ignore).FullName -join ', ')"
+  Assert (-not (Test-Path $program)) "the uninstaller left: $(@(Get-ChildItem $program -Recurse -File -ErrorAction Ignore | ForEach-Object FullName) -join ', ')"
   foreach ($key in $uninstallKey, "$classes\Applications\lectrice.exe", "$classes\Lectrice.pdf") { Assert (-not (Test-Path $key)) "the uninstaller left $key" }
   Assert ((Get-Item "$classes\.pdf\OpenWithProgids" -ErrorAction Ignore)?.GetValueNames() -notcontains 'Lectrice.pdf') 'Lectrice is still offered for PDFs'
   Assert (-not (Test-Path $startMenu)) 'Lectrice is still in the Start menu'
@@ -68,8 +68,8 @@ function Get-Belongings {
     ForEach-Object { "$((Get-FileHash $_.FullName).Hash) $($_.FullName.Substring($data.Length))" }
 }
 function Assert-Kept([string[]] $Before, [string] $By) {
-  $changes = Compare-Object $Before @(Get-Belongings)
-  Assert (-not $changes) "$By changed the user's data: $($changes.InputObject -join ', ')"
+  $changes = @(Compare-Object $Before @(Get-Belongings) | ForEach-Object InputObject)
+  Assert ($changes.Count -eq 0) "$By changed the user's data: $($changes -join ', ')"
   Write-Host "OK: $By kept all $($Before.Count) files of library, settings and voice"
 }
 

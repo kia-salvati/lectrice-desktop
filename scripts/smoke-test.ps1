@@ -270,6 +270,15 @@ function Get-Leftovers {
   }
 }
 
+# Answers those that are still there in the end.
+function Wait-Leftovers {
+  for ($second = 0; $second -lt $CloseWaitSeconds; $second++) {
+    if (-not (Get-Leftovers)) { return }
+    Start-Sleep -Seconds 1
+  }
+  Get-Leftovers
+}
+
 function Wait-Until([int] $Seconds, [string] $Otherwise, [scriptblock] $Condition) {
   $watch = [Diagnostics.Stopwatch]::StartNew()
   while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
@@ -281,7 +290,8 @@ function Wait-Until([int] $Seconds, [string] $Otherwise, [scriptblock] $Conditio
 }
 
 function Test-BookInLibrary {
-  [bool] (Get-ChildItem (Join-Path $data 'library') -Recurse -File -Filter '*.json' -ErrorAction Ignore | Select-String -SimpleMatch -List -Pattern $Sentence)
+  # A file that is being written may be gone before it is read.
+  [bool] (Get-ChildItem (Join-Path $data 'library') -Recurse -File -Filter '*.json' -ErrorAction Ignore | Select-String -SimpleMatch -List -Pattern $Sentence -ErrorAction Ignore)
 }
 
 function Save-Evidence {
@@ -360,12 +370,7 @@ try {
   if (-not $app.CloseMainWindow()) { throw "Lectrice's window can't be closed" }
   if (-not $app.WaitForExit($CloseWaitSeconds * 1000)) { throw "Lectrice still runs $CloseWaitSeconds s after its window was closed" }
   if ($app.ExitCode -ne 0) { throw "Lectrice ended with code $($app.ExitCode)" }
-  $left = $null
-  for ($second = 0; $second -lt $CloseWaitSeconds; $second++) {
-    $left = Get-Leftovers
-    if (-not $left) { break }
-    Start-Sleep -Seconds 1
-  }
+  $left = Wait-Leftovers
   if ($left) { throw "still running after Lectrice was closed: $($left.Name -join ', ')" }
   Write-Host "OK: the window closed and no process stayed"
 } catch {
@@ -374,7 +379,10 @@ try {
   exit 1
 } finally {
   if ($meter) { $meter.Dispose() }
-  if ($app -and -not $app.HasExited) { $app.Kill($true) }
+  if ($app -and -not $app.HasExited) {
+    $app.Kill($true)
+    $null = Wait-Leftovers
+  }
   Remove-Item $work -Recurse -Force -ErrorAction Ignore
 }
 exit 0
