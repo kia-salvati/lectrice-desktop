@@ -1,0 +1,55 @@
+[package]
+name = "lectrice-desktop-voice"
+description = "The voice in a program of its own, beside the app: what the two say to each other, and the program."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The app takes only the messages (`default-features = false`), so it needs no speech library for them.
+default = ["program"]
+program = ["dep:lectrice-domain", "dep:lectrice-infra", "dep:rustix", "dep:libc", "dep:windows-sys"]
+
+[[bin]]
+name = "lectrice-voice"
+path = "src/main.rs"
+required-features = ["program"]
+
+# Stands in for the program in tests of the app's side, and breaks as it is told.
+[[example]]
+name = "breaking_voice"
+required-features = ["program"]
+
+[dependencies]
+serde.workspace = true
+# The version the core uses.
+postcard = { version = "=1.1.3", default-features = false, features = ["use-std"] }
+lectrice-domain = { workspace = true, optional = true }
+lectrice-infra = { workspace = true, features = ["kokoro", "sherpa-static"], optional = true }
+
+# Already in the tree; the calls that shut the program in.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.5", default-features = false, features = ["std", "process"], optional = true }
+libc = { version = "=0.2.191", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"], optional = true }
+
+[dev-dependencies]
+# The app's side, for the tests over real processes.
+lectrice-desktop-infra.workspace = true
+lectrice-domain.workspace = true
+tempfile.workspace = true
+
+# Not the workspace lints: they forbid `unsafe`, and closing inherited handles and Windows' limits can only be had through
+# system calls. Everything else denies it; every unsafe block must say why it is sound.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

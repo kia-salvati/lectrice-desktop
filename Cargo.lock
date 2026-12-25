@@ -2704,6 +2704,7 @@ dependencies = [
  "lectrice-api",
  "lectrice-app",
  "lectrice-desktop-infra",
+ "lectrice-desktop-voice",
  "lectrice-domain",
  "lectrice-infra",
  "lectrice-link",
@@ -2741,6 +2742,7 @@ dependencies = [
  "if-addrs",
  "lectrice-app",
  "lectrice-desktop-dpapi",
+ "lectrice-desktop-voice",
  "lectrice-desktop-winmem",
  "lectrice-desktop-winnet",
  "lectrice-desktop-winpower",
@@ -2767,6 +2769,21 @@ name = "lectrice-desktop-pdf-worker"
 version = "0.3.1"
 dependencies = [
  "lectrice-pdf-worker",
+]
+
+[[package]]
+name = "lectrice-desktop-voice"
+version = "0.3.1"
+dependencies = [
+ "lectrice-desktop-infra",
+ "lectrice-domain",
+ "lectrice-infra",
+ "libc",
+ "postcard",
+ "rustix",
+ "serde",
+ "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

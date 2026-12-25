@@ -16,6 +16,7 @@ pub mod native;
 pub mod pdf_reader;
 pub mod platform;
 pub mod speech;
+pub mod voice;
 pub mod window_theme;
 
 pub use exporter::{SwappableExporter, UnavailableExporter};

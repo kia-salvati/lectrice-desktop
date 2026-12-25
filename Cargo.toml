@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winmem", "crates/lectrice-desktop-winnet", "crates/lectrice-desktop-winpower", "crates/lectrice-desktop-pdf-worker", "src-tauri"]
+members = ["crates/lectrice-desktop-infra", "crates/lectrice-desktop-dpapi", "crates/lectrice-desktop-winmem", "crates/lectrice-desktop-winnet", "crates/lectrice-desktop-winpower", "crates/lectrice-desktop-pdf-worker", "crates/lectrice-desktop-voice", "src-tauri"]
 
 [workspace.package]
 version = "0.3.1"
@@ -15,10 +15,12 @@ lectrice-desktop-dpapi = { path = "crates/lectrice-desktop-dpapi" }
 lectrice-desktop-winmem = { path = "crates/lectrice-desktop-winmem" }
 lectrice-desktop-winnet = { path = "crates/lectrice-desktop-winnet" }
 lectrice-desktop-winpower = { path = "crates/lectrice-desktop-winpower" }
+lectrice-desktop-voice = { path = "crates/lectrice-desktop-voice", default-features = false }
 # The shared core and its web layer, pinned to a main-repo release. Local builds use the .cargo/config.toml override.
 lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
 lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
-lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
+# Each program names the parts it needs, so the voice program has no PDF reader in it.
+lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1", default-features = false }
 lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
 # The phone helper link (file 24).
 lectrice-link = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1", features = ["server"] }

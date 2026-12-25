@@ -1,7 +1,7 @@
 //! Gives a speech engine the id of the model bundle it was loaded from, and makes the desktop's own speech take turns
 //! with the phones.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use lectrice_app::speech::{SpeechPriority, SynthesisGate};
 use lectrice_domain::{AppResult, Audio, SpeechEngine, SpeechRequest, Voice};
@@ -10,13 +10,23 @@ use lectrice_link::server::{CpuGate, GatePriority};
 /// The core's Kokoro adapter names an engine after its model file slot, and several bundles share the
 /// `model.int8.onnx` slot. Their clips and exports must never mix, so each bundle's engine reports the bundle's own id.
 pub struct BundleSpeechEngine {
+    // Dropped in this order: the life ends when the model is really gone.
     inner: Arc<dyn SpeechEngine>,
     engine_id: String,
+    life: Arc<EngineLife>,
 }
+
+/// Exists as long as an engine's model is in memory. The last handle to an engine is gone a moment earlier: its program must end
+/// first.
+pub struct EngineLife;
 
 impl BundleSpeechEngine {
     pub fn new(inner: Arc<dyn SpeechEngine>, engine_id: impl Into<String>) -> Self {
-        Self { inner, engine_id: engine_id.into() }
+        Self { inner, engine_id: engine_id.into(), life: Arc::new(EngineLife) }
+    }
+
+    pub fn life(&self) -> Weak<EngineLife> {
+        Arc::downgrade(&self.life)
     }
 }
 
@@ -40,6 +50,10 @@ impl SpeechEngine for BundleSpeechEngine {
     /// Phones compare it with their own, so it must be the adapter's, not the default.
     fn revision(&self) -> &str {
         self.inner.revision()
+    }
+
+    fn is_loaded(&self) -> bool {
+        self.inner.is_loaded()
     }
 }
 
@@ -131,6 +145,45 @@ mod tests {
         assert_eq!(engine.sample_rate(), SAMPLE_RATE);
         let audio = engine.synthesize(SpeechRequest { text: "Hello.".into(), voice_id: VoiceId::new("af_heart") }).unwrap();
         assert_eq!(audio.samples.len(), 3);
+    }
+
+    #[test]
+    fn its_life_ends_only_when_the_model_is_gone() {
+        struct Slow(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Slow {
+            fn drop(&mut self) {
+                std::thread::sleep(Duration::from_millis(20));
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        impl SpeechEngine for Slow {
+            fn id(&self) -> &str {
+                "slow"
+            }
+
+            fn voices(&self) -> Vec<Voice> {
+                Vec::new()
+            }
+
+            fn sample_rate(&self) -> u32 {
+                SAMPLE_RATE
+            }
+
+            fn synthesize(&self, _request: SpeechRequest) -> AppResult<Audio> {
+                unreachable!()
+            }
+        }
+        let is_gone = Arc::<std::sync::atomic::AtomicBool>::default();
+        let engine = BundleSpeechEngine::new(Arc::new(Slow(is_gone.clone())), "bundle");
+        let life = engine.life();
+
+        let letting_go = std::thread::spawn(move || drop(engine));
+        while life.strong_count() > 0 {
+            std::thread::yield_now();
+        }
+
+        assert!(is_gone.load(std::sync::atomic::Ordering::SeqCst));
+        letting_go.join().unwrap();
     }
 
     #[test]

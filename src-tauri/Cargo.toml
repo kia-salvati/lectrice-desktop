@@ -10,9 +10,10 @@ publish.workspace = true
 [dependencies]
 lectrice-domain.workspace = true
 lectrice-app.workspace = true
-lectrice-infra.workspace = true
+lectrice-infra = { workspace = true, features = ["pdfium", "kokoro", "sherpa-static", "ffmpeg-export", "time-stretch"] }
 lectrice-api.workspace = true
 lectrice-desktop-infra.workspace = true
+lectrice-desktop-voice.workspace = true
 tracing.workspace = true
 tauri = { version = "=2.12.4", features = [] }
 tauri-plugin-single-instance = "=2.5.4"

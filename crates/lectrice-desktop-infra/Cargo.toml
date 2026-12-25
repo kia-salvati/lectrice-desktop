@@ -26,6 +26,8 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-n
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { workspace = true, features = ["rt"] }
 lectrice-link.workspace = true
+# What the app and the voice program say to each other.
+lectrice-desktop-voice.workspace = true
 # The phone helper: mDNS advertising (pure Rust, no async runtime) and the interface list it also uses.
 mdns-sd = { version = "=0.21.7", default-features = false }
 if-addrs = "=0.15.0"
