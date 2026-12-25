@@ -83,6 +83,7 @@ function Assert-Noticed([string] $Fault, [string] $Expected, [switch] $KeepClips
   Write-Host "OK: noticed"
 }
 
+Assert ([version] $OlderVersion -lt [version] $Version) "$OlderVersion is not older than $Version, so no update would be tried"
 Assert (-not (Test-Path $program) -and -not (Test-Path $data)) 'Lectrice is or was on this machine, and this test would change its library'
 $defaultPdfApp = Get-DefaultPdfApp
 

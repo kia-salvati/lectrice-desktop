@@ -16,7 +16,7 @@ under Actions → "Windows release files" → "Run workflow". It publishes nothi
    - installs without questions, looks at the files, the versions, the Start menu and "Open with", and that the app that opens PDFs is still the same,
    - opens an invented PDF and listens (below), closes the window, and looks that no process stays,
    - uninstalls: program, Start menu and "Open with" are gone, and every file of the library, the settings and the voice is unchanged,
-   - installs the published version, reads with it, installs the new one over it, compares every file again, and reads again,
+   - installs the newest published version that is older, reads with it, installs the new one over it, compares every file again, and reads again,
    - breaks the app in three ways (a silent clip, no `pdfium.dll`, no PDF worker). The test has to notice each.
 
 ## How it listens
@@ -51,4 +51,4 @@ session (`scripts/run-in-remote-session.ps1`). No driver of somebody else is nee
 - **FFmpeg:** when Fedora drops the pinned `mingw64` packages, take them from its build archive as `setup-ffmpeg-builder.sh` does for the compiler. Pin another `ffmpeg.exe` only on purpose.
 - **"Tauri took other installer tools":** a new version of Tauri's command line wants another NSIS. Set the new addresses and checksums in `build-windows-msvc.sh`.
 - **A trial:** the artifact `evidence-…` has Lectrice's log, the list of processes and a picture of the screen.
-- **After a release:** set `OLDER_VERSION` and `OLDER_SHA256` in the workflow to the version just published.
+- **After a release:** in the workflow, move `NEWEST_VERSION` and `NEWEST_SHA256` to `BEFORE_…`, and set `NEWEST_…` to the version just published.

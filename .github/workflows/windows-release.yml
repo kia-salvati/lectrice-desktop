@@ -17,9 +17,12 @@ permissions:
 env:
   ARTIFACT: lectrice-windows-x64
   RELEASES: https://github.com/kia-salvati/lectrice-desktop/releases/download
-  # The newest published version, which the update starts from.
-  OLDER_VERSION: 0.3.1
-  OLDER_SHA256: d2f38cf04736f33383bb6c19b0a113dd404df9854768abf7f1b7734bf862218e
+  # The two newest published versions. The installer is compared with the newest. The update starts from the newest, too, or from the one
+  # before when the installer to try is of the newest version itself.
+  NEWEST_VERSION: 0.3.1
+  NEWEST_SHA256: d2f38cf04736f33383bb6c19b0a113dd404df9854768abf7f1b7734bf862218e
+  BEFORE_VERSION: 0.3.0
+  BEFORE_SHA256: 98f3fc5a389873fa1fcdb267354d2de2c0d4a327d3902ee4eb561fe51a9befcf
 
 defaults:
   run:
@@ -74,10 +77,10 @@ jobs:
         run: |
           mkdir release
           cp target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe release/
-          curl -fsSL --retry 5 -o older.exe "$RELEASES/v$OLDER_VERSION/Lectrice_${OLDER_VERSION}_x64-setup.exe"
-          echo "$OLDER_SHA256  older.exe" | sha256sum --check --strict
+          curl -fsSL --retry 5 -o newest.exe "$RELEASES/v$NEWEST_VERSION/Lectrice_${NEWEST_VERSION}_x64-setup.exe"
+          echo "$NEWEST_SHA256  newest.exe" | sha256sum --check --strict
           version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
-          node scripts/check-windows-installer.mjs release/*.exe "$version" older.exe
+          node scripts/check-windows-installer.mjs release/*.exe "$version" newest.exe
           # Git Bash marks every file as binary (`hash *name`); the published lists don't.
           cd release && sha256sum -- *.exe | sed 's/ \*/  /' > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -119,10 +122,13 @@ jobs:
           setup="$(cd release && ls -- *-setup.exe)"
           (cd release && grep -F "  $setup" SHA256SUMS | sha256sum --check --strict)
           version="${setup#Lectrice_}"
-          echo "VERSION=${version%_x64-setup.exe}" >>"$GITHUB_ENV"
+          version="${version%_x64-setup.exe}"
+          older="$NEWEST_VERSION" older_sha256="$NEWEST_SHA256"
+          if [ "$version" = "$NEWEST_VERSION" ]; then older="$BEFORE_VERSION" older_sha256="$BEFORE_SHA256"; fi
+          printf '%s\n' "VERSION=$version" "OLDER_VERSION=$older" >>"$GITHUB_ENV"
           mv "release/$setup" try/setup.exe
-          curl -fsSL --retry 5 -o try/older.exe "$RELEASES/v$OLDER_VERSION/Lectrice_${OLDER_VERSION}_x64-setup.exe"
-          echo "$OLDER_SHA256  try/older.exe" | sha256sum --check --strict
+          curl -fsSL --retry 5 -o try/older.exe "$RELEASES/v$older/Lectrice_${older}_x64-setup.exe"
+          echo "$older_sha256  try/older.exe" | sha256sum --check --strict
           scripts/fetch-voice.sh "$PWD/try/voice"
           cp scripts/smoke-test.ps1 scripts/test-windows-installer.ps1 try/
       - name: Show the machine
