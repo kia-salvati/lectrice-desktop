@@ -6,7 +6,7 @@ minor version can change saved data. The cleaning of PDFs and most of the page a
 
 ## [0.3.0] - 2026-12-24
 
-Uses the core and page 0.5.0.
+Uses the core and page 0.5.1.
 
 ### Added
 - **Pictures and footnotes** of a book are kept, at their place.
