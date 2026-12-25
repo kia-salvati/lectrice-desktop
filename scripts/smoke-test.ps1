@@ -330,7 +330,7 @@ try {
 
   $bookAfter = Wait-Until $BookWaitSeconds "the book isn't in the library after $BookWaitSeconds s" { Test-BookInLibrary }
   # Without its worker beside it, the app would load PDFium itself.
-  if (-not (Test-Logged $WorkerInUse)) { throw "the PDF worker wasn't used" }
+  $null = Wait-Until 30 "the PDF worker wasn't used" { Test-Logged $WorkerInUse }
   $null = Wait-Until 30 "the FFmpeg that comes with Lectrice doesn't run" { Test-Logged $ExporterReady }
   Write-Host ('OK: the page and the PDF worker brought the book into the library after about {0:n0} s' -f $bookAfter)
 

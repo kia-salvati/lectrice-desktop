@@ -67,5 +67,5 @@ RUSTFLAGS="$RUSTFLAGS -C target-feature=+crt-static" cargo build --locked --rele
 mkdir -p src-tauri/binaries
 cp "target/$TARGET/release/lectrice-pdf-worker.exe" "src-tauri/binaries/lectrice-pdf-worker-$TARGET.exe"
 cargo tauri build --target "$TARGET" --config src-tauri/tauri.worker.conf.json --config "$(cygpath -m "$work/no-page.json")" "$@" -- --locked
-[ "$(sha256sum <"$tauri_tools/NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll")" = "$NSIS_PLUGIN_SHA256  -" ] ||
+echo "$NSIS_PLUGIN_SHA256  $tauri_tools/NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll" | sha256sum --check --quiet --strict ||
   { echo "Tauri took other installer tools than the checked ones: update the pins above." >&2; exit 1; }
