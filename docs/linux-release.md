@@ -72,6 +72,9 @@ after Play until the sound had caught up. Measured without Lectrice: 1.20.3 (Ubu
 loads a clip only when it is to be heard, which cures the AppImage and the `.deb` alike, so the AppImage needs no setting of its own. With the page before,
 the test above failed on Ubuntu 22.04 and Debian 12, for the AppImage and the `.deb` (8.6 to 9.4 s); with the new one the voice came after 0.19 to 0.24 s. On the other four systems it has not run before the first run on GitHub.
 
+**The end of a short sentence.** GStreamer 1.20.3 has a second fault: on a busy computer it sometimes loses the end of a clip shorter than about a second, and the reading stood still there. The page (core 0.5.1) notices the end itself. It is too
+rare for the test above: about once in 200 very short sentences with a load average of 30. To look for it again: a book of very short sentences in several windows beside programs that only count, and a count of the sentences in the log.
+
 **The AppImage's web engine is older.** It carries Ubuntu 22.04's WebKitGTK, which Ubuntu last updated in January 2026; Ubuntu 24.04 has 2.52.6
 from November. Security fixes since then are missing. The `.deb` and `.rpm` use the system's engine, so the README recommends them.
 
