@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use axum::http::HeaderValue;
 use lectrice_desktop_infra::models::Manifest;
 use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, PowerState, SleepHold, SleepInhibitor};
+use lectrice_desktop_infra::voice::VoiceProgram;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 use lectrice_domain::{
     AppError, AppResult, Cancellation, Deadline, EncodedImage, ErrorName, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource,
@@ -59,7 +60,7 @@ pub fn breaking_voice() -> PathBuf {
 }
 
 pub fn voices(memory: Arc<FakeMemory>) -> Arc<VoiceLoader> {
-    Arc::new(VoiceLoader::with_program(&voice_program(), memory))
+    Arc::new(VoiceLoader::with_program(VoiceProgram::new(voice_program()), memory))
 }
 
 /// Reads every PDF until the import is cancelled.

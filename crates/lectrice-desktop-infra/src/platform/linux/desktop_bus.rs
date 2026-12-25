@@ -69,6 +69,12 @@ impl DesktopBus {
         }
     }
 
+    /// Work that nobody waits for and that says itself how it went.
+    pub(super) fn request_later(&self, work: impl FnOnce(&Addresses) + Send + 'static) {
+        let addresses = self.addresses.clone();
+        self.worker.post(move || work(&addresses));
+    }
+
     /// Drops `held` on the thread, because letting go of it is a call, too. Nobody waits for that.
     pub(super) fn drop_later(&self, held: impl Send + 'static) {
         self.worker.post(move || drop(held));

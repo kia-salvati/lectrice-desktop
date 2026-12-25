@@ -45,14 +45,22 @@ pub struct StartProblem {
     pub detail: String,
 }
 
+/// Learns the process id of each program right after its start.
+pub type OnStarted = Box<dyn Fn(u32) + Send + Sync>;
+
 /// The program beside the app.
 pub struct VoiceProgram {
     program: PathBuf,
+    on_started: Option<OnStarted>,
 }
 
 impl VoiceProgram {
     pub fn new(program: impl Into<PathBuf>) -> Self {
-        Self { program: program.into() }
+        Self { program: program.into(), on_started: None }
+    }
+
+    pub fn with_on_started(self, on_started: OnStarted) -> Self {
+        Self { on_started: Some(on_started), ..self }
     }
 
     pub fn program(&self) -> &Path {
@@ -79,6 +87,9 @@ impl VoiceLauncher for VoiceProgram {
             trouble: if error.kind() == io::ErrorKind::OutOfMemory { VoiceTrouble::Memory } else { VoiceTrouble::Program },
             detail: format!("cannot start {}: {error}", self.program.display()),
         })?;
+        if let Some(on_started) = &self.on_started {
+            on_started(child.id());
+        }
         let pipes = (child.stdin.take(), child.stdout.take());
         let control = Arc::new(ChildControl(Mutex::new(child)));
         let (Some(to_voice), Some(from_voice)) = pipes else {

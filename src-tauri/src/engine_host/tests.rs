@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::http::{Request, StatusCode};
 use lectrice_desktop_infra::FfmpegLocator;
 use lectrice_desktop_infra::models::Manifest;
+use lectrice_desktop_infra::voice::VoiceProgram;
 use lectrice_domain::{Block, BlockKind, Document, DocumentId, DocumentMeta, DocumentWriter, ExportRecordStore, Sentence, SentenceId};
 use lectrice_infra::{FsDocumentRepository, FsExportRecordStore};
 use serde_json::{Value, json};
@@ -195,7 +196,7 @@ fn breaking_host_with(root: &TempDir, lives: &[&str], ffmpeg: Arc<dyn FfmpegLoca
     let target = EngineTarget { bundle_id: FAST_BUNDLE.into(), choice: composition::engine_choice(voice, &fast) };
     let folders = test_support::folders(root);
     folders.create_all().unwrap();
-    let voices = Arc::new(VoiceLoader::with_program(&test_support::breaking_voice(), test_support::FakeMemory::plenty()));
+    let voices = Arc::new(VoiceLoader::with_program(VoiceProgram::new(test_support::breaking_voice()), test_support::FakeMemory::plenty()));
     let core = composition::start(&folders, test_support::pdf_reader(), ffmpeg, voices, Some(&target.choice)).unwrap();
     (EngineHost::start(core, Some(FAST_BUNDLE.into()), HeaderValue::from_static(test_support::ORIGIN)).unwrap(), target)
 }

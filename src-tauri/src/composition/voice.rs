@@ -1,6 +1,5 @@
 //! Where a voice is loaded: in the voice program beside the app, one process per loaded model.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
 
@@ -15,6 +14,7 @@ use lectrice_infra::pdf::worker::WorkerProgram;
 use lectrice_infra::{KokoroSettings, KokoroSpeechEngine, KokoroVariant};
 use tracing::{info, warn};
 
+use super::platform::DesktopServices;
 use super::worker_build::SameBuildVoice;
 use super::{EngineChoice, MemoryShortage};
 
@@ -117,7 +117,7 @@ pub struct VoiceLoader {
 
 impl VoiceLoader {
     /// A missing program is logged here and is the reason of the first load that fails; the app still starts.
-    pub fn open(choice: VoiceEngineChoice, memory: Arc<dyn MemoryProbe>) -> AppResult<Self> {
+    pub fn open(choice: VoiceEngineChoice, memory: Arc<dyn MemoryProbe>, desktop: &DesktopServices) -> AppResult<Self> {
         match choice {
             VoiceEngineChoice::InApp => Ok(Self { place: Place::InApp, memory, quit: Cancellation::default() }),
             VoiceEngineChoice::Program => {
@@ -127,13 +127,18 @@ impl VoiceLoader {
                 } else {
                     warn!(service = SERVICE, voice = %program.display(), "The voice program is missing; nothing can be read aloud");
                 }
-                Ok(Self::with_program(&program, memory))
+                let program = VoiceProgram::new(program);
+                let program = match desktop.separate_from_app(PROGRAM_NAME) {
+                    Some(on_started) => program.with_on_started(on_started),
+                    None => program,
+                };
+                Ok(Self::with_program(program, memory))
             }
         }
     }
 
-    pub fn with_program(program: &Path, memory: Arc<dyn MemoryProbe>) -> Self {
-        Self { place: Place::Program(Arc::new(SameBuildVoice::new(VoiceProgram::new(program)))), memory, quit: Cancellation::default() }
+    pub fn with_program(program: VoiceProgram, memory: Arc<dyn MemoryProbe>) -> Self {
+        Self { place: Place::Program(Arc::new(SameBuildVoice::new(program))), memory, quit: Cancellation::default() }
     }
 
     /// Whether `choice` fits into the memory that is left once an engine that now holds `freed_bytes` is gone.

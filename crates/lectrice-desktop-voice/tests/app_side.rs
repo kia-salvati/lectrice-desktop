@@ -76,6 +76,22 @@ fn a_voice_that_aborts_each_load_isnt_there() {
     assert_eq!(Stage::new(&["abort-in-load"; 2]).load().err(), Some(VoiceTrouble::VoiceFiles));
 }
 
+/// What a program of its own adds to a sentence: the way there and back of ten seconds of sound.
+#[test]
+#[ignore = "a measurement: run it by hand, with --release and --nocapture"]
+fn the_way_of_a_clip() {
+    let engine = Stage::new(&["ten-seconds"]).load().unwrap();
+    let mut times: Vec<Duration> = (0..200)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            assert_eq!(speak(&engine), Ok(SAMPLE_RATE as usize * 10));
+            started.elapsed()
+        })
+        .collect();
+    times.sort();
+    println!("ten seconds of sound: median {:?}, slowest of 200 {:?}", times[100], times[199]);
+}
+
 /// Linux ends a program with the thread that started it, and the app loads its voice on threads that end at once.
 #[test]
 fn the_program_outlives_the_thread_that_loaded_it() {

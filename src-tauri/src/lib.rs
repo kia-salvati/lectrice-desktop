@@ -186,7 +186,8 @@ fn setup(app: &mut App) -> Result<(), NotStarted> {
         None => voice_models::startup_target(&model_folder.manifest, &model_folder.store, &model_folder.prefs),
     };
     let choice = dev_choice.or_else(|| target.as_ref().map(|target| target.choice.clone()));
-    let voices = Arc::new(VoiceLoader::open(composition::VOICE_ENGINE, memory)?);
+    let desktop = DesktopServices::start()?;
+    let voices = Arc::new(VoiceLoader::open(composition::VOICE_ENGINE, memory, &desktop)?);
     let start = || composition::start(&folders, pdf, Arc::new(platform::ffmpeg_locator(&resource_dir)), voices, choice.as_ref());
     let core = if choice.is_some() { voice_models::marked_load(&model_folder.prefs, start) } else { start() }?;
     let origin = page_origin(app);
@@ -202,7 +203,6 @@ fn setup(app: &mut App) -> Result<(), NotStarted> {
     let (store, manifest) = (model_folder.store.clone(), model_folder.manifest.clone());
     let models = composition::voice_models(model_folder, engine.clone(), sink, &version)?;
     let phone_events = Arc::new(PhoneHelperEvents { app: app.handle().clone() });
-    let desktop = DesktopServices::start()?;
     let helper_models = HelperModels { models: models.clone(), store, manifest };
     app.manage(composition::phone_helper(&folders, engine.clone(), helper_models, phone_events, &desktop, &version)?);
     app.manage(models);

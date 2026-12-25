@@ -13,6 +13,7 @@ use lectrice_desktop_infra::link::MdnsAdvertiser;
 use lectrice_desktop_infra::platform::helper::SystemMemory;
 use lectrice_desktop_infra::platform::notice::{ActivationToken, NoticePressed, Notifier};
 use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, SleepInhibitor};
+use lectrice_desktop_infra::voice::OnStarted;
 use lectrice_domain::{AppResult, MemoryProbe};
 use tauri::{Runtime, Theme, WebviewWindow};
 
@@ -75,6 +76,12 @@ impl DesktopServices {
         Ok(Self { sleep: Arc::new(DesktopSleepInhibitor::new(bus.clone())), bus })
     }
 
+    /// A program of ours that uses much memory must not take the app along when the system ends it.
+    pub fn separate_from_app(&self, name: &'static str) -> Option<OnStarted> {
+        let units = lectrice_desktop_infra::platform::linux::own_unit::OwnUnits::new(self.bus.clone());
+        Some(Box::new(move |process| units.move_there(name, process)))
+    }
+
     /// `app_id`: the identifier in `tauri.conf.json`, by which Windows knows an installed app.
     pub fn notifier(&self, _app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {
         Arc::new(lectrice_desktop_infra::platform::linux::notifications::DesktopNotifier::new(self.bus.clone(), pressed))
@@ -85,6 +92,11 @@ impl DesktopServices {
 impl DesktopServices {
     pub fn start() -> AppResult<Self> {
         Ok(Self { sleep: Arc::new(lectrice_desktop_infra::platform::windows::power::PowerRequestInhibitor) })
+    }
+
+    /// Windows ends no process because another one ran out of memory.
+    pub fn separate_from_app(&self, _name: &'static str) -> Option<OnStarted> {
+        None
     }
 
     pub fn notifier(&self, app_id: &str, pressed: NoticePressed) -> Arc<dyn Notifier> {

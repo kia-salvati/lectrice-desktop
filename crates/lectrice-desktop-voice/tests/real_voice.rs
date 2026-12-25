@@ -79,6 +79,11 @@ fn program_id() -> Option<String> {
     children.split_whitespace().next().map(str::to_string)
 }
 
+/// Within 20 ms.
+fn is_alike(samples: usize, others: usize) -> bool {
+    samples.abs_diff(others) <= KokoroSpeechEngine::SAMPLE_RATE as usize / 50
+}
+
 fn long_sentence(characters: usize) -> String {
     let clause = "and the wind carried the sound of the bell over the wet fields, past the mill and the empty road, ";
     clause.repeat(characters / clause.len() + 1)[..characters].trim_end().to_string() + "."
@@ -96,10 +101,11 @@ fn the_same_sound_and_hardly_any_more_time() {
 
     let (app, program) = (in_app(), in_program(Duration::ZERO));
     for (index, sentence) in SENTENCES.iter().enumerate() {
-        let (here, there) = (speak(&app, sentence), speak(&program, sentence));
-        let largest = here.iter().zip(&there).map(|(one, other)| (one - other).abs()).fold(0.0, f32::max);
-        println!("sentence {index}: {} samples here, {} there, largest difference {largest}", here.len(), there.len());
-        assert_eq!(here.len(), there.len());
+        // The model itself never makes a sentence twice exactly alike, so the lengths of several tries are compared.
+        let lengths = |engine: &dyn SpeechEngine| -> Vec<usize> { (0..ROUNDS).map(|_| speak(engine, sentence).len()).collect() };
+        let (here, there) = (lengths(&app), lengths(&program));
+        println!("sentence {index}: samples in the app {here:?}, in the program {there:?}");
+        assert!(there.iter().all(|length| here.iter().any(|other| is_alike(*length, *other))));
         let mut times = (Vec::new(), Vec::new());
         for _ in 0..ROUNDS {
             times.0.push(milliseconds(|| drop(speak(&app, sentence))));
@@ -156,7 +162,7 @@ fn fifty_kills_during_a_chapter_leave_no_hole() {
             samples = speak(&program, SENTENCES[index]).len();
         }
         waits.push(started.elapsed().as_secs_f64() * 1000.0);
-        assert_eq!(samples, expected[index]);
+        assert!(is_alike(samples, expected[index]), "{samples} samples instead of {}", expected[index]);
     }
     println!("50 kills, every sentence came; longest wait {:.0} ms, median {:.0} ms", waits.iter().copied().fold(0.0, f64::max), median(waits));
 }

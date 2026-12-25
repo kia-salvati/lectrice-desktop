@@ -13,6 +13,7 @@ use lectrice_desktop_voice::protocol::{Answer, Clip, Ready, read_load, read_spea
 
 const SAMPLE_RATE: u32 = 24_000;
 const VOICES: u32 = 28;
+const TEN_SECONDS: usize = SAMPLE_RATE as usize * 10;
 const FOREVER: Duration = Duration::from_secs(600);
 
 fn main() {
@@ -41,7 +42,8 @@ fn main() {
             }
             _ => {}
         }
-        write_answer(&mut output, &Answer::Clip(Clip { number: speak.number, samples: vec![0.5; speak.text.len()] })).unwrap();
+        let samples = if life == "ten-seconds" { TEN_SECONDS } else { speak.text.len() };
+        write_answer(&mut output, &Answer::Clip(Clip { number: speak.number, samples: vec![0.5; samples] })).unwrap();
     }
 }
 
