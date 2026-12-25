@@ -4,6 +4,23 @@ What changed in Lectrice for desktop, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
+## [0.3.1] - 2026-12-25
+
+Uses the core and page 0.5.1, like 0.3.0.
+
+### Fixed
+- **The voice "Full quality" can be downloaded again.** On 26 October 2026 the project that offered the file replaced it with another one. Lectrice accepts only the exact file it knows, so since that day
+  the download ended with an error in every version up to 0.3.0. The original file now lies in Lectrice's own releases. Fast and Small (since 0.2.0) were not affected, nor were voices that are already installed.
+- When the server has another file than the one Lectrice wants, it says at once that the file isn't there. Before, it loaded everything twice and then blamed the connection.
+- A download of "Full quality" that an older version began starts from zero, because its beginning may be from the replaced file.
+
+### Changed
+- The old model "Smaller", which was no longer offered, can't be downloaded again. Installed copies go on working.
+- The sizes of the voices in the README are the true ones: 140, 140 and 350 MB.
+
+### Added
+- A check on GitHub looks every day whether all voices can still be downloaded.
+
 ## [0.3.0] - 2026-12-25
 
 Uses the core and page 0.5.1.
@@ -68,6 +85,7 @@ Uses the core and page 0.4.0.
 
 The first release, for Linux and Windows, with the core and page 0.3.0.
 
+[0.3.1]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kia-salvati/lectrice-desktop/releases/tag/v0.1.0

@@ -2695,7 +2695,7 @@ dependencies = [
 
 [[package]]
 name = "lectrice-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axum",
  "chrono",
@@ -2725,14 +2725,14 @@ dependencies = [
 
 [[package]]
 name = "lectrice-desktop-dpapi"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lectrice-desktop-infra"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "async-io",
  "bzip2 0.6.1",
@@ -2764,28 +2764,28 @@ dependencies = [
 
 [[package]]
 name = "lectrice-desktop-pdf-worker"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "lectrice-pdf-worker",
 ]
 
 [[package]]
 name = "lectrice-desktop-winmem"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lectrice-desktop-winnet"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "lectrice-desktop-winpower"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
