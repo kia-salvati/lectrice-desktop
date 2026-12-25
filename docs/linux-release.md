@@ -14,12 +14,14 @@ doesn't start on older systems; one on Ubuntu 22.04 runs from glibc 2.35 on. The
 5. In clean Ubuntu 22.04 and 24.04, Debian 12 and 13, Fedora 43 and 44: starts the AppImage with only a desktop's basic libraries, then
    installs the `.deb` or `.rpm` and starts that (`scripts/test-linux-packages.sh`). Each start gets an invented PDF and passes when the
    book is in the library, so the window, the page, the core, the PDF worker and PDFium all worked. Then the system's `ffmpeg` is installed and both start again: Lectrice must say in its log that it can make audiobooks.
+6. In the same start it **listens**: with a real voice (`scripts/fetch-voice.sh`: the app's first model, checked against the app's own list) and a PulseAudio server whose loudspeaker is
+   silent and recorded, the book stands open for 5 s, then Space is pressed. The voice must come within 1 s, see "Silence after Play".
 
 It runs on every version tag, and by hand under Actions → "Linux release files" → "Run workflow", which GitHub shows once the file is on `main`.
 
 `scripts/smoke-test.sh <program>` and `scripts/check-linux-packages.sh <folder> <version>` also run on a laptop.
 
-**Not covered:** sound, a real graphics card, Wayland, file dialogs, the voice model, mounting the AppImage (it unpacks itself in a
+**Not covered:** how the voice sounds, a real loudspeaker, PipeWire, a real graphics card, Wayland, file dialogs, the download of a voice in the app, mounting the AppImage (it unpacks itself in a
 container), notifications and the hold on sleep.
 
 ## Why a container
@@ -34,6 +36,7 @@ GitHub removes its Ubuntu 22.04 machines on 17 April 2027, with days of planned 
 | Node, rustup | SHA-256 their projects publish |
 | Rust, crates, npm packages | rustup's manifest, `Cargo.lock`, `package-lock.json` |
 | sherpa-onnx, PDFium | `native/SHA256SUMS` |
+| The voice for the listening test | SHA-256 in the app's list of models |
 | Tauri's AppImage tools, the AppImage's start program | SHA-256 in `scripts/build-release.sh` |
 
 - **The start program (`type2-runtime`)** exists only under a moving address. On 2026-12-23 GitHub's own digest for it was the pinned one.
@@ -64,6 +67,11 @@ may lack them. The web engine of the `.deb` and `.rpm` brings OpenGL ES along.
 `ffmpeg` needs, so on Fedora no audiobook could be made. `scripts/appimage-system-program.sh` lies in the AppImage as `ffmpeg`, `xdg-open`, `gio` and `firewall-cmd`, takes those settings back and starts the system's program. **A new system
 program that the app starts needs its name in `build-release.sh`.** When `ffmpeg` isn't installed, the log says that it doesn't run, not that it isn't there.
 
+**Silence after Play.** The first files from this workflow were silent after Play for as long as a book had stood open. The clock of GStreamer's PulseAudio output ran while a clip was loaded and paused, and stood still
+after Play until the sound had caught up. Measured without Lectrice: 1.20.3 (Ubuntu 22.04, so the AppImage everywhere) and 1.22.0 (Debian 12) do it, 1.24.2, 1.26.2 and Fedora 44's 1.28 don't. The page (core 0.5.1) now
+loads a clip only when it is to be heard, which cures the AppImage and the `.deb` alike, so the AppImage needs no setting of its own. With the page before,
+the test above failed on Ubuntu 22.04 and Debian 12, for the AppImage and the `.deb` (8.6 to 9.4 s); with the new one the voice came after 0.19 to 0.24 s. On the other four systems it has not run before the first run on GitHub.
+
 **The AppImage's web engine is older.** It carries Ubuntu 22.04's WebKitGTK, which Ubuntu last updated in January 2026; Ubuntu 24.04 has 2.52.6
 from November. Security fixes since then are missing. The `.deb` and `.rpm` use the system's engine, so the README recommends them.
 
@@ -91,6 +99,6 @@ Only `main` and version tags are pushed.
 - [ ] Signed APK (`:app:assembleRelease` runs both checks of the APK), test, push `main` and the tag, pre-release with the notes and `SHA256SUMS`.
 
 **Who tests what**
-- The workflow: starting and reading a PDF on six systems.
+- The workflow: starting, reading a PDF and reading it aloud on six systems.
 - By hand: AppImage and `.rpm` from the artifact, with sound, export, a voice download, and updating over the last version with a library; the Windows installer on a real PC; the APK on a phone.
 - The `.deb` on a real Ubuntu or Debian, with sound and the file dialog. Nobody has done this yet.

@@ -81,8 +81,10 @@ jobs:
           path: release
       - name: Check the files
         run: (cd release && sha256sum --check --strict SHA256SUMS && chmod +x ./*.AppImage)
-      - name: Start the AppImage, then the installed package
+      - name: Fetch a voice
+        run: scripts/fetch-voice.sh "$PWD/voice"
+      - name: Start the AppImage, then the installed package, and listen to both
         env:
           IMAGE: ${{ matrix.system.image }}
         # The page's processes share memory; a container has only 64 MB for that by default.
-        run: docker run --rm --shm-size=1g -v "$PWD:/lectrice:ro" "$IMAGE" /lectrice/scripts/test-linux-packages.sh /lectrice/release
+        run: docker run --rm --shm-size=1g -v "$PWD:/lectrice:ro" "$IMAGE" /lectrice/scripts/test-linux-packages.sh /lectrice/release /lectrice/voice
