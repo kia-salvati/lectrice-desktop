@@ -2664,8 +2664,8 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lectrice-api"
-version = "0.5.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.0#c5ec8e328af981d0d70bfcca4c93b855f24cdbff"
+version = "0.5.1"
+source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.1#d84c03b1bb499b507c27afda70d807269ff030fa"
 dependencies = [
  "axum",
  "futures-core",
@@ -2684,8 +2684,8 @@ dependencies = [
 
 [[package]]
 name = "lectrice-app"
-version = "0.5.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.0#c5ec8e328af981d0d70bfcca4c93b855f24cdbff"
+version = "0.5.1"
+source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.1#d84c03b1bb499b507c27afda70d807269ff030fa"
 dependencies = [
  "lectrice-domain",
  "serde",
@@ -2792,8 +2792,8 @@ dependencies = [
 
 [[package]]
 name = "lectrice-domain"
-version = "0.5.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.0#c5ec8e328af981d0d70bfcca4c93b855f24cdbff"
+version = "0.5.1"
+source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.1#d84c03b1bb499b507c27afda70d807269ff030fa"
 dependencies = [
  "chrono",
  "regex",
@@ -2803,8 +2803,8 @@ dependencies = [
 
 [[package]]
 name = "lectrice-infra"
-version = "0.5.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.0#c5ec8e328af981d0d70bfcca4c93b855f24cdbff"
+version = "0.5.1"
+source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.1#d84c03b1bb499b507c27afda70d807269ff030fa"
 dependencies = [
  "chrono",
  "fs4",
@@ -2828,8 +2828,8 @@ dependencies = [
 
 [[package]]
 name = "lectrice-link"
-version = "0.5.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.0#c5ec8e328af981d0d70bfcca4c93b855f24cdbff"
+version = "0.5.1"
+source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.1#d84c03b1bb499b507c27afda70d807269ff030fa"
 dependencies = [
  "claxon",
  "curve25519-dalek",
@@ -2847,8 +2847,8 @@ dependencies = [
 
 [[package]]
 name = "lectrice-pdf-worker"
-version = "0.5.0"
-source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.0#c5ec8e328af981d0d70bfcca4c93b855f24cdbff"
+version = "0.5.1"
+source = "git+https://github.com/kia-salvati/lectrice?tag=v0.5.1#d84c03b1bb499b507c27afda70d807269ff030fa"
 dependencies = [
  "lectrice-domain",
  "lectrice-infra",

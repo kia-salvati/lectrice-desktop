@@ -4,7 +4,7 @@ What changed in Lectrice for desktop, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
-## [0.3.0] - 2026-12-24
+## [0.3.0] - 2026-12-25
 
 Uses the core and page 0.5.1.
 

@@ -16,14 +16,14 @@ lectrice-desktop-winmem = { path = "crates/lectrice-desktop-winmem" }
 lectrice-desktop-winnet = { path = "crates/lectrice-desktop-winnet" }
 lectrice-desktop-winpower = { path = "crates/lectrice-desktop-winpower" }
 # The shared core and its web layer, pinned to a main-repo release. Local builds use the .cargo/config.toml override.
-lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.0" }
-lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.0" }
-lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.0" }
-lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.0" }
+lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
+lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
+lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
+lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
 # The phone helper link (file 24).
-lectrice-link = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.0", features = ["server"] }
+lectrice-link = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1", features = ["server"] }
 # Reads PDFs in a program of its own, with memory and time limits (docs/2026-12-21-pdf-process-spec.md in the main repo).
-lectrice-pdf-worker = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.0" }
+lectrice-pdf-worker = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
 
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["json", "env-filter"] }
