@@ -40,7 +40,7 @@ NSIS_PLUGIN_SHA256=5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4
 tauri_tools="$(cygpath -u "$LOCALAPPDATA")/tauri"
 rm -rf "$tauri_tools/NSIS" && mkdir -p "$tauri_tools"
 checked_download "$NSIS_URL" "$NSIS_SHA256" "$work/nsis.zip"
-unzip -q "$work/nsis.zip" -d "$work"
+7z x -y -bso0 -o"$(cygpath -m "$work")" "$(cygpath -m "$work/nsis.zip")"
 mv "$work/nsis-$NSIS_VERSION" "$tauri_tools/NSIS"
 mkdir -p "$tauri_tools/NSIS/Plugins/x86-unicode/additional"
 checked_download "$NSIS_PLUGIN_URL" "$NSIS_PLUGIN_SHA256" "$tauri_tools/NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll"

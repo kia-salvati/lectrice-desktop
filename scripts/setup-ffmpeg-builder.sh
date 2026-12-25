@@ -24,5 +24,5 @@ sha256sum --check --quiet --strict <<<"$GCC_SHA256"
 mingw=()
 for package in crt headers winpthreads winpthreads-static; do mingw+=("mingw64-$package-$MINGW_VERSION"); done
 dnf install -qy --setopt=install_weak_deps=False "${mingw[@]}" "mingw64-binutils-$BINUTILS_VERSION" ./*.rpm \
-  gcc make diffutils gnupg2 xz tar findutils
+  gcc make diffutils gnupg2 xz tar findutils >/dev/null
 x86_64-w64-mingw32-gcc --version | head -n 1

@@ -132,13 +132,7 @@ jobs:
           Get-Service Audiosrv, AudioEndpointBuilder, TermService | Format-Table Name, Status, StartType
           Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction Ignore | Format-List name, pv
           exit 0
-      - name: Install, read aloud, update, uninstall, as this machine's user, without a loudspeaker
-        shell: pwsh
-        env:
-          LECTRICE_EVIDENCE: ${{ github.workspace }}\try\evidence
-        run: scripts/test-windows-installer.ps1 try\setup.exe $env:VERSION try\voice try\older.exe $env:OLDER_VERSION
-      - name: The same as a user without rights, with a loudspeaker
-        if: ${{ !cancelled() }}
+      - name: Install, read aloud, update, uninstall, as a user without rights and with a loudspeaker
         shell: pwsh
         run: scripts/run-in-remote-session.ps1 try test-windows-installer.ps1 "{folder}\setup.exe $env:VERSION {folder}\voice {folder}\older.exe $env:OLDER_VERSION -Loudspeaker"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

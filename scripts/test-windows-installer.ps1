@@ -15,6 +15,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $data = Join-Path $env:LOCALAPPDATA 'app.lectrice.desktop'
+$clipFolder = Join-Path $data 'cache\audio'
 $program = Join-Path $env:LOCALAPPDATA 'Lectrice'
 $app = Join-Path $program 'lectrice.exe'
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Lectrice.lnk'
@@ -108,7 +109,7 @@ $books = @(Get-ChildItem (Join-Path $data 'library') -Recurse -File -Filter '*.p
 Assert ($books -eq 1) "the library has $books PDFs after the update, not the one from before"
 
 Step 'Would the test notice a fault?'
-$clips = Get-ChildItem (Join-Path $data 'audio') -Recurse -File -Filter '*.wav'
+$clips = Get-ChildItem $clipFolder -Recurse -File -Filter '*.wav'
 foreach ($clip in $clips) {
   $bytes = [IO.File]::ReadAllBytes($clip.FullName)
   [Array]::Clear($bytes, 44, $bytes.Length - 44)
@@ -116,7 +117,7 @@ foreach ($clip in $clips) {
 }
 Assert-Noticed 'The clip of the first sentence is silent' 'is silent' -KeepClips
 # A book that is in the library already needs neither the worker nor PDFium.
-Remove-Item (Join-Path $data 'library'), (Join-Path $data 'audio') -Recurse -Force
+Remove-Item (Join-Path $data 'library'), $clipFolder -Recurse -Force
 Rename-Item (Join-Path $program 'native\pdfium.dll') 'pdfium.gone'
 Assert-Noticed 'pdfium.dll is missing' 'FAILED'
 Rename-Item (Join-Path $program 'native\pdfium.gone') 'pdfium.dll'

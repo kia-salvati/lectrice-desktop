@@ -14,7 +14,7 @@ tools="$(cygpath -u "$RUNNER_TEMP")/build-tools"
 mkdir "$tools"
 curl -fsSL --proto '=https' --retry 5 -o "$tools/node.zip" "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-win-x64.zip"
 echo "$NODE_SHA256  $tools/node.zip" | sha256sum --check --quiet --strict
-unzip -q "$tools/node.zip" -d "$tools"
+7z x -y -bso0 -o"$(cygpath -m "$tools")" "$(cygpath -m "$tools/node.zip")"
 cygpath -w "$tools/node-v$NODE_VERSION-win-x64" >>"$GITHUB_PATH"
 
 rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update

@@ -34,6 +34,7 @@ $Sentence = 'The lighthouse keeper counted eleven boats before the evening rain.
 $PageTitle = 'Lectrice'
 
 $data = Join-Path $env:LOCALAPPDATA $AppId
+$clipFolder = Join-Path $data 'cache\audio'
 $programFolder = Split-Path (Resolve-Path $Program).Path
 $work = Join-Path ([IO.Path]::GetTempPath()) "lectrice-smoke-$PID"
 New-Item -ItemType Directory $work | Out-Null
@@ -237,7 +238,7 @@ function () {
   if ($count -lt 1) { throw 'the page has no sound element' }
 }
 
-function Find-Clips { Get-ChildItem (Join-Path $data 'audio') -Recurse -File -Filter '*.wav' -ErrorAction Ignore }
+function Find-Clips { Get-ChildItem $clipFolder -Recurse -File -Filter '*.wav' -ErrorAction Ignore }
 
 # The highest sample of a 16-bit WAV.
 function Get-HighestSample([string] $File) {
@@ -301,7 +302,7 @@ function Save-Evidence {
 
 if (Get-Leftovers) { throw 'Lectrice runs already' }
 Remove-Item (Join-Path $data 'logs') -Recurse -Force -ErrorAction Ignore
-if (-not $KeepClips) { Remove-Item (Join-Path $data 'audio') -Recurse -Force -ErrorAction Ignore }
+if (-not $KeepClips) { Remove-Item $clipFolder -Recurse -Force -ErrorAction Ignore }
 $pdf = Join-Path $work 'smoke.pdf'
 Write-Pdf $pdf
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
