@@ -78,7 +78,8 @@ jobs:
           echo "$OLDER_SHA256  older.exe" | sha256sum --check --strict
           version="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
           node scripts/check-windows-installer.mjs release/*.exe "$version" older.exe
-          cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+          # Git Bash marks every file as binary (`hash *name`); the published lists don't.
+          cd release && sha256sum -- *.exe | sed 's/ \*/  /' > SHA256SUMS && cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.ARTIFACT }}
