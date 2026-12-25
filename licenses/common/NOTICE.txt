@@ -11,7 +11,7 @@ The app as shipped also contains the third-party parts listed below. Their licen
 GNU GPL version 3: espeak-ng
 ----------------------------
 
-The speech engine, sherpa-onnx 1.13.8, is linked into the app together with espeak-ng (text to phonemes) and
+The speech engine, sherpa-onnx 1.13.8, is linked into the app and its voice program together with espeak-ng (text to phonemes) and
 ucd-tools, which are licensed under the GNU General Public License, version 3 or later (GPL-3.0.txt). Because of
 this, the app as a whole is distributed under the terms of the GPL-3.0. You may copy, change and share it under
 those terms. The complete source code of each release is public:
@@ -25,8 +25,8 @@ those terms. The complete source code of each release is public:
 The app comes with no warranty, to the extent permitted by law (GPL-3.0 sections 15 and 16).
 
 
-Linked into the app (from sherpa-onnx 1.13.8, static libraries)
-----------------------------------------------------------------
+Linked into the app and its voice program (from sherpa-onnx 1.13.8, static libraries)
+-------------------------------------------------------------------------------------
 
 Component                Version / commit                      License               Text
 sherpa-onnx              1.13.8                                Apache-2.0            native/sherpa-onnx.txt

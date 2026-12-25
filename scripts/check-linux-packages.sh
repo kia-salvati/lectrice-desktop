@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Looks into the built .deb, .rpm and .AppImage: every program and library runs with the glibc we promise, the .deb and .rpm ask for
-# it, and the PDF worker is of the app's version. Needs node, objdump, ar, rpm2cpio and cpio.
+# it, and the PDF worker and the voice program are of the app's version. Needs node, objdump, ar, rpm2cpio and cpio.
 # Usage: scripts/check-linux-packages.sh <folder with one file of each kind> <version> [highest glibc]
 set -euo pipefail
 
@@ -34,14 +34,16 @@ chmod +x "$appimage"
 (cd "$work/appimage" && "$appimage" --appimage-extract >/dev/null)
 
 for content in "$work/deb" "$work/rpm" "$work/appimage/squashfs-root"; do
-  for program in lectrice lectrice-pdf-worker; do [ -x "$content/usr/bin/$program" ] || wrong "$program is missing in $content"; done
+  for program in lectrice lectrice-pdf-worker lectrice-voice; do [ -x "$content/usr/bin/$program" ] || wrong "$program is missing in $content"; done
   [ -f "$content/usr/lib/Lectrice/native/libpdfium.so" ] || wrong "PDFium is missing in $content"
 done
 node "$scripts/linux-needs.mjs" check "$highest_glibc" "$work/deb" "$work/rpm" "$work/appimage" "$appimage"
 
 for content in "$work/deb" "$work/rpm" "$work/appimage/squashfs-root"; do
-  worker_version="$("$content/usr/bin/lectrice-pdf-worker" --version)"
-  [ "$worker_version" = "$version" ] || wrong "the PDF worker in $content is version $worker_version, not $version"
+  for program in lectrice-pdf-worker lectrice-voice; do
+    its_version="$("$content/usr/bin/$program" --version)"
+    [ "$its_version" = "$version" ] || wrong "$program in $content is version $its_version, not $version"
+  done
 done
 grep -Eq '^Depends: .*libc6 \(>= [0-9.]+\)' "$work/deb-control/control" || wrong "the .deb doesn't say which glibc it needs"
 grep -Fxq "Version: $version" "$work/deb-control/control" || wrong "the .deb isn't version $version"

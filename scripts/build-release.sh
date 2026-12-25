@@ -107,14 +107,16 @@ export SHERPA_ONNX_ARCHIVE_DIR="$ROOT/native/downloads"
 
 cd "$ROOT"
 rustflags="$(IFS=$'\x1f'; echo "${remaps[*]}")"
-# The PDF worker program goes beside the app in every bundle (a Tauri sidecar, named with the target triple here).
+# The PDF worker and the voice are programs of their own beside the app in every bundle (Tauri sidecars, named with the target triple
+# here). Built one by one: together Cargo would give each of them the parts of the core that only the other one needs.
 CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo build --locked --release -p lectrice-desktop-pdf-worker
+CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo build --locked --release -p lectrice-desktop-voice
 triple="$(rustc -vV | sed -n 's/^host: //p')"
 mkdir -p src-tauri/binaries
-install -m 755 target/release/lectrice-pdf-worker "src-tauri/binaries/lectrice-pdf-worker-$triple"
+for program in lectrice-pdf-worker lectrice-voice; do install -m 755 "target/release/$program" "src-tauri/binaries/$program-$triple"; done
 CARGO_ENCODED_RUSTFLAGS="$rustflags" cargo tauri build --no-bundle --config src-tauri/tauri.worker.conf.json -- --locked
 node scripts/linux-needs.mjs depends src-tauri/tauri.linux.conf.json \
-  target/release/lectrice target/release/lectrice-pdf-worker native/lib/linux-x64/libpdfium.so >"$work_dir/depends.json"
+  target/release/lectrice target/release/lectrice-pdf-worker target/release/lectrice-voice native/lib/linux-x64/libpdfium.so >"$work_dir/depends.json"
 # The system's programs that the app starts, see that script.
 node -p 'JSON.stringify({ bundle: { linux: { appimage: { files: Object.fromEntries(process.argv.slice(2).map((name) => ["/usr/bin/" + name, process.argv[1]])) } } } })' \
   "$ROOT/scripts/appimage-system-program.sh" ffmpeg xdg-open gio firewall-cmd >"$work_dir/system-programs.json"

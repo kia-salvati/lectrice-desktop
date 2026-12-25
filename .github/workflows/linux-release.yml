@@ -35,7 +35,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: scripts/check-release-pins.sh "$RELEASE_TAG"
-      - name: Build the app, the PDF worker and the packages
+      - name: Build the app, the PDF worker, the voice program and the packages
         run: scripts/build-release.sh
       - name: Check the packages
         run: |

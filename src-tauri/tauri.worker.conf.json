@@ -1,5 +1,5 @@
 {
   "bundle": {
-    "externalBin": ["binaries/lectrice-pdf-worker"]
+    "externalBin": ["binaries/lectrice-pdf-worker", "binaries/lectrice-voice"]
   }
 }

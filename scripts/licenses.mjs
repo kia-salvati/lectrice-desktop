@@ -1,5 +1,5 @@
 // Writes licenses/common/THIRD-PARTY-LICENSES.html and third-party.json: every Rust crate the app is built from
-// (the normal dependencies of lectrice-desktop on one target) and every npm package in the web UI's production
+// (the normal dependencies of lectrice-desktop and of the programs beside it on one target) and every npm package in the web UI's production
 // dependencies, with the license files each one ships. No timestamps, so the same locks give the same files.
 // Usage: node scripts/licenses.mjs <frontend dir> [target triple]   (default target: the host's)
 import { execFileSync } from 'node:child_process';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(ROOT, 'licenses', 'common');
-const APP_PACKAGE = 'lectrice-desktop';
+const OUR_PROGRAMS = ['lectrice-desktop', 'lectrice-desktop-pdf-worker', 'lectrice-desktop-voice'];
 const OUR_GIT_SOURCE = 'github.com/kia-salvati/lectrice';
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|copyright)([-_.].*)?$/i;
 const METADATA_BUFFER_BYTES = 512 * 1024 * 1024;
@@ -39,9 +39,9 @@ const rustPackages = (target) => {
   );
   const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));
   const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
-  const app = metadata.packages.find((pkg) => pkg.name === APP_PACKAGE && pkg.source === null);
-  const seen = new Set([app.id]);
-  const queue = [app.id];
+  const programs = metadata.packages.filter((pkg) => OUR_PROGRAMS.includes(pkg.name) && pkg.source === null).map((pkg) => pkg.id);
+  const seen = new Set(programs);
+  const queue = [...programs];
   while (queue.length > 0) {
     for (const dep of nodes.get(queue.shift()).deps) {
       const normal = dep.dep_kinds.some((kind) => kind.kind === null);

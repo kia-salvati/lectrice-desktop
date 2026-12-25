@@ -41,7 +41,7 @@ rm -rf "$work"
 "$scripts/smoke-test.sh" "${appimage[0]}"
 
 install_package
-"$scripts/missing-libraries.sh" /usr/bin/lectrice /usr/bin/lectrice-pdf-worker /usr/lib/Lectrice/native
+"$scripts/missing-libraries.sh" /usr/bin/lectrice /usr/bin/lectrice-pdf-worker /usr/bin/lectrice-voice /usr/lib/Lectrice/native
 "$scripts/smoke-test.sh" /usr/bin/lectrice
 
 # Lectrice looks at its start whether ffmpeg runs and can make an audiobook.

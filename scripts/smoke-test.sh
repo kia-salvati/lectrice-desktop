@@ -19,6 +19,7 @@ SOUND_RATE=8000
 # Of 32767. The silent loudspeaker plays exact zeros until the voice begins.
 SOUND_LEVEL=300
 WORKER_IN_USE="PDFs are read in the worker program"
+VOICE_PROGRAM_IN_USE="Voice program ready"
 SENTENCE="The lighthouse keeper counted eleven boats before the evening rain."
 
 program="$(realpath "$1")"
@@ -130,6 +131,7 @@ if [ -n "${VOICE:-}" ]; then
     sleep 1
   done
   is_voiced || fail "there is no sound for the first sentence after $BOOK_WAIT_SECONDS s"
+  grep -rqsF "$VOICE_PROGRAM_IN_USE" "$XDG_DATA_HOME/$APP_ID/logs" || fail "the voice program wasn't used"
   sleep "$WAIT_BEFORE_PLAY_SECONDS"
   played_at="$(stat -c %s "$home/sound.raw")"
   # Nothing manages the windows here, so nobody else gives this one the keyboard.
