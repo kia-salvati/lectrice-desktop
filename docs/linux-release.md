@@ -21,7 +21,7 @@ It runs on every version tag, and by hand under Actions → "Linux release files
 
 `scripts/smoke-test.sh <program>` and `scripts/check-linux-packages.sh <folder> <version>` also run on a laptop.
 
-**Not covered:** how the voice sounds, a real loudspeaker, PipeWire, a real graphics card, Wayland, file dialogs, the download of a voice in the app, mounting the AppImage (it unpacks itself in a
+**Not covered:** how the voice sounds, a real loudspeaker, PipeWire, a real graphics card, Wayland, file dialogs, the download of a voice in the app (its files are checked daily, see "Voice downloads"), mounting the AppImage (it unpacks itself in a
 container), notifications and the hold on sleep.
 
 ## Why a container
@@ -78,6 +78,16 @@ rare for the test above: about once in 200 very short sentences with a load aver
 **The AppImage's web engine is older.** It carries Ubuntu 22.04's WebKitGTK, which Ubuntu last updated in January 2026; Ubuntu 24.04 has 2.52.6
 from November. Security fixes since then are missing. The `.deb` and `.rpm` use the system's engine, so the README recommends them.
 
+## Voice downloads
+`.github/workflows/voice-downloads.yml` checks every voice in the app's list each day, and by hand under Actions: it must be there, with the exact size, and with the checksum that GitHub's API gives. On Sundays, or with "full",
+it also downloads the files and computes the checksum. On a laptop: `scripts/check-voice-downloads.mjs [--full]`.
+
+It exists because sherpa-onnx replaced the file of "Full quality" on 2026-10-26, and nobody noticed until December that no version could download it any more.
+
+- **Red:** first look whether GitHub has a problem. If a file really changed or is gone, put the exact old file back (never publish another one under the same address) or make a release with a new address.
+- The list is the one on `main`. Older versions of the app have older lists.
+- Whoever changed the schedule last gets GitHub's mail about a red run. **GitHub stops scheduled runs after 60 days without a commit** and sends a mail before; turn them on again under Actions.
+
 ## Release checklist
 Only `main` and version tags are pushed.
 
@@ -88,7 +98,7 @@ Only `main` and version tags are pushed.
 - [ ] `Cargo.toml`: the six core crates point to the core's new tag. `CHANGELOG.md` has the date.
 - [ ] Without `.cargo/config.toml`, run `cargo update --workspace`. (With `-p` it fails when the lock file has our crates without a source.) `git diff Cargo.lock` must show six
       `source` lines and nothing else.
-- [ ] `scripts/check-release-pins.sh` must pass, and the tests.
+- [ ] `scripts/check-release-pins.sh` must pass, and the tests, and `scripts/check-voice-downloads.mjs`.
 - [ ] Push `main` **without the tag** and run the workflow by hand. It must be green on all six systems.
 - [ ] Windows installer from the same commit: `scripts/build-windows.sh`, also without `.cargo/config.toml`.
 - [ ] Download the artifact and test those files. Then tag that commit and push the tag. The tag starts the workflow once more, as a check; publish the files that were tested.

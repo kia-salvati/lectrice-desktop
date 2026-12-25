@@ -1,0 +1,33 @@
+# Checks that every voice the app offers can still be downloaded: the address, the size and the checksum, all from the app's own list.
+# It is red when one can't. What to do then: docs/linux-release.md, "Voice downloads".
+name: Voice downloads
+
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Download every voice and compute its checksum (about 630 MB)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 5 * * 1-6'
+    # On Sundays with full downloads; the step below looks for exactly this line.
+    - cron: '23 5 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check every voice
+        env:
+          # The run's own read-only token, so that GitHub's API doesn't refuse for too many requests from its machines.
+          GITHUB_TOKEN: ${{ github.token }}
+          FULL: ${{ (inputs.full || github.event.schedule == '23 5 * * 0') && '--full' || '' }}
+        run: scripts/check-voice-downloads.mjs $FULL
