@@ -99,11 +99,8 @@ fn every_bundle_reaches_the_page_with_its_model_and_build_name() {
 #[test]
 fn failures_carry_the_registry_error() {
     let failed = InstallState::Failed { bundle_id: None, source: InstallSource::Import, step: InstallStep::Check, error: ErrorName::ModelChecksumMismatch };
-    let engine = EngineStatus::Failed {
-        bundle_id: None,
-        error: ErrorName::SpeechEngineUnavailable,
-        shortage: Some(MemoryShortage { needed_bytes: 650, available_bytes: 100 }),
-    };
+    let engine =
+        EngineStatus::Failed { bundle_id: None, trouble: VoiceTrouble::Memory, shortage: Some(MemoryShortage { needed_bytes: 650, available_bytes: 100 }) };
 
     let mut overview = overview(failed, engine);
     overview.failed_switch = Some(FailedSwitch { bundle_id: "b".into(), shortage: None });
@@ -114,9 +111,19 @@ fn failures_carry_the_registry_error() {
         json!({ "state": "failed", "bundleId": null, "source": "import", "step": "check", "error": { "name": "ModelChecksumMismatch", "code": 4003, "message": "The downloaded voice model is damaged." } })
     );
     assert_eq!(status["engine"]["state"], "failed");
-    assert_eq!(status["engine"]["error"]["name"], "SpeechEngineUnavailable");
+    assert_eq!((&status["engine"]["error"]["name"], &status["engine"]["reason"]), (&json!("SpeechEngineUnavailable"), &json!("memory")));
     assert_eq!(status["engine"]["memory"], json!({ "neededBytes": 650, "availableBytes": 100 }));
     assert_eq!(status["failedSwitch"], json!({ "bundleId": "b", "memory": null }));
+}
+
+#[test]
+fn every_reason_for_no_voice_has_its_name() {
+    for (trouble, name) in
+        [(VoiceTrouble::Memory, "memory"), (VoiceTrouble::VoiceFiles, "voiceFiles"), (VoiceTrouble::Program, "program"), (VoiceTrouble::Unknown, "unknown")]
+    {
+        let status = to_json(overview(InstallState::Idle, EngineStatus::Failed { bundle_id: Some("b".into()), trouble, shortage: None }));
+        assert_eq!((&status["engine"]["reason"], &status["engine"]["memory"]), (&json!(name), &json!(null)));
+    }
 }
 
 #[test]

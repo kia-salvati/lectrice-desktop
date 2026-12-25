@@ -74,7 +74,7 @@ fn a_model_that_fails_to_load_only_turns_speech_off() {
     let core = test_support::start(&root, NoFfmpeg, Some(&broken)).unwrap();
 
     assert!(core.services.speech.is_none());
-    assert!(matches!(&core.engine, EngineLoad::Failed(failure) if failure.shortage.is_none() && failure.error.primary() == ErrorName::SpeechEngineUnavailable));
+    assert!(matches!(&core.engine, EngineLoad::Failed(failure) if failure.shortage.is_none() && failure.trouble == VoiceTrouble::VoiceFiles));
 }
 
 /// Loading it anyway would end the app: the OS kills it, or sherpa-onnx aborts when an allocation fails.
@@ -123,7 +123,7 @@ const TRUE_PROGRAM: &str = "/usr/bin/true";
 fn check_again_puts_a_working_exporter_in_place_once_ffmpeg_is_there() {
     let root = tempfile::tempdir().unwrap();
     let locator = Arc::new(InstalledLater { installed: AtomicBool::new(false) });
-    let core = start(&test_support::folders(&root), test_support::pdf_reader(), locator.clone(), FakeMemory::plenty(), None).unwrap();
+    let core = start(&test_support::folders(&root), test_support::pdf_reader(), locator.clone(), test_support::voices(FakeMemory::plenty()), None).unwrap();
     assert!(core.storage.recheck_exporter().is_some_and(|unavailable| unavailable.problem == FfmpegProblem::NotFound));
 
     locator.installed.store(true, Ordering::SeqCst);
@@ -144,11 +144,4 @@ async fn the_real_model_and_the_system_ffmpeg_give_speech_and_exports() {
     assert!(voices.voices.iter().any(|voice| voice.id.as_str() == DEFAULT_VOICE));
     assert!(core.services.exports.is_some());
     assert_eq!(health(core.services).await["speechEngine"], "ready");
-}
-
-#[test]
-fn engine_threads_are_half_the_cpus_within_limits() {
-    assert_eq!(engine_threads(1), 2);
-    assert_eq!(engine_threads(12), 6);
-    assert_eq!(engine_threads(32), 8);
 }

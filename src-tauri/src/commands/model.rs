@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use lectrice_desktop_infra::dialog_folders::{DialogFolders, FileKind};
 use lectrice_desktop_infra::models::{InstallSource, InstallState, InstallStep, ModelVariant, WaitReason};
+use lectrice_desktop_infra::voice::VoiceTrouble;
 use lectrice_domain::{AppError, ErrorName};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -11,7 +12,7 @@ use tracing::warn;
 
 use super::dialogs::file_dialog;
 use super::{CommandResult, ErrorBody, blocking};
-use crate::composition::MemoryShortage;
+use crate::composition::{EngineFailure, MemoryShortage};
 use crate::engine_host::{EngineStatus, FailedSwitch};
 use crate::voice_models::{BundleOverview, DeleteOutcome, ExportUse, ModelOverview, StatusSink, VoiceModels};
 
@@ -187,7 +188,28 @@ pub enum EngineDto {
     Missing,
     Loading { bundle_id: Option<String> },
     Ready { bundle_id: Option<String> },
-    Failed { bundle_id: Option<String>, error: ErrorBody, memory: Option<MemoryDto> },
+    Failed { bundle_id: Option<String>, error: ErrorBody, reason: TroubleDto, memory: Option<MemoryDto> },
+}
+
+/// Why there is no voice, as far as it is known.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TroubleDto {
+    Memory,
+    VoiceFiles,
+    Program,
+    Unknown,
+}
+
+impl From<VoiceTrouble> for TroubleDto {
+    fn from(trouble: VoiceTrouble) -> Self {
+        match trouble {
+            VoiceTrouble::Memory => Self::Memory,
+            VoiceTrouble::VoiceFiles => Self::VoiceFiles,
+            VoiceTrouble::Program => Self::Program,
+            VoiceTrouble::Unknown => Self::Unknown,
+        }
+    }
 }
 
 /// Too little memory was the reason.
@@ -277,7 +299,9 @@ impl From<EngineStatus> for EngineDto {
             EngineStatus::Missing => Self::Missing,
             EngineStatus::Loading { bundle_id } => Self::Loading { bundle_id },
             EngineStatus::Ready { bundle_id } => Self::Ready { bundle_id },
-            EngineStatus::Failed { bundle_id, error, shortage } => Self::Failed { bundle_id, error: error.into(), memory: shortage.map(MemoryDto::from) },
+            EngineStatus::Failed { bundle_id, trouble, shortage } => {
+                Self::Failed { bundle_id, error: EngineFailure::ERROR.into(), reason: trouble.into(), memory: shortage.map(MemoryDto::from) }
+            }
         }
     }
 }

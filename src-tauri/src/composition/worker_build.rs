@@ -1,5 +1,5 @@
-//! The PDF worker program beside the app must be of the app's own build. After an update that couldn't replace a worker still at
-//! work, or that came while the app runs, it can be another one: it may understand the jobs and still read PDFs differently.
+//! The programs beside the app (the PDF worker, the voice) must be of the app's own build. After an update that couldn't replace one
+//! still at work, or that came while the app runs, it can be another one: it may understand the app and still work differently.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -7,18 +7,19 @@ use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use lectrice_desktop_infra::platform::quiet_command;
+use lectrice_desktop_infra::voice::{StartProblem, VoiceLauncher, VoicePipes, VoiceProgram, VoiceTrouble};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use lectrice_infra::pdf::worker::{WorkerLauncher, WorkerPipes, WorkerProgram};
 use tracing::error;
 
 const SERVICE: &str = "worker_build";
-/// Answered by `lectrice-desktop-pdf-worker`; an older one answers nothing.
+/// Answered by both programs; an older one answers nothing.
 const VERSION_FLAG: &str = "--version";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Asks the program for its version before the first job, and again when the file has changed.
-pub struct SameBuildWorker {
-    program: WorkerProgram,
+/// Asks a program for its version before its first start, and again when the file has changed.
+#[derive(Default)]
+struct SameBuild {
     checked: Mutex<Option<FileState>>,
 }
 
@@ -28,37 +29,65 @@ struct FileState {
     bytes: u64,
 }
 
-impl SameBuildWorker {
-    pub fn new(program: WorkerProgram) -> Self {
-        Self { program, checked: Mutex::default() }
-    }
-
-    fn check(&self) -> AppResult<()> {
-        let program = self.program.program();
-        // One that is missing is told by starting it.
-        let Some(state) = file_state(program) else { return Ok(()) };
+impl SameBuild {
+    /// Whether `program` may be started. One that is missing is told by starting it.
+    fn is_ours(&self, program: &Path) -> bool {
+        let Some(state) = file_state(program) else { return true };
         let mut checked = self.checked.lock().unwrap_or_else(PoisonError::into_inner);
         if *checked == Some(state) {
-            return Ok(());
+            return true;
         }
-        let worker_version = version_of(program);
-        if worker_version.as_deref() != Some(APP_VERSION) {
-            error!(service = SERVICE, app_version = APP_VERSION, worker_version, "The PDF worker is of another build");
-            return Err(AppError::new(ErrorName::PdfReaderMissing).with_detail("the PDF worker is of another build"));
+        let its_version = version_of(program);
+        if its_version.as_deref() != Some(APP_VERSION) {
+            error!(service = SERVICE, app_version = APP_VERSION, its_version, program = %program.display(), "A program beside the app is of another build");
+            return false;
         }
         *checked = Some(state);
-        Ok(())
+        true
+    }
+}
+
+pub struct SameBuildWorker {
+    program: WorkerProgram,
+    build: SameBuild,
+}
+
+impl SameBuildWorker {
+    pub fn new(program: WorkerProgram) -> Self {
+        Self { program, build: SameBuild::default() }
     }
 }
 
 impl WorkerLauncher for SameBuildWorker {
     fn start(&self) -> AppResult<WorkerPipes> {
-        self.check()?;
+        if !self.build.is_ours(self.program.program()) {
+            return Err(AppError::new(ErrorName::PdfReaderMissing).with_detail("the PDF worker is of another build"));
+        }
         self.program.start()
     }
 
     fn room_for_cleaning(&self) -> Option<u64> {
         self.program.room_for_cleaning()
+    }
+}
+
+pub struct SameBuildVoice {
+    program: VoiceProgram,
+    build: SameBuild,
+}
+
+impl SameBuildVoice {
+    pub fn new(program: VoiceProgram) -> Self {
+        Self { program, build: SameBuild::default() }
+    }
+}
+
+impl VoiceLauncher for SameBuildVoice {
+    fn start(&self) -> Result<VoicePipes, StartProblem> {
+        if !self.build.is_ours(self.program.program()) {
+            return Err(StartProblem { trouble: VoiceTrouble::Program, detail: "it is of another build".into() });
+        }
+        self.program.start()
     }
 }
 
@@ -109,6 +138,18 @@ mod tests {
 
         assert!(room.is_some_and(|room| room < GB), "{room:?}");
         assert_eq!(room, program().room_for_cleaning());
+    }
+
+    #[test]
+    fn a_voice_of_another_build_is_not_started() {
+        let folder = tempfile::tempdir().unwrap();
+        let voice = SameBuildVoice::new(VoiceProgram::new(folder.path().join("worker")));
+        install(folder.path(), &format!("echo {APP_VERSION}"));
+        assert!(voice.start().is_ok());
+
+        install(folder.path(), "echo 0.0.1");
+        let problem = voice.start().err().unwrap();
+        assert_eq!((problem.trouble, problem.detail.as_str()), (VoiceTrouble::Program, "it is of another build"));
     }
 
     #[test]

@@ -129,7 +129,7 @@ fn another_installed_model_gets_a_helper_engine_that_idles_out() {
     assert_eq!(loader.loads.load(Ordering::SeqCst), 1, "one helper engine shared by sessions");
 
     engines.unload_idle();
-    assert!(engines.slot.lock().is_none());
+    assert!(engines.slot.lock().loaded.is_none());
     assert_eq!(clip_engine.synthesize("Hello.", VOICE).unwrap().len(), 4, "loaded again on the next item");
     assert_eq!(loader.loads.load(Ordering::SeqCst), 2);
 }
@@ -167,6 +167,65 @@ fn a_busy_helper_engine_isnt_swapped_for_another_phone() {
     open(&engines, FAST_ENGINE).unwrap();
 
     assert_eq!(open(&engines, SMALL_ENGINE).err(), Some(Refusal::Busy));
+}
+
+/// Loads engines whose voice is lost from the first sentence on.
+struct LostVoices(AtomicUsize);
+
+struct LostVoice(String);
+
+impl SpeechEngine for LostVoice {
+    fn id(&self) -> &str {
+        &self.0
+    }
+
+    fn voices(&self) -> Vec<Voice> {
+        Vec::new()
+    }
+
+    fn sample_rate(&self) -> u32 {
+        KOKORO_SAMPLE_RATE
+    }
+
+    fn synthesize(&self, _request: SpeechRequest) -> AppResult<Audio> {
+        Err(AppError::new(ErrorName::SpeechEngineUnavailable))
+    }
+
+    fn revision(&self) -> &str {
+        KOKORO_FRONTEND_REVISION
+    }
+}
+
+impl BundleEngineLoader for LostVoices {
+    fn is_installed(&self, _bundle: &Bundle) -> bool {
+        true
+    }
+
+    fn load(&self, bundle: &Bundle) -> AppResult<Arc<dyn SpeechEngine>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(Arc::new(LostVoice(bundle.engine_id.clone())))
+    }
+}
+
+#[test]
+fn a_helper_engine_that_lost_its_voice_leaves_the_phones_to_speak_themselves() {
+    let loader = Arc::new(LostVoices(AtomicUsize::new(0)));
+    let engines = HelperEngines::new(HelperEnginesDeps {
+        lender: FakeLender::with(FULL_ENGINE),
+        loader: loader.clone(),
+        memory: Arc::new(FixedMemory(Some(PLENTY))),
+        manifest: Manifest::builtin().unwrap(),
+        traits: BundleEngineTraits { frontend_revision: KOKORO_FRONTEND_REVISION.into(), sample_rate: KOKORO_SAMPLE_RATE },
+        idle_unload: HELPER_ENGINE_IDLE,
+    });
+    let clip_engine = open(&engines, FAST_ENGINE).unwrap();
+
+    assert_eq!(clip_engine.synthesize("Hello.", VOICE).unwrap_err(), item_error(ErrorName::HelperBusy));
+
+    assert!(engines.slot.lock().loaded.is_none(), "its memory is free");
+    assert_eq!(clip_engine.synthesize("Hello.", VOICE).unwrap_err(), item_error(ErrorName::SpeechEngineUnavailable));
+    assert_eq!(open(&engines, FAST_ENGINE).err(), Some(Refusal::Busy));
+    assert_eq!(loader.0.load(Ordering::SeqCst), 1, "not tried again for a while");
 }
 
 #[test]

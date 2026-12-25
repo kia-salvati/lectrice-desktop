@@ -13,7 +13,7 @@ use lectrice_domain::{AppError, AppResult, ErrorName};
 use tracing::{info, warn};
 
 use crate::composition;
-use crate::engine_host::{EngineHost, EngineStatus, EngineTarget, FailedSwitch};
+use crate::engine_host::{EngineHost, EngineStatus, EngineStatusObserver, EngineTarget, FailedSwitch};
 
 const SERVICE: &str = "voice_models";
 const REQUEST_ID: &str = "voice-models";
@@ -117,7 +117,8 @@ pub fn startup_target(manifest: &Manifest, store: &BundleStore, prefs: &PrefsSto
     Some(target(store, bundle))
 }
 
-/// Runs an engine load with a mark on disk: one that stays says at the next start that the load ended the app.
+/// Runs an engine load with a mark on disk: one that stays says at the next start that the load ended the app. Since the voice has a
+/// program of its own that can't happen any more; the mark stays for one version, for a start after an older one.
 pub fn marked_load<T>(prefs: &PrefsStore, load: impl FnOnce() -> T) -> T {
     let mark = |change: fn(&mut ModelPrefs)| {
         if let Err(error) = prefs.update(change) {
@@ -143,6 +144,8 @@ impl VoiceModels {
         let models = Arc::new(Self { installer, store, prefs, space, engine, sink, voice_count, switching: Mutex::new(()), failed_switch: Mutex::default() });
         // Set before any job can run: none starts until a command arrives.
         let _ = events.models.set(Arc::downgrade(&models));
+        let observer: Weak<dyn EngineStatusObserver> = Arc::downgrade(&models) as Weak<Self>;
+        models.engine.set_status_observer(observer);
         Ok(models)
     }
 
@@ -296,6 +299,12 @@ impl VoiceModels {
         if let Err(error) = self.activate(bundle_id) {
             warn!(service = SERVICE, bundle_id, error = %error, "Cannot activate the installed model");
         }
+    }
+}
+
+impl EngineStatusObserver for VoiceModels {
+    fn engine_status_changed(&self) {
+        self.publish();
     }
 }
 

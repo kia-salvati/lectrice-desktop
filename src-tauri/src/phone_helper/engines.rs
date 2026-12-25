@@ -56,9 +56,16 @@ struct Loaded {
     last_used: Instant,
 }
 
+#[derive(Default)]
+struct SlotState {
+    loaded: Option<Loaded>,
+    /// When a helper engine couldn't be loaded or lost its voice.
+    failed_at: Option<Instant>,
+}
+
 /// The one helper engine slot: a phone using another model than the desktop's.
 struct Slot {
-    loaded: Mutex<Option<Loaded>>,
+    state: Mutex<SlotState>,
     loader: Arc<dyn BundleEngineLoader>,
     memory: Arc<dyn SystemMemory>,
     idle_unload: Duration,
@@ -74,14 +81,14 @@ pub struct HelperEngines {
 impl HelperEngines {
     pub fn new(deps: HelperEnginesDeps) -> Self {
         let HelperEnginesDeps { lender, loader, memory, manifest, traits, idle_unload } = deps;
-        Self { lender, manifest, traits, slot: Arc::new(Slot { loaded: Mutex::new(None), loader, memory, idle_unload }) }
+        Self { lender, manifest, traits, slot: Arc::new(Slot { state: Mutex::default(), loader, memory, idle_unload }) }
     }
 
     /// Lets the helper engine go after `idle_unload` without items; the next item loads it again.
     pub fn unload_idle(&self) {
-        let mut loaded = self.slot.lock();
-        if loaded.as_ref().is_some_and(|current| current.last_used.elapsed() >= self.slot.idle_unload) {
-            let engine_id = loaded.take().map(|current| current.engine_id);
+        let mut state = self.slot.lock();
+        if state.loaded.as_ref().is_some_and(|current| current.last_used.elapsed() >= self.slot.idle_unload) {
+            let engine_id = state.loaded.take().map(|current| current.engine_id);
             info!(service = SERVICE, engine_id = engine_id.as_deref().unwrap_or_default(), "Helper engine unloaded after idling");
         }
     }
@@ -142,14 +149,20 @@ fn check_revision(engine: &dyn SpeechEngine, revision: &str) -> Result<(), Refus
 }
 
 impl Slot {
-    fn lock(&self) -> MutexGuard<'_, Option<Loaded>> {
-        self.loaded.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, SlotState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A voice that is lost isn't tried again for as long as an unused one would stay: the phones speak themselves meanwhile.
+    fn give_up(&self) {
+        *self.lock() = SlotState { loaded: None, failed_at: Some(Instant::now()) };
+        warn!(service = SERVICE, "The helper engine lost its voice; phones speak themselves");
     }
 
     /// Loads under the lock, so two phones never load the same model twice.
     fn get_or_load(&self, bundle: &Bundle) -> Result<Arc<dyn SpeechEngine>, Refusal> {
-        let mut loaded = self.lock();
-        match loaded.as_mut() {
+        let mut state = self.lock();
+        match state.loaded.as_mut() {
             Some(current) if current.engine_id == bundle.engine_id => {
                 current.last_used = Instant::now();
                 return Ok(current.engine.clone());
@@ -157,7 +170,10 @@ impl Slot {
             Some(current) if current.last_used.elapsed() < self.idle_unload => return Err(Refusal::Busy),
             _ => {}
         }
-        *loaded = None;
+        if state.failed_at.is_some_and(|failed_at| failed_at.elapsed() < self.idle_unload) {
+            return Err(Refusal::Busy);
+        }
+        *state = SlotState::default();
         // Unknown memory counts as too little. Windows can't read it yet (no safe call in the workspace), so there a
         // phone on another model than the desktop's is always told `Busy` and uses its own engine.
         if !self.memory.read().is_some_and(|memory| memory.total_bytes >= MIN_TOTAL_MEMORY && memory.available_bytes >= MIN_AVAILABLE_MEMORY) {
@@ -165,10 +181,11 @@ impl Slot {
         }
         let engine = self.loader.load(bundle).map_err(|error| {
             warn!(service = SERVICE, bundle_id = %bundle.id, error = %error, "Helper engine failed to load");
+            state.failed_at = Some(Instant::now());
             Refusal::Busy
         })?;
         info!(service = SERVICE, bundle_id = %bundle.id, "Helper engine loaded for a phone");
-        *loaded = Some(Loaded { engine_id: bundle.engine_id.clone(), engine: engine.clone(), last_used: Instant::now() });
+        state.loaded = Some(Loaded { engine_id: bundle.engine_id.clone(), engine: engine.clone(), last_used: Instant::now() });
         Ok(engine)
     }
 }
@@ -240,10 +257,16 @@ impl ClipEngine for PhoneClipEngine {
 
     fn synthesize(&self, text: &str, voice_id: &str) -> Result<Vec<f32>, ItemError> {
         let engine = self.engine().ok_or_else(|| item_error(ErrorName::SpeechEngineUnavailable))?;
-        engine
-            .synthesize(SpeechRequest { text: text.to_string(), voice_id: VoiceId::new(voice_id) })
-            .map(|audio| audio.samples)
-            .map_err(|error: AppError| item_error(error.primary()))
+        engine.synthesize(SpeechRequest { text: text.to_string(), voice_id: VoiceId::new(voice_id) }).map(|audio| audio.samples).map_err(|error: AppError| {
+            if error.primary() != ErrorName::SpeechEngineUnavailable {
+                return item_error(error.primary());
+            }
+            // The desktop's own engine tells its host itself.
+            if let Source::Helper { slot, .. } = &self.source {
+                slot.give_up();
+            }
+            item_error(ErrorName::HelperBusy)
+        })
     }
 }
 

@@ -12,7 +12,7 @@ use lectrice_domain::{
 };
 use tempfile::TempDir;
 
-use crate::composition::{self, Core, EngineChoice, PdfAccess};
+use crate::composition::{self, Core, EngineChoice, PdfAccess, VoiceLoader};
 use crate::engine_host::EngineHost;
 
 #[cfg(target_os = "linux")]
@@ -41,6 +41,25 @@ pub fn pdf_reader() -> PdfAccess {
             composition::open_pdf_reader(composition::PdfReaderChoice::InProcess, &library, FakeMemory::plenty()).unwrap()
         })
         .clone()
+}
+
+/// The voice program that Cargo builds with the tests of its own package.
+pub fn voice_program() -> PathBuf {
+    let tests = std::env::current_exe().unwrap();
+    let program = tests.ancestors().nth(2).unwrap().join(format!("{}{}", lectrice_desktop_voice::PROGRAM_NAME, std::env::consts::EXE_SUFFIX));
+    assert!(program.is_file(), "{} is missing: run `cargo test --workspace`", program.display());
+    program
+}
+
+/// A program that breaks as it is told, instead of the voice (`examples/breaking_voice.rs` of its package).
+pub fn breaking_voice() -> PathBuf {
+    let program = voice_program().with_file_name("examples").join(format!("breaking_voice{}", std::env::consts::EXE_SUFFIX));
+    assert!(program.is_file(), "{} is missing: run `cargo test --workspace`", program.display());
+    program
+}
+
+pub fn voices(memory: Arc<FakeMemory>) -> Arc<VoiceLoader> {
+    Arc::new(VoiceLoader::with_program(&voice_program(), memory))
 }
 
 /// Reads every PDF until the import is cancelled.
@@ -72,9 +91,9 @@ impl PdfFigureSource for EndlessReader {
 pub fn endless_host(root: &TempDir) -> Arc<EngineHost> {
     let folders = folders(root);
     folders.create_all().unwrap();
-    let core =
-        composition::start(&folders, PdfAccess { reader: Arc::new(EndlessReader), pages: None }, Arc::new(NoFfmpeg), FakeMemory::plenty(), None).unwrap();
-    Arc::new(EngineHost::new(core, None, HeaderValue::from_static(ORIGIN)))
+    let core = composition::start(&folders, PdfAccess { reader: Arc::new(EndlessReader), pages: None }, Arc::new(NoFfmpeg), voices(FakeMemory::plenty()), None)
+        .unwrap();
+    EngineHost::start(core, None, HeaderValue::from_static(ORIGIN)).unwrap()
 }
 
 pub fn folders(root: &TempDir) -> DesktopFolders {
@@ -173,7 +192,7 @@ pub fn start(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, engine: Optio
 pub fn start_with(root: &TempDir, ffmpeg: impl FfmpegLocator + 'static, memory: Arc<FakeMemory>, engine: Option<&EngineChoice>) -> AppResult<Core> {
     let folders = folders(root);
     folders.create_all()?;
-    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), memory, engine)
+    composition::start(&folders, pdf_reader(), Arc::new(ffmpeg), voices(memory), engine)
 }
 
 pub const ORIGIN: &str = "tauri://localhost";
@@ -185,7 +204,7 @@ pub fn host(root: &TempDir, engine: Option<&EngineChoice>, bundle_id: Option<&st
 
 pub fn host_with(root: &TempDir, memory: Arc<FakeMemory>, engine: Option<&EngineChoice>, bundle_id: Option<&str>) -> Arc<EngineHost> {
     let core = start_with(root, NoFfmpeg, memory, engine).unwrap();
-    Arc::new(EngineHost::new(core, bundle_id.map(str::to_string), HeaderValue::from_static(ORIGIN)))
+    EngineHost::start(core, bundle_id.map(str::to_string), HeaderValue::from_static(ORIGIN)).unwrap()
 }
 
 /// A real bundle in the main repo checkout next to this one (`../lectrice/models/<folder>`), if it is there, loaded

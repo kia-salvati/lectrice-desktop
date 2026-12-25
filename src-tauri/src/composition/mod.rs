@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 mod gtk_look;
 pub mod platform;
+mod voice;
 mod worker_build;
 
 use std::path::{Path, PathBuf};
@@ -13,7 +14,7 @@ use std::time::{Duration, Instant};
 use lectrice_api::running::RunningRequests;
 use lectrice_api::state::AppState;
 use lectrice_app::documents::Openings;
-use lectrice_app::exports::ExportSettings;
+use lectrice_app::exports::{ExportSettings, PauseAudioExportArgs};
 use lectrice_app::services::{Adapters, Services, Settings, SpeechOptions, assemble_with, delete_unfinished_at_start, purge_removed_at_start};
 use lectrice_app::speech::ReadAheadSettings;
 use lectrice_app::{RequestContext, UseCase};
@@ -25,24 +26,25 @@ use lectrice_desktop_infra::models::{
 use lectrice_desktop_infra::platform::helper::clean_computer_name;
 use lectrice_desktop_infra::platform::notice::NoticePressed;
 use lectrice_desktop_infra::platform::power::AwakeReason;
-use lectrice_desktop_infra::{
-    BlamingPdfReader, BundleSpeechEngine, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter,
-};
+use lectrice_desktop_infra::voice::VoiceTrouble;
+use lectrice_desktop_infra::{BlamingPdfReader, CpuGateTurns, DesktopFolders, FfmpegLocator, FfmpegUnavailable, SwappableExporter, UnavailableExporter};
 use lectrice_domain::cleaning::RuleBasedCleaner;
-use lectrice_domain::{AppError, AppResult, AudioExporter, ErrorName, ExportRecordStore, MemoryProbe, PdfPageSource, SpeechEngine, VoiceId};
+use lectrice_domain::{AppResult, AudioExporter, ExportId, ExportRecordStore, MemoryProbe, PauseReason, PdfPageSource, SpeechEngine, VoiceId};
 use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_infra::{
     CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces, IsolatedPdfReader,
-    KokoroSettings, KokoroSpeechEngine, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch,
-    SystemClock, WavDecoder, WavEncoder,
+    KokoroSpeechEngine, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
+    WavDecoder, WavEncoder,
 };
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
 use self::platform::DesktopServices;
+pub use self::voice::{EngineFailure, LoadedEngine, VOICE_ENGINE, VoiceEngineChoice, VoiceLoader};
 use self::worker_build::SameBuildWorker;
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
 use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, WatchedExportRecords, WindowFocus};
+use crate::interrupted_exports::InterruptedExports;
 use crate::keep_awake::POWER_CHECK;
 use crate::phone_helper::{
     self, BundleEngineLoader, BundleEngineTraits, EngineLender, HELPER_ENGINE_IDLE, HelperEngines, HelperEnginesDeps, HelperTimings, PhoneHelper,
@@ -60,9 +62,6 @@ const KEEP_MINUTES_PER_DOCUMENT: u32 = 60;
 const AUDIO_CACHE_MAX_MB: u64 = 2048;
 const UPLOAD_MAX_MB: u64 = 200;
 const DEFAULT_VOICE: &str = "af_heart";
-const CPU_PROVIDER: &str = "cpu";
-const MIN_ENGINE_THREADS: usize = 2;
-const MAX_ENGINE_THREADS: usize = 8;
 /// Debug builds only: a model folder to use instead of an installed bundle (the fp32 bundle).
 const DEV_MODEL_DIR_VARIABLE: &str = "LECTRICE_DEV_MODEL_DIR";
 /// The same download timeouts as the Android app. A connection that brings nothing for the read timeout is given up: a
@@ -124,7 +123,7 @@ pub fn phone_helper(
 ) -> AppResult<Arc<PhoneHelper>> {
     let engines = HelperEngines::new(HelperEnginesDeps {
         lender: engine.clone(),
-        loader: Arc::new(InstalledBundles { store }),
+        loader: Arc::new(InstalledBundles { store, voices: engine.storage().voices().clone() }),
         memory: platform::system_memory(),
         manifest: manifest.clone(),
         traits: BundleEngineTraits { frontend_revision: KokoroSpeechEngine::REVISION.into(), sample_rate: KokoroSpeechEngine::SAMPLE_RATE },
@@ -188,6 +187,7 @@ impl PhoneModelDownloads for VoiceModels {
 /// The installed bundles a phone's model can be loaded from.
 struct InstalledBundles {
     store: Arc<BundleStore>,
+    voices: Arc<VoiceLoader>,
 }
 
 impl BundleEngineLoader for InstalledBundles {
@@ -196,7 +196,9 @@ impl BundleEngineLoader for InstalledBundles {
     }
 
     fn load(&self, bundle: &Bundle) -> AppResult<Arc<dyn SpeechEngine>> {
-        load_bundle_engine(&engine_choice(self.store.bundle_dir(&bundle.id), bundle))
+        // Nobody listens for a loss: the phone speaks itself then, and the slot notices by the failed sentence.
+        let loaded = self.voices.load(&engine_choice(self.store.bundle_dir(&bundle.id), bundle));
+        loaded.map(|loaded| loaded.engine).map_err(|failure| failure.error())
     }
 }
 
@@ -220,7 +222,8 @@ pub struct Storage {
     export_problem: Mutex<Option<FfmpegUnavailable>>,
     /// One synthesis at a time on the computer: every engine the desktop loads and the phones' items share it.
     cpu_gate: Arc<CpuGate>,
-    memory: Arc<dyn MemoryProbe>,
+    voices: Arc<VoiceLoader>,
+    interrupted_exports: Mutex<InterruptedExports>,
 }
 
 /// Where the app reads PDFs (main repo `docs/2026-12-21-pdf-process-spec.md`).
@@ -268,7 +271,7 @@ pub fn open_pdf_reader(choice: PdfReaderChoice, pdfium_library: &Path, memory: A
 }
 
 impl Storage {
-    pub fn open(folders: &DesktopFolders, pdf: PdfAccess, ffmpeg: Arc<dyn FfmpegLocator>, memory: Arc<dyn MemoryProbe>) -> AppResult<Self> {
+    pub fn open(folders: &DesktopFolders, pdf: PdfAccess, ffmpeg: Arc<dyn FfmpegLocator>, voices: Arc<VoiceLoader>) -> AppResult<Self> {
         let started = Instant::now();
         let audio_cache = FsAudioCache::open(&folders.cache, AUDIO_CACHE_MAX_MB * BYTES_PER_MB)?;
         info!(service = SERVICE, cache_max_mb = AUDIO_CACHE_MAX_MB, scan_ms = elapsed_ms(started), "Audio cache opened");
@@ -289,20 +292,18 @@ impl Storage {
             export_dir: folders.library.clone(),
             export_problem: Mutex::new(export_problem),
             cpu_gate: Arc::new(CpuGate::new()),
-            memory,
+            voices,
+            interrupted_exports: Mutex::default(),
         })
     }
 
-    /// Whether `choice` fits into the memory that is left once an engine that now holds `freed_bytes` is gone. Unknown
-    /// memory counts as enough.
-    pub fn check_memory(&self, choice: &EngineChoice, freed_bytes: u64) -> Result<(), MemoryShortage> {
-        let needed_bytes = choice.memory.needed_bytes;
-        let available = self.memory.free_memory().map(|free| free.with_swap_bytes);
-        info!(service = SERVICE, engine_id = choice.engine_id, needed_bytes, available_bytes = available, freed_bytes, "Memory before the speech engine");
-        match available.map(|available| available + freed_bytes) {
-            Some(available_bytes) if available_bytes < needed_bytes => Err(MemoryShortage { needed_bytes, available_bytes }),
-            _ => Ok(()),
-        }
+    pub fn voices(&self) -> &Arc<VoiceLoader> {
+        &self.voices
+    }
+
+    /// The voice was lost while this export was made.
+    pub fn export_interrupted(&self, id: ExportId, sentences_done: u32) {
+        self.interrupted_exports.lock().unwrap_or_else(PoisonError::into_inner).note(id, sentences_done);
     }
 
     pub fn openings(&self) -> &Openings {
@@ -361,19 +362,12 @@ pub struct EngineMemory {
     pub held_bytes: u64,
 }
 
-/// The engine wasn't loaded: without enough memory the OS or sherpa-onnx would end the app.
+/// The engine wasn't loaded: without enough memory the system or the speech library would end what loads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryShortage {
     pub needed_bytes: u64,
     /// With what the engine in use would give back.
     pub available_bytes: u64,
-}
-
-/// The desktop's own engine. It has no gate of its own: the speech worker takes each job's turn at the CPU gate
-/// ([`CpuGateTurns`]), and the helper server takes the phones' turns, so the same engine is lent to phones as is.
-pub struct LoadedEngine {
-    pub engine: Arc<dyn SpeechEngine>,
-    pub load_ms: u64,
 }
 
 /// An installed bundle's folder, model file and engine id.
@@ -410,36 +404,12 @@ pub fn dev_engine_choice() -> Option<EngineChoice> {
     Some(EngineChoice { model_dir: model_dir.into(), variant, engine_id: variant.engine_id().into(), memory: engine_memory(ModelVariant::Fp32) })
 }
 
-pub fn load_engine(choice: &EngineChoice) -> AppResult<LoadedEngine> {
-    let started = Instant::now();
-    let engine = load_bundle_engine(choice)?;
-    Ok(LoadedEngine { engine, load_ms: elapsed_ms(started) })
-}
-
-/// A bundle's engine: the desktop's own, or a phone's helper engine.
-pub fn load_bundle_engine(choice: &EngineChoice) -> AppResult<Arc<dyn SpeechEngine>> {
-    let num_threads = engine_threads(std::thread::available_parallelism().map_or(MIN_ENGINE_THREADS, usize::from));
-    let settings = KokoroSettings { model_dir: choice.model_dir.clone(), variant: choice.variant, num_threads, provider: CPU_PROVIDER.into() };
-    let started = Instant::now();
-    let kokoro: Arc<dyn SpeechEngine> = Arc::new(KokoroSpeechEngine::load(&settings)?);
-    let engine = BundleSpeechEngine::new(kokoro, choice.engine_id.clone());
-    let load_ms = elapsed_ms(started);
-    info!(service = SERVICE, engine_id = engine.id(), voices = engine.voices().len(), num_threads, provider = CPU_PROVIDER, load_ms, "Speech engine loaded");
-    Ok(Arc::new(engine))
-}
-
 /// What happened to the chosen engine. A missing or broken model only turns speech and exports off; the library
 /// still works.
 pub enum EngineLoad {
     NotChosen,
     Loaded(LoadedEngine),
     Failed(EngineFailure),
-}
-
-pub struct EngineFailure {
-    pub error: AppError,
-    /// Set when too little memory was the reason.
-    pub shortage: Option<MemoryShortage>,
 }
 
 impl EngineLoad {
@@ -452,25 +422,24 @@ impl EngineLoad {
 }
 
 /// [`load_engine_unchecked`] when there is memory for it.
-pub fn load_chosen_engine(storage: &Storage, choice: Option<&EngineChoice>) -> EngineLoad {
+pub fn load_chosen_engine(voices: &VoiceLoader, choice: Option<&EngineChoice>) -> EngineLoad {
     let Some(choice) = choice else {
         info!(service = SERVICE, "No voice model chosen; speech is unavailable");
         return EngineLoad::NotChosen;
     };
-    if let Err(shortage) = storage.check_memory(choice, 0) {
+    if let Err(shortage) = voices.check_memory(choice, 0) {
         warn!(service = SERVICE, engine_id = choice.engine_id, shortage = ?shortage, "Not enough memory for the speech engine; speech is unavailable");
-        let error = AppError::new(ErrorName::SpeechEngineUnavailable).with_detail("not enough free memory");
-        return EngineLoad::Failed(EngineFailure { error, shortage: Some(shortage) });
+        return EngineLoad::Failed(EngineFailure { trouble: VoiceTrouble::Memory, shortage: Some(shortage) });
     }
-    load_engine_unchecked(choice)
+    load_engine_unchecked(voices, choice)
 }
 
-pub fn load_engine_unchecked(choice: &EngineChoice) -> EngineLoad {
-    match load_engine(choice) {
+pub fn load_engine_unchecked(voices: &VoiceLoader, choice: &EngineChoice) -> EngineLoad {
+    match voices.load(choice) {
         Ok(loaded) => EngineLoad::Loaded(loaded),
-        Err(error) => {
-            warn!(service = SERVICE, variant = ?choice.variant, error = %error, "Speech engine failed to load; speech is unavailable");
-            EngineLoad::Failed(EngineFailure { error, shortage: None })
+        Err(failure) => {
+            warn!(service = SERVICE, variant = ?choice.variant, trouble = ?failure.trouble, "Speech engine failed to load; speech is unavailable");
+            EngineLoad::Failed(failure)
         }
     }
 }
@@ -519,30 +488,39 @@ pub struct Core {
     pub engine: EngineLoad,
 }
 
-/// Opens the storage in the (created) folders, loads the engine if one is chosen, purges the books whose undo window
-/// a quit ended, and continues the exports a quit interrupted.
+/// Opens the storage in the (created) folders, loads the engine if one is chosen, and purges the books whose undo window
+/// a quit ended. The exports a quit interrupted wait for [`resume_exports_at_start`].
 pub fn start(
     folders: &DesktopFolders,
     pdf: PdfAccess,
     ffmpeg: Arc<dyn FfmpegLocator>,
-    memory: Arc<dyn MemoryProbe>,
+    voices: Arc<VoiceLoader>,
     engine: Option<&EngineChoice>,
 ) -> AppResult<Core> {
     let started = Instant::now();
-    let storage = Storage::open(folders, pdf, ffmpeg, memory)?;
-    let engine = load_chosen_engine(&storage, engine);
+    let storage = Storage::open(folders, pdf, ffmpeg, voices)?;
+    let engine = load_chosen_engine(storage.voices(), engine);
     let services = assemble_services(&storage, engine.engine())?;
     purge_removed_at_start(&services)?;
     // Only one Lectrice runs (single instance), so nothing is being imported now.
     delete_unfinished_at_start(&services, Duration::ZERO);
-    resume_exports(&services)?;
     info!(service = SERVICE, speech = services.speech.is_some(), start_ms = elapsed_ms(started), "Core started");
     Ok(Core { storage, services, engine })
 }
 
-/// Continues what a quit or an engine switch paused.
-pub fn resume_exports(services: &Services) -> AppResult<()> {
+/// To be called once whoever uses the engine learns when it loses its voice.
+pub fn resume_exports_at_start(storage: &Storage, services: &Services) -> AppResult<()> {
+    storage.interrupted_exports.lock().unwrap_or_else(PoisonError::into_inner).note_from_last_run(services);
+    resume_exports(storage, services)
+}
+
+/// Continues what a quit, an engine switch or a lost voice paused, but nothing that lost the voice twice at the same place.
+pub fn resume_exports(storage: &Storage, services: &Services) -> AppResult<()> {
     let Some(exports) = &services.exports else { return Ok(()) };
+    let stuck = storage.interrupted_exports.lock().unwrap_or_else(PoisonError::into_inner).take_stuck();
+    for id in stuck {
+        exports.pause.run(&RequestContext::new(STARTUP_REQUEST_ID), PauseAudioExportArgs { id, reason: PauseReason::User })?;
+    }
     let active = exports.resume.run(&RequestContext::new(STARTUP_REQUEST_ID), ())?;
     info!(service = SERVICE, active = active.len(), "Interrupted exports resumed");
     Ok(())
@@ -566,11 +544,6 @@ fn open_exporter(data_dir: &Path, ffmpeg: &dyn FfmpegLocator) -> AppResult<(Arc<
             Ok((Arc::new(UnavailableExporter::new(exporter, unavailable.to_string())), Some(unavailable)))
         }
     }
-}
-
-fn engine_threads(logical_cpus: usize) -> u32 {
-    let threads = (logical_cpus / 2).clamp(MIN_ENGINE_THREADS, MAX_ENGINE_THREADS);
-    u32::try_from(threads).unwrap_or(u32::MAX)
 }
 
 pub fn upload_max_bytes() -> usize {

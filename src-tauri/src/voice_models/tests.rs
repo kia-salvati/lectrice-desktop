@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use lectrice_desktop_infra::models::files::copy_kept_files;
 use lectrice_desktop_infra::models::{ModelVariant, NetworkFault, Opened, SourceError};
+use lectrice_desktop_infra::voice::VoiceTrouble;
 use lectrice_domain::ExportRecordStore;
 use lectrice_infra::FsExportRecordStore;
 use tempfile::TempDir;
@@ -155,7 +156,7 @@ fn the_first_imported_bundle_becomes_active_and_its_engine_is_loaded() {
     let overview = setup.models.overview();
     assert_eq!(overview.active_bundle.as_deref(), Some(FULL));
     assert!(overview.bundles[0].installed && overview.bundles[0].active);
-    assert_eq!(overview.engine, EngineStatus::Failed { bundle_id: Some(FULL.into()), error: ErrorName::SpeechEngineUnavailable, shortage: None });
+    assert_eq!(overview.engine, EngineStatus::Failed { bundle_id: Some(FULL.into()), trouble: VoiceTrouble::VoiceFiles, shortage: None });
     let prefs = PrefsStore::open(test_support::folders(&setup.root).models).get();
     assert_eq!(prefs.active_bundle.as_deref(), Some(FULL));
 }
