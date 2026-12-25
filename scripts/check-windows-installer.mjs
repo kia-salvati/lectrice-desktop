@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Looks into a Windows installer without running it: version, our own files, the pinned FFmpeg and PDFium, the licenses, and that
 // the programs need nothing but Windows itself. With a second installer it shows what differs. When both are of the same version, every
-// file but our own programs must be the same in both (say, a cross-built one and one built on Windows).
+// file but our own programs and NSIS' own must be the same in both (say, a cross-built one and one built on Windows).
 // Usage: scripts/check-windows-installer.mjs <setup.exe> <version> [<other setup.exe>]   (needs 7z)
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -20,8 +20,8 @@ const COPIED = { 'native/pdfium.dll': 'native/lib/win-x64/pdfium.dll' };
 const LICENSES = [
   'LICENSE-MIT.txt', 'LICENSE-APACHE.txt', 'NOTICE.txt', 'GPL-3.0.txt', 'THIRD-PARTY-LICENSES.html', 'FFmpeg-COPYING.LGPLv2.1.txt', 'pdfium/LICENSE',
 ].map((name) => `licenses/${name}`);
-/** Of the installer itself, not installed. */
-const isInstallerPart = (name) => name.startsWith('$');
+/** Made by NSIS: what the installer needs while it runs, and the uninstaller, which only newer versions of 7-Zip show. Another NSIS, others. */
+const isInstallerPart = (name) => name.startsWith('$') || name === 'uninstall.exe';
 /** The C runtime is linked in: a computer without Visual C++ has none of these. And the page's loader is part of the app. */
 const NOT_IN_WINDOWS = /^(vcruntime|msvcp|concrt|vcomp|webview2loader|onnxruntime|sherpa|libgcc|libwinpthread|libstdc)/i;
 
