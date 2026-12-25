@@ -46,6 +46,7 @@ example), pick it once under "Open with" → "Other application". From a termina
 - **App:** [Tauri 2](https://v2.tauri.app/) (Rust + the system web view: WebView2 on Windows, WebKitGTK on Linux).
 - **Core:** the shared Rust core from the main Lectrice repo and its HTTP layer, used as Cargo git dependencies pinned to release tags. Nothing is forked.
 - **PDF worker:** `lectrice-pdf-worker`, a small program beside the app that reads the PDFs, with limits on time and memory.
+- **Voice program:** `lectrice-voice`, a program beside the app that makes the sound. When it breaks, the app and your place stay, and it is started again.
 - **UI:** the web UI from the main repo's `frontend/`, built at the same tag.
 
 ## Building it
@@ -54,7 +55,7 @@ On Linux with Rust 1.92 or newer, Node.js 22 or newer, `cargo install tauri-cli 
 ```bash
 native/fetch.sh linux-x64     # sherpa-onnx and PDFium, checked against native/SHA256SUMS
 scripts/build-release.sh      # .deb, .rpm and AppImage under target/release/bundle/
-cargo test --workspace
+cargo test --workspace         # the whole workspace: some tests start the programs of other packages
 ```
 
 A build made on a new system runs only on systems as new as that; the release files are made on Ubuntu 22.04 by

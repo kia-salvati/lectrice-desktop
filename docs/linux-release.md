@@ -7,15 +7,15 @@ doesn't start on older systems; one on Ubuntu 22.04 runs from glibc 2.35 on. The
 1. Starts an Ubuntu 22.04 container and installs the build tools at fixed versions (`scripts/setup-linux-builder.sh`).
 2. Checks that the app's version, the core's tag in `Cargo.toml`, the commit in `Cargo.lock`, the page and (on a tag) the tag agree
    (`scripts/check-release-pins.sh`).
-3. Builds the PDF worker, the app and the packages (`scripts/build-release.sh`, `--locked`). The script measures which glibc the programs
+3. Builds the PDF worker, the voice program, the app and the packages (`scripts/build-release.sh`, `--locked`). The script measures which glibc the programs
    need and writes it into the `.deb` and `.rpm`.
-4. Looks into the packages: nothing may need more than glibc 2.35, the PDF worker must be of the app's version, and the files in the `.rpm` must match its checksums
+4. Looks into the packages: nothing may need more than glibc 2.35, the PDF worker and the voice program must be of the app's version, and the files in the `.rpm` must match its checksums
    (`scripts/check-linux-packages.sh`). Writes `SHA256SUMS` and keeps everything as the artifact `lectrice-linux-x64`.
 5. In clean Ubuntu 22.04 and 24.04, Debian 12 and 13, Fedora 43 and 44: starts the AppImage with only a desktop's basic libraries, then
    installs the `.deb` or `.rpm` and starts that (`scripts/test-linux-packages.sh`). Each start gets an invented PDF and passes when the
    book is in the library, so the window, the page, the core, the PDF worker and PDFium all worked. Then the system's `ffmpeg` is installed and both start again: Lectrice must say in its log that it can make audiobooks.
 6. In the same start it **listens**: with a real voice (`scripts/fetch-voice.sh`: the app's first model, checked against the app's own list) and a PulseAudio server whose loudspeaker is
-   silent and recorded, the book stands open for 5 s, then Space is pressed. The voice must come within 1 s, see "Silence after Play".
+   silent and recorded, the book stands open for 5 s, then Space is pressed. The log must say that the voice ran in its own program. The voice must come within 1 s, see "Silence after Play".
 
 It runs on every version tag, and by hand under Actions → "Linux release files" → "Run workflow", which GitHub shows once the file is on `main`.
 

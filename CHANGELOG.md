@@ -4,6 +4,14 @@ What changed in Lectrice for desktop, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
+## [Unreleased]
+
+### Changed
+- **The voice has a program of its own.** When a voice file is damaged, memory runs out or the speech library breaks, Lectrice stays open and your place is kept. The voice is started again and reads the
+  same sentence; only when that fails again and again does the reading stop with a reason and "Try again".
+- An export keeps its finished parts when the voice fails. When it loses the voice twice at the same place, it waits for you.
+- Closing Lectrice doesn't wait for the end of a sentence any more.
+
 ## [0.3.1] - 2026-12-25
 
 Uses the core and page 0.5.1, like 0.3.0.

@@ -43,6 +43,7 @@ type EngineStatus =
   | { state: 'loading'; bundleId: BundleId | null }
   | { state: 'ready'; bundleId: BundleId | null }                // null: debug-only LECTRICE_DEV_MODEL_DIR
   | { state: 'failed'; bundleId: BundleId | null; error: AppErrorBody;
+      reason: 'memory' | 'voiceFiles' | 'program' | 'unknown';    // program: it is missing or of another build; unknown: it breaks again and again
       memory: MemoryShortage | null };                           // set when too little memory was the reason
 
 interface MemoryShortage { neededBytes: number; availableBytes: number }
@@ -171,6 +172,7 @@ one `model_status` call at start.
 | Verifying: "Checking the download…" / "Unpacking…" | `checking` / `unpacking` |
 | Engine loading "Starting the voice…" | `engine.state = loading` |
 | Engine failed + "Try again" / "Download again" | `engine.state = failed`; Try again = `model_activate`, Download again = `model_download_start` (allowed because the engine isn't ready; not offered when `memory` is set) |
+| The voice stops working while it reads | the same `engine.state = failed`, sent as an event without a command before it. Nothing is tried again before `model_activate` ("Try again", or Play) |
 | Ready | `engine.state = ready` and `download.state = idle` |
 | Import: checking / unpacking | `checking` / `unpacking` with `source = import` |
 | Import: wrong file | `failed`, `source = import`, `ModelChecksumMismatch` |
