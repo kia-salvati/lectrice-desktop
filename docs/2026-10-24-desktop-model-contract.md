@@ -190,9 +190,9 @@ one `model_status` call at start.
   | id | name | archive | from | engine id |
   |---|---|---|---|---|
   | `kokoro-en-v1_0-fast` | Fast (recommended) | `kokoro-lectrice-q8-multi-lang-v1_0.tar.bz2` | main repo release `model-kokoro-lectrice-fast-v1` | `kokoro-v1.0-lectrice-fast-v1` |
-  | `kokoro-en-v1_0-fp32` | Full quality | `kokoro-multi-lang-v1_0.tar.bz2` | sherpa-onnx `tts-models` | `kokoro-v1.0` |
+  | `kokoro-en-v1_0-fp32` | Full quality | `kokoro-multi-lang-v1_0.tar.bz2` | main repo release `model-kokoro-full-quality-v1` (an unchanged copy) | `kokoro-v1.0` |
   | `kokoro-en-v1_0-small` | Small | `kokoro-lectrice-w8-multi-lang-v1_0.tar.bz2` | main repo release `model-kokoro-lectrice-small-v1` | `kokoro-v1.0-lectrice-small-v1` |
-  | `kokoro-en-v1_0-int8` | Smaller (old), **retired** | `kokoro-int8-multi-lang-v1_0.tar.bz2` | sherpa-onnx `tts-models` | `kokoro-v1.0-int8` |
+  | `kokoro-en-v1_0-int8` | Smaller (old), **retired** | `kokoro-int8-multi-lang-v1_0.tar.bz2` | nowhere any more (sherpa-onnx replaced it on 2026-10-26) | `kokoro-v1.0-int8` |
 
   Only the model file (`model.onnx`, or `model.int8.onnx` for all the others), `voices.bin`, `tokens.txt`,
   `lexicon-us-en.txt`, `lexicon-gb-en.txt`, `LICENSE`, `README.md`, `espeak-ng-data/` and a bundle's `extraFiles`
@@ -201,15 +201,19 @@ one `model_status` call at start.
   so the sentence-audio cache, voice samples and exports never mix models. The two official bundles keep the core's
   ids, so clips and exports made with desktop 0.1.0 stay valid. The Android app should use the same ids for the same
   bundles.
-- **Retired bundles** stay in the manifest so existing installs keep working: listed while installed, partly
-  downloaded or named by the current job; still usable, deletable, resumable and importable; never offered on the
-  first-run screen otherwise. Nothing on disk is removed by the update.
+- **Retired bundles** stay in the manifest so existing installs keep working: listed while installed or
+  named by the current job; still usable, deletable and importable. They have no `url`: a download ends as `failed`, `step =
+  request`, and a partial one from an older version is removed at the start.
 - **Download:** `<models>/<id>.download/archive.part`, `Range: bytes=<size>-` on resume (206 → append, 200 → start
   over), SHA-256 while streaming (the bytes already on disk are hashed first), 15 s connect / 10 s read timeout,
   a new connection for every try. At the pinned size the download is complete, whatever the connection does. Network
   errors and 5xx → `waitingForNetwork` with backoff 1 s → 30 s; 8 tries in a row without a new byte → `failed`, and the
   bytes are kept. Free space is checked before each attempt.
   A server whose file ends early (416, or no new bytes after the offset) counts as a damaged copy.
+  A server that announces another size than the list's (`Content-Length`, or `Content-Range` on resume) has another file:
+  nothing is loaded, `failed` with `step = request`, "the server doesn't have this file".
+  `url.json` beside the part notes its address. When the list has another address, the part is removed at the start. Versions up to 0.3.0
+  noted nothing: `previousUrl` in the list is where they loaded from.
   Headers sent: `User-Agent: Lectrice/<version>` and nothing about the user.
 - **Install:** unpack into `<id>.unpack/` (an entry that is a link or leaves the folder refuses the archive), rename
   to `<id>/`, write `installed.json` last. Files another program holds (a virus scanner on Windows) are waited for, up

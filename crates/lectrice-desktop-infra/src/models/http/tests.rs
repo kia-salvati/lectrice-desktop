@@ -123,7 +123,19 @@ fn the_answer_is_kept_for_the_log() {
 
     let answer = source().open(&server.url, OFFSET).unwrap().answer;
 
-    assert_eq!(answer, Answer { status: 206, content_length: Some(BODY_BYTES as u64 - OFFSET), protocol: "HTTP/1.1".into() });
+    assert_eq!(
+        answer,
+        Answer { status: 206, content_length: Some(BODY_BYTES as u64 - OFFSET), file_bytes: Some(BODY_BYTES as u64), protocol: "HTTP/1.1".into() }
+    );
+}
+
+#[test]
+fn a_file_from_the_start_has_the_size_of_the_answer() {
+    let server = serve(Behaviour::IgnoreRange, body());
+
+    let answer = source().open(&server.url, OFFSET).unwrap().answer;
+
+    assert_eq!((answer.status, answer.file_bytes), (200, Some(BODY_BYTES as u64)));
 }
 
 #[test]

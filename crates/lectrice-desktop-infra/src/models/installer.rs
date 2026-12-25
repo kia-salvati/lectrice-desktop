@@ -138,7 +138,7 @@ impl InstallState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum InstallStep {
-    /// The server has no such file or refuses it (4xx); another try isn't likely to help.
+    /// The server has no such file, another one in its place, or refuses it (4xx); another try isn't likely to help.
     Request,
     /// The server answered every try with an error that may pass (5xx).
     Download,

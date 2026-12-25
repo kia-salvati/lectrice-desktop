@@ -63,7 +63,7 @@ impl ModelSource for FakeSource {
         };
         let chunks = bytes.chunks(CHUNK_BYTES).map(<[u8]>::to_vec).collect();
         bytes.clear();
-        let answer = Answer { status: if resumed { 206 } else { 200 }, content_length: None, protocol: "fake".into() };
+        let answer = Answer { status: if resumed { 206 } else { 200 }, content_length: None, file_bytes: None, protocol: "fake".into() };
         Ok(Opened { resumed, answer, stream: Box::new(FakeStream { chunks, cut }) })
     }
 }

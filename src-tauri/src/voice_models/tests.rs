@@ -89,6 +89,7 @@ impl Setup {
         let (small, small_folder) = fake_bundle(root.path(), SMALL, ModelVariant::Small, "model.int8.onnx");
         let (mut old, old_folder) = fake_bundle(root.path(), OLD, ModelVariant::Int8, "model.int8.onnx");
         old.retired = true;
+        old.url = None;
         let builtin = Manifest::builtin().unwrap();
         let manifest = Manifest { bundles: vec![full, small, old], ..builtin };
 

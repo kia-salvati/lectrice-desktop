@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use lectrice_domain::{AppError, AppResult, ErrorName};
 use reqwest::StatusCode;
-use reqwest::header::{RANGE, USER_AGENT};
+use reqwest::header::{CONTENT_RANGE, HeaderMap, RANGE, USER_AGENT};
 use tokio::runtime::Runtime;
 
 use super::source::{Answer, ModelSource, ModelStream, NetworkFault, Opened, SourceError};
@@ -64,9 +64,20 @@ impl ModelSource for HttpModelSource {
             StatusCode::OK => false,
             status => return Err(SourceError::Status { code: status.as_u16() }),
         };
-        let answer = Answer { status: response.status().as_u16(), content_length: response.content_length(), protocol: format!("{:?}", response.version()) };
+        let content_length = response.content_length();
+        let answer = Answer {
+            status: response.status().as_u16(),
+            content_length,
+            file_bytes: if resumed { file_bytes_of_range(response.headers()) } else { content_length },
+            protocol: format!("{:?}", response.version()),
+        };
         Ok(Opened { resumed, answer, stream: Box::new(HttpStream { response, runtime: self.runtime.clone() }) })
     }
+}
+
+/// `bytes 1000-1999/2000` → 2000; a server that doesn't know the size sends `*` there.
+fn file_bytes_of_range(headers: &HeaderMap) -> Option<u64> {
+    headers.get(CONTENT_RANGE)?.to_str().ok()?.rsplit_once('/')?.1.parse().ok()
 }
 
 struct HttpStream {

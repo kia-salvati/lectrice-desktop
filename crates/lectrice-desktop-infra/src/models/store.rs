@@ -20,6 +20,8 @@ const DOWNLOAD_SUFFIX: &str = ".download";
 const UNPACK_SUFFIX: &str = ".unpack";
 const OLD_SUFFIX: &str = ".old";
 const PART_FILE: &str = "archive.part";
+/// Beside a partial download: the address it comes from.
+const PART_URL_FILE: &str = "url.json";
 /// How long an install waits for another program (a virus scanner reading the files just written) to let go of them.
 const IN_USE_WAIT: Duration = Duration::from_secs(30);
 /// The same for what is thrown away: nobody waits long for that, and the next start removes leftovers too.
@@ -83,16 +85,32 @@ impl BundleStore {
         fs::metadata(self.part_path(id)).map_or(0, |metadata| metadata.len())
     }
 
-    /// What a crash during an install or a delete left behind, and the archive of an installed bundle; partial
-    /// downloads are kept, so they can resume. Returns how many folders were removed; one that can't be removed waits
-    /// for the next start.
+    /// The folder of a partial download. A new one notes its address, so a version that loads the archive from another place
+    /// doesn't go on with it: what came from the old one may be the start of another file.
+    pub fn begin_download(&self, id: &str, url: &str) -> AppResult<()> {
+        let dir = self.download_dir(id);
+        fs::create_dir_all(&dir).map_err(|error| io_error(error, format!("cannot create {}", dir.display())))?;
+        if self.partial_bytes(id) == 0 { write_json(&dir.join(PART_URL_FILE), &url) } else { Ok(()) }
+    }
+
+    fn can_go_on(&self, bundle: &Bundle) -> bool {
+        let noted = read_json::<String>(&self.download_dir(&bundle.id).join(PART_URL_FILE)).ok();
+        let from = noted.or_else(|| bundle.previous_url.clone());
+        bundle.url.is_some() && (from.is_none() || from == bundle.url)
+    }
+
+    /// What a crash during an install or a delete left behind, the archive of an installed bundle, and partial downloads
+    /// from an address that isn't used any more; other partial downloads are kept, so they can resume. Returns how many
+    /// folders were removed; one that can't be removed waits for the next start.
     pub fn clean_up(&self, manifest: &Manifest) -> usize {
         let mut removed = 0;
         for bundle in &manifest.bundles {
             let mut leftovers = vec![self.unpack_dir(&bundle.id), self.old_dir(&bundle.id)];
             if self.installed(bundle).is_none() {
                 leftovers.push(self.bundle_dir(&bundle.id));
-            } else if self.partial_bytes(&bundle.id) == bundle.archive_bytes {
+            }
+            let archive_of_installed = self.installed(bundle).is_some() && self.partial_bytes(&bundle.id) == bundle.archive_bytes;
+            if archive_of_installed || !self.can_go_on(bundle) {
                 leftovers.push(self.download_dir(&bundle.id));
             }
             removed += leftovers.iter().filter(|leftover| remove_leftover(leftover, Duration::ZERO)).count();
@@ -262,6 +280,33 @@ mod tests {
 
         assert_eq!(store.partial_bytes(&bundle.id), 0);
         assert!(store.installed(bundle).is_some());
+    }
+
+    #[test]
+    fn a_partial_download_is_kept_only_while_its_address_is_the_same() {
+        const HERE: &str = "https://models.invalid/here";
+        const BEFORE: &str = "https://models.invalid/before";
+        let kept_after_start = |noted: Option<&str>, url: Option<&str>, previous: Option<&str>| {
+            let root = tempfile::tempdir().unwrap();
+            let store = store(&root);
+            let mut manifest = fake_manifest();
+            manifest.bundles[0].url = url.map(str::to_string);
+            manifest.bundles[0].previous_url = previous.map(str::to_string);
+            let id = manifest.bundles[0].id.clone();
+            match noted {
+                Some(noted) => store.begin_download(&id, noted).unwrap(),
+                None => fs::create_dir_all(store.download_dir(&id)).unwrap(),
+            }
+            fs::write(store.part_path(&id), b"12345").unwrap();
+            store.clean_up(&manifest);
+            store.partial_bytes(&id) == 5
+        };
+
+        assert!(kept_after_start(None, Some(HERE), None), "from a version that noted nothing, and the address is the old one");
+        assert!(!kept_after_start(None, Some(HERE), Some(BEFORE)), "from a version that noted nothing, and the address is new");
+        assert!(kept_after_start(Some(HERE), Some(HERE), Some(BEFORE)));
+        assert!(!kept_after_start(Some(BEFORE), Some(HERE), None));
+        assert!(!kept_after_start(Some(HERE), None, None), "can't be downloaded any more");
     }
 
     #[test]

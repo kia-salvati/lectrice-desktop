@@ -1,10 +1,10 @@
 //! The download job: one archive into `<id>.download/archive.part`, resumed with `Range`, hashed while it streams
 //! (the bytes already on disk are hashed first), retried with backoff on network errors while that brings new bytes, and
 //! fetched again once when it arrives damaged. The archive's size is known: at that size the download is complete,
-//! whatever the connection does.
+//! whatever the connection does. A server that announces another size has another file, which is not loaded at all.
 
 use std::collections::VecDeque;
-use std::fs::{self, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -27,12 +27,20 @@ const BACKOFF_FACTOR: u32 = 2;
 enum FetchError {
     Source(SourceError),
     Stopped,
+    /// The server announces another size than the archive's.
+    OtherFile {
+        announced: u64,
+    },
     /// The server has no more bytes although some are missing: not the file we want.
     TooShort,
     Storage(AppError),
 }
 
 pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
+    let Some(url) = &bundle.url else {
+        warn!(service = SERVICE, bundle_id = %bundle.id, "This model can't be downloaded any more");
+        return Outcome::Done(failed(bundle, InstallStep::Request, ErrorName::ModelDownloadFailed));
+    };
     let started = Instant::now();
     let mut damaged = 0;
     let mut failed_tries = 0;
@@ -43,7 +51,7 @@ pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
         if let Err(no_space) = shared.check_space(bundle, InstallSource::Download, needed) {
             return Outcome::Done(no_space);
         }
-        let fetched = fetch(shared, bundle, damaged > 0);
+        let fetched = fetch(shared, bundle, url, damaged > 0);
         if shared.store.partial_bytes(&bundle.id) > before {
             failed_tries = 0;
             delay = shared.settings.first_retry_delay;
@@ -59,6 +67,10 @@ pub(super) fn run(shared: &Shared, bundle: &Bundle) -> Outcome {
                 if damaged >= DAMAGED_LIMIT {
                     return Outcome::Done(failed(bundle, InstallStep::Check, ErrorName::ModelChecksumMismatch));
                 }
+            }
+            Err(FetchError::OtherFile { announced }) => {
+                warn!(service = SERVICE, bundle_id = %bundle.id, announced, bytes_expected = bundle.archive_bytes, "The server has another file at the model's address");
+                return Outcome::Done(failed(bundle, InstallStep::Request, ErrorName::ModelDownloadFailed));
             }
             Err(FetchError::Stopped) => return Outcome::Stopped,
             Err(FetchError::Storage(error)) => return Outcome::Done(shared.failed(bundle, InstallSource::Download, InstallStep::Download, &error)),
@@ -119,13 +131,11 @@ fn wait_reason(fault: NetworkFault) -> WaitReason {
 }
 
 /// Appends to the partial file until the archive is complete; returns the SHA-256 of the whole file.
-fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, FetchError> {
+fn fetch(shared: &Shared, bundle: &Bundle, url: &str, retrying: bool) -> Result<String, FetchError> {
     let part = shared.store.part_path(&bundle.id);
     let storage = |error: std::io::Error| FetchError::Storage(io_error(error, format!("cannot write {}", part.display())));
     let checking = || InstallState::Checking { bundle_id: Some(bundle.id.clone()), source: InstallSource::Download };
-    if let Some(folder) = part.parent() {
-        fs::create_dir_all(folder).map_err(storage)?;
-    }
+    shared.store.begin_download(&bundle.id, url).map_err(FetchError::Storage)?;
     // Reading back a finished file takes a moment, too.
     if shared.store.partial_bytes(&bundle.id) == bundle.archive_bytes {
         shared.publish(checking());
@@ -143,7 +153,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
     shared.publish(InstallState::Starting { bundle_id: bundle.id.clone(), bytes_done: done, bytes_total: bundle.archive_bytes });
     let before = done;
     let started = Instant::now();
-    let opened = match shared.source.open(&bundle.url, done) {
+    let opened = match shared.source.open(url, done) {
         Err(error) => {
             log_attempt(bundle, before, done, started, "no file", Some(&error));
             return Err(if done > 0 && error.is_past_the_end() { FetchError::TooShort } else { FetchError::Source(error) });
@@ -154,6 +164,9 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         service = SERVICE, bundle_id = %bundle.id, offset = done, resumed = opened.resumed, status = opened.answer.status,
         content_length = opened.answer.content_length, protocol = opened.answer.protocol, open_ms = elapsed_ms(started), "Model archive connection open"
     );
+    if let Some(announced) = opened.answer.file_bytes.filter(|bytes| *bytes != bundle.archive_bytes) {
+        return Err(FetchError::OtherFile { announced });
+    }
     if !opened.resumed && done > 0 {
         info!(service = SERVICE, bundle_id = %bundle.id, discarded_bytes = done, "The server ignored the range; downloading from the start");
         file.set_len(0).map_err(storage)?;
@@ -187,7 +200,7 @@ fn fetch(shared: &Shared, bundle: &Bundle, retrying: bool) -> Result<String, Fet
         Ok(()) => ("closed early", None),
         Err(FetchError::Source(error)) => ("failed", Some(error)),
         Err(FetchError::Stopped) => ("paused or cancelled", None),
-        Err(FetchError::Storage(_) | FetchError::TooShort) => ("not saved", None),
+        Err(FetchError::Storage(_) | FetchError::TooShort | FetchError::OtherFile { .. }) => ("not saved", None),
     };
     log_attempt(bundle, offset, done, started, result, error);
     if complete {

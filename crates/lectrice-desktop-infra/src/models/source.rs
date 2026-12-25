@@ -22,6 +22,8 @@ pub struct Opened {
 pub struct Answer {
     pub status: u16,
     pub content_length: Option<u64>,
+    /// The size of the whole file, when the server says it.
+    pub file_bytes: Option<u64>,
     /// "HTTP/1.1", "HTTP/2.0"
     pub protocol: String,
 }

@@ -19,13 +19,19 @@ struct HttpSetup {
 
 impl HttpSetup {
     fn new(behaviour: Behaviour) -> Self {
+        Self::with(behaviour, |_, _| ())
+    }
+
+    /// `before_start` changes the list of models or the models folder.
+    fn with(behaviour: Behaviour, before_start: impl FnOnce(&mut Bundle, &BundleStore)) -> Self {
         let root = tempfile::tempdir().unwrap();
         let archive = fake_archive(&[]);
         let mut manifest = manifest_for(&archive);
         let server = serve(behaviour, archive);
-        manifest.bundles[0].url = server.redirect_url.clone();
+        manifest.bundles[0].url = Some(server.redirect_url.clone());
         let store = Arc::new(BundleStore::new(root.path().join("models")));
         fs::create_dir_all(store.root()).unwrap();
+        before_start(&mut manifest.bundles[0], &store);
         let (sender, states) = channel();
         let recorder = Arc::new(Recorder { states: Mutex::new(sender), installed: Mutex::default() });
         let http = HttpSettings { user_agent: "Lectrice/0.0.0-test".into(), connect_timeout: TIMEOUT, read_timeout: TIMEOUT };
@@ -135,7 +141,85 @@ fn last_bytes_that_never_come_end_the_download_and_keep_the_rest() {
     setup.assert_installed();
 }
 
-/// The server's file ends early: after two copies it is a wrong file, not a missing internet connection.
+fn refused_as_not_there(state: &InstallState) -> bool {
+    matches!(state, InstallState::Failed { step: InstallStep::Request, error: ErrorName::ModelDownloadFailed, .. })
+}
+
+/// What happened on 2026-10-26: the server's file was replaced. Loading hundreds of megabytes of it, twice, helps nobody.
+#[test]
+fn another_file_at_the_address_is_refused_before_anything_is_loaded() {
+    let archive_bytes = fake_archive(&[]).len();
+    for bytes in [archive_bytes - 1000, archive_bytes + 1000] {
+        let setup = HttpSetup::new(Behaviour::OtherFile(bytes));
+
+        let states = states_of(&setup);
+
+        assert!(refused_as_not_there(states.last().unwrap()), "{states:?}");
+        assert_eq!(setup.store.partial_bytes(BUNDLE_ID), 0);
+        assert_eq!(setup.server.requests.lock().unwrap().len(), 2, "the redirect and the file, once");
+    }
+}
+
+#[test]
+fn a_started_download_isnt_joined_with_another_file() {
+    let start = b"the first bytes";
+    let setup = HttpSetup::with(Behaviour::OtherFile(fake_archive(&[]).len() - 1000), |bundle, store| {
+        store.begin_download(&bundle.id, bundle.url.as_deref().unwrap()).unwrap();
+        fs::write(store.part_path(&bundle.id), start).unwrap();
+    });
+
+    let states = states_of(&setup);
+
+    assert!(refused_as_not_there(states.last().unwrap()), "{states:?}");
+    assert_eq!(fs::read(setup.store.part_path(BUNDLE_ID)).unwrap(), start);
+}
+
+/// Versions up to 0.3.0 left the start of the replaced file, or all of it.
+#[test]
+fn a_download_begun_at_the_old_address_starts_again_at_the_new_one() {
+    let archive_bytes = fake_archive(&[]).len();
+    for left_bytes in [10, archive_bytes - 1000] {
+        let setup = HttpSetup::with(Behaviour::Ranges, |bundle, store| {
+            bundle.previous_url = Some("https://models.invalid/replaced".into());
+            fs::create_dir_all(store.part_path(&bundle.id).parent().unwrap()).unwrap();
+            fs::write(store.part_path(&bundle.id), vec![b'x'; left_bytes]).unwrap();
+        });
+        assert_eq!(setup.installer.state(), InstallState::Idle, "nothing to resume");
+
+        let states = states_of(&setup);
+
+        setup.assert_installed();
+        assert!(!states.iter().any(|state| matches!(state, InstallState::Downloading { retrying: true, .. })), "{states:?}");
+        assert_eq!(setup.server.requests.lock().unwrap().len(), 2, "the redirect and the file, once");
+    }
+}
+
+/// Should such bytes ever get past the start: the checksum refuses the joined file, and a whole one is loaded.
+#[test]
+fn a_file_joined_from_two_is_never_installed() {
+    let setup = HttpSetup::with(Behaviour::Ranges, |bundle, store| {
+        store.begin_download(&bundle.id, bundle.url.as_deref().unwrap()).unwrap();
+        fs::write(store.part_path(&bundle.id), vec![b'x'; 5000]).unwrap();
+    });
+    assert!(matches!(setup.installer.state(), InstallState::Paused { bytes_done: 5000, .. }));
+
+    let states = states_of(&setup);
+
+    setup.assert_installed();
+    assert!(states.iter().any(|state| matches!(state, InstallState::Downloading { retrying: true, .. })), "{states:?}");
+}
+
+#[test]
+fn a_model_without_an_address_says_that_the_server_doesnt_have_it() {
+    let setup = HttpSetup::with(Behaviour::Ranges, |bundle, _| bundle.url = None);
+
+    let states = states_of(&setup);
+
+    assert!(refused_as_not_there(states.last().unwrap()), "{states:?}");
+    assert!(setup.server.requests.lock().unwrap().is_empty());
+}
+
+/// The server's file ends early, and it didn't say how long it is: after two copies it is a wrong file, not a missing internet connection.
 #[test]
 fn a_file_that_is_too_short_ends_as_damaged() {
     let bytes = fake_archive(&[]).len() - 1000;

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use lectrice_domain::{AppError, AppResult, ErrorName};
 
 const BUILTIN: &str = include_str!("manifest.json");
-/// The page where the official bundles can be downloaded by hand ("Import a model…").
-pub const MODEL_DOWNLOADS_PAGE: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models";
+/// The page where the bundles can be downloaded by hand ("Import a model…").
+pub const MODEL_DOWNLOADS_PAGE: &str = "https://github.com/kia-salvati/lectrice/releases?q=Kokoro-82M&expanded=true";
 const PATH_SEPARATOR: char = '/';
 
 /// Which build of Kokoro a bundle holds. `Fp32` is the official model file; the others are named `model.int8.onnx`.
@@ -37,7 +37,10 @@ pub struct Bundle {
     /// What the engine reports for this bundle: the key of its cached clips and of its exports, so models never mix.
     pub engine_id: String,
     pub archive_name: String,
-    pub url: String,
+    /// `None`: nobody offers this exact file any more. Installed copies and imports keep working.
+    pub url: Option<String>,
+    /// Where app versions that didn't note the address of a partial download ([`super::store`]) loaded this archive from.
+    pub previous_url: Option<String>,
     pub archive_bytes: u64,
     pub archive_sha256: String,
     /// The folder at the top of the archive; every kept entry is inside it.
@@ -101,8 +104,8 @@ mod tests {
     const FP32: &str = "kokoro-en-v1_0-fp32";
     const SMALL: &str = "kokoro-en-v1_0-small";
     const INT8: &str = "kokoro-en-v1_0-int8";
-    const DOWNLOAD_HOSTS: [&str; 2] =
-        ["https://github.com/k2-fsa/sherpa-onnx/releases/download/", "https://github.com/kia-salvati/lectrice/releases/download/"];
+    /// Our own releases only: a file of another project can be replaced at any time, and then no download passes the check.
+    const OUR_RELEASES: &str = "https://github.com/kia-salvati/lectrice/releases/download/";
 
     #[test]
     fn the_builtin_manifest_offers_fast_first_and_keeps_the_old_int8_retired() {
@@ -116,14 +119,14 @@ mod tests {
     }
 
     #[test]
-    fn every_bundle_has_full_hashes_an_allowed_url_and_its_own_ids() {
+    fn every_bundle_has_full_hashes_and_its_own_ids_and_the_offered_ones_our_address() {
         let manifest = Manifest::builtin().unwrap();
 
         for bundle in &manifest.bundles {
             assert_eq!(bundle.archive_sha256.len(), 64);
             assert_eq!(bundle.files_sha256.len(), 64);
-            assert!(DOWNLOAD_HOSTS.iter().any(|host| bundle.url.starts_with(host)), "{}", bundle.url);
-            assert!(bundle.url.ends_with(&bundle.archive_name));
+            assert_eq!(bundle.url.is_none(), bundle.retired, "{}", bundle.id);
+            assert!(bundle.url.iter().all(|url| url.starts_with(OUR_RELEASES) && url.ends_with(&bundle.archive_name)), "{:?}", bundle.url);
             let same_ids = manifest.bundles.iter().filter(|other| other.id == bundle.id || other.engine_id == bundle.engine_id).count();
             assert_eq!(same_ids, 1, "{}", bundle.id);
         }

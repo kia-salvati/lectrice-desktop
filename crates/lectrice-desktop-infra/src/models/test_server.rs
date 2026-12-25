@@ -20,8 +20,10 @@ pub enum Behaviour {
     Status(u16),
     /// Announces the whole body, sends this many bytes, then closes; a resumed request gets the rest.
     CutAfter(usize),
-    /// The server's file is complete at this many bytes; a resumed request gets 416.
+    /// The server's file is complete at this many bytes, which it doesn't announce; a resumed request gets 416.
     TooShort(usize),
+    /// Another file is at the address: its size is announced, and ranges of it are served.
+    OtherFile(usize),
     /// The same, from a server that ignores the range and sends its short file again.
     AlwaysTooShort(usize),
     /// Sends the headers and a few bytes, then stops talking.
@@ -122,13 +124,22 @@ fn answer(mut stream: TcpStream, behaviour: Behaviour, body: &[u8], seen: &Mutex
             );
             let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(part));
         }
+        Behaviour::OtherFile(bytes) => {
+            let start = range_start.unwrap_or(0);
+            let status = if range_start.is_some() { "206 Partial Content" } else { "200 OK" };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Range: bytes {start}-{}/{bytes}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes - 1,
+                bytes - start
+            );
+            let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&vec![b'x'; bytes - start]));
+        }
         Behaviour::Ranges | Behaviour::IgnoreRange => {
             let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body));
         }
         Behaviour::TooShort(bytes) | Behaviour::AlwaysTooShort(bytes) => {
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n");
-            let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body[..bytes]));
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n").and_then(|()| stream.write_all(&body[..bytes]));
         }
         Behaviour::Status(code) => {
             let _ = write!(stream, "HTTP/1.1 {code} Nope\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
