@@ -25,7 +25,8 @@ under Actions → "Windows release files" → "Run workflow". It publishes nothi
 2. The page's sound element moves on within 1 s after the key. The test looks through the web view's debugging port, which only the test opens, with a variable of the web view; the app isn't changed for it.
 3. The loudspeaker gets sound within 1 s after the key, measured at Windows' own mixer. Before the key it has to be silent.
 
-Measured on 2026-12-25 with the published 0.3.1, on both systems: the voice came to the loudspeaker 243 to 315 ms after the key, and once, at the very first Play on a new Server 2025, after 839 ms.
+Measured on 2026-12-25 in five runs, with the published 0.3.1 and with own builds: the voice came to the loudspeaker 221 to 315 ms after the key. The very first Play on a new machine can take longer:
+837 to 911 ms on Server 2025 every time, 658 ms once on Server 2022. The page's sound itself starts later there; why isn't known. That is close to the limit of 1 s, so a run can be red by chance.
 
 GitHub's machines have no sound device. A remote desktop session has one that belongs to Windows, so the machine connects to itself with FreeRDP (from MSYS2, signed packages) and the test runs in that
 session (`scripts/run-in-remote-session.ps1`). No driver of somebody else is needed: VB-CABLE has terms that somebody must accept, and the free Virtual Audio Driver isn't signed by Microsoft.
