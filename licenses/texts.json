@@ -1,0 +1,13 @@
+{
+  "lectrice": ["LICENSE-MIT.txt", "LICENSE-APACHE.txt"],
+  "kokoro": ["kokoro.txt", "LICENSE-APACHE.txt"],
+  "sherpaOnnx": ["native/sherpa-onnx.txt"],
+  "espeakNg": ["GPL-3.0.txt"],
+  "onnxruntime": ["native/onnxruntime.txt"],
+  "pdfium": ["pdfium/LICENSE", "pdfium/licenses/pdfium.txt"],
+  "ffmpeg": ["FFmpeg-COPYING.LGPLv2.1.txt"],
+  "tauri": ["tauri.txt"],
+  "react": ["react.txt"],
+  "atkinsonHyperlegible": ["fonts/atkinson-hyperlegible.txt"],
+  "openDyslexic": ["fonts/opendyslexic.txt"]
+}

@@ -68,6 +68,10 @@ Windows only: FFmpeg 8.0.3, built by us as a separate program with only the part
 (FFmpeg-COPYING.LGPLv2.1.txt). Its exact source tarball and our build script are attached to each GitHub release.
 On Linux, Lectrice uses the FFmpeg installed on your system and ships none.
 
+Letters for the text of a book, unchanged, both under the SIL Open Font License 1.1:
+Atkinson Hyperlegible, Copyright 2020 Braille Institute of America, Inc. (fonts/atkinson-hyperlegible.txt).
+OpenDyslexic, Copyright Abbie Gonzalez, with Reserved Font Name OpenDyslexic (fonts/opendyslexic.txt).
+
 
 Rust crates and npm packages
 ----------------------------

@@ -1,12 +1,14 @@
 // Writes licenses/common/THIRD-PARTY-LICENSES.html and third-party.json: every Rust crate the app is built from
 // (the normal dependencies of lectrice-desktop and of the programs beside it on one target) and every npm package in the web UI's production
-// dependencies, with the license files each one ships. No timestamps, so the same locks give the same files.
+// dependencies, with the license files each one ships. No timestamps, so the same locks give the same files. It also takes over the licenses
+// of the page's letters, and fails when a row of Settings → About would have no text.
 // Usage: node scripts/licenses.mjs <frontend dir> [target triple]   (default target: the host's)
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyFontLicenses, problemsOfRows } from './license-texts.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = join(ROOT, 'licenses', 'common');
@@ -143,13 +145,21 @@ ${sections}
 };
 
 const byNameAndVersion = (a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version);
-const rust = rustPackages(targetArg ?? hostTarget()).sort(byNameAndVersion);
+const target = targetArg ?? hostTarget();
+const rust = rustPackages(target).sort(byNameAndVersion);
 const npm = npmPackages(frontendDir).sort(byNameAndVersion);
 const all = [...rust, ...npm];
 
 const unlicensed = all.filter((pkg) => pkg.license === null && pkg.texts.length === 0);
 if (unlicensed.length > 0) {
   console.error(`no license given: ${unlicensed.map((pkg) => `${pkg.name} ${pkg.version}`).join(', ')}`);
+  process.exit(1);
+}
+
+copyFontLicenses(ROOT, frontendDir);
+const problems = await problemsOfRows(ROOT, frontendDir, target.includes('windows') ? 'windows' : 'linux');
+if (problems.length > 0) {
+  console.error(`licenses without a text in Settings → About:\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
 

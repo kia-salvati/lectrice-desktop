@@ -22,7 +22,7 @@ pub mod window_theme;
 pub use exporter::{SwappableExporter, UnavailableExporter};
 pub use file_move::{Moved, move_file};
 pub use folders::{BaseDirs, DesktopFolders};
-pub use licenses::{LicenseBundle, LicenseText};
+pub use licenses::LicenseBundle;
 pub use pdf_reader::BlamingPdfReader;
 pub use platform::{FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 pub use speech::{BundleSpeechEngine, CpuGateTurns};

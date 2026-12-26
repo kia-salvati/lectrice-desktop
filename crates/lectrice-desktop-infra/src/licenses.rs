@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lectrice_domain::{AppError, ErrorName};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tracing::warn;
 
 const SERVICE: &str = "licenses";
@@ -15,40 +15,15 @@ const THIRD_PARTY_LIST: &str = "THIRD-PARTY-LICENSES.html";
 const THIRD_PARTY_SUMMARY: &str = "third-party.json";
 const TEXT_SEPARATOR: &str = "\n\n----------------------------------------\n\n";
 
-/// The license texts the About page lists, one per row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum LicenseText {
-    Lectrice,
-    Kokoro,
-    SherpaOnnx,
-    EspeakNg,
-    Onnxruntime,
-    Pdfium,
-    Ffmpeg,
-    Tauri,
-    React,
-}
+/// The rows of the About page by their id, with the files of each in the licenses folder, shown one after the other. The build checks with
+/// it that every row the page lists has its text (`scripts/license-texts.mjs`).
+const TEXT_FILES: &str = include_str!("../../../licenses/texts.json");
 
-impl LicenseText {
-    const ALL: [Self; 9] =
-        [Self::Lectrice, Self::Kokoro, Self::SherpaOnnx, Self::EspeakNg, Self::Onnxruntime, Self::Pdfium, Self::Ffmpeg, Self::Tauri, Self::React];
-
-    /// Its files in the licenses folder, shown one after the other.
-    const fn files(self) -> &'static [&'static str] {
-        match self {
-            Self::Lectrice => &["LICENSE-MIT.txt", "LICENSE-APACHE.txt"],
-            Self::Kokoro => &["kokoro.txt", "LICENSE-APACHE.txt"],
-            Self::SherpaOnnx => &["native/sherpa-onnx.txt"],
-            Self::EspeakNg => &["GPL-3.0.txt"],
-            Self::Onnxruntime => &["native/onnxruntime.txt"],
-            Self::Pdfium => &["pdfium/LICENSE", "pdfium/licenses/pdfium.txt"],
-            // Only the Windows bundle has FFmpeg.
-            Self::Ffmpeg => &["FFmpeg-COPYING.LGPLv2.1.txt"],
-            Self::Tauri => &["tauri.txt"],
-            Self::React => &["react.txt"],
-        }
-    }
+fn text_files() -> HashMap<String, Vec<String>> {
+    serde_json::from_str(TEXT_FILES).unwrap_or_else(|error| {
+        warn!(service = SERVICE, error = %error, "The list of license texts is invalid");
+        HashMap::new()
+    })
 }
 
 #[derive(Deserialize)]
@@ -68,8 +43,8 @@ impl LicenseBundle {
     }
 
     /// The texts this bundle has; one with a missing file (FFmpeg on Linux) is left out.
-    pub fn texts(&self) -> HashMap<LicenseText, String> {
-        LicenseText::ALL.into_iter().filter_map(|text| self.read_all(text.files()).map(|joined| (text, joined))).collect()
+    pub fn texts(&self) -> HashMap<String, String> {
+        text_files().into_iter().filter_map(|(id, files)| self.read_all(&files).map(|joined| (id, joined))).collect()
     }
 
     /// How many Rust crates and npm packages the generated list names; `None` when it wasn't generated (dev builds).
@@ -84,7 +59,7 @@ impl LicenseBundle {
         if path.is_file() { Ok(path) } else { Err(AppError::new(ErrorName::Internal).with_detail("the third-party license list is not bundled")) }
     }
 
-    fn read_all(&self, files: &[&str]) -> Option<String> {
+    fn read_all(&self, files: &[String]) -> Option<String> {
         let texts = files.iter().map(|file| self.read(file)).collect::<Option<Vec<_>>>()?;
         Some(texts.join(TEXT_SEPARATOR))
     }
@@ -117,12 +92,20 @@ mod tests {
     }
 
     #[test]
+    fn the_list_of_texts_can_be_read_and_names_files_for_each_row() {
+        let files = text_files();
+
+        assert!(files.values().all(|files| !files.is_empty()));
+        assert_eq!(files["openDyslexic"], ["fonts/opendyslexic.txt"]);
+    }
+
+    #[test]
     fn a_text_joins_its_files_in_order() {
         let (_resources, bundle) = bundle_with(&[("LICENSE-MIT.txt", "MIT\n"), ("LICENSE-APACHE.txt", "Apache\n")]);
 
         let texts = bundle.texts();
 
-        assert_eq!(texts[&LicenseText::Lectrice], format!("MIT{TEXT_SEPARATOR}Apache"));
+        assert_eq!(texts["lectrice"], format!("MIT{TEXT_SEPARATOR}Apache"));
     }
 
     #[test]
@@ -131,7 +114,7 @@ mod tests {
 
         let texts = bundle.texts();
 
-        assert_eq!(texts.keys().collect::<Vec<_>>(), vec![&LicenseText::EspeakNg]);
+        assert_eq!(texts.keys().collect::<Vec<_>>(), vec!["espeakNg"]);
     }
 
     #[test]

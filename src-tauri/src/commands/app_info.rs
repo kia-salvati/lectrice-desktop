@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
+use lectrice_desktop_infra::LicenseBundle;
 use lectrice_desktop_infra::models::manifest::MODEL_DOWNLOADS_PAGE;
-use lectrice_desktop_infra::{LicenseBundle, LicenseText};
 use lectrice_domain::{AppError, ErrorName};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -38,7 +38,8 @@ fn arch() -> &'static str {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LicensesDto {
-    texts: HashMap<LicenseText, String>,
+    /// By the id of the About page's row.
+    texts: HashMap<String, String>,
     /// The Rust crates and npm packages in the bundled list; `null` when the list wasn't generated (dev builds).
     other_packages: Option<u32>,
 }
