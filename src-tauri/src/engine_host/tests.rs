@@ -215,6 +215,29 @@ async fn a_voice_that_breaks_once_is_heard_all_the_same() {
     assert_eq!(host.status(), ready());
 }
 
+async fn is_correction_on(host: &EngineHost, id: &str) -> bool {
+    let list = get(host, "/api/corrections").await.1;
+    let entry = list["items"].as_array().unwrap().iter().find(|entry| entry["id"] == id).unwrap();
+    entry["on"].as_bool().unwrap()
+}
+
+/// The page asks through the bridge, also for the switch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_correction_that_is_off_stays_off_after_an_engine_reload_and_a_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let (host, target) = breaking_host(&root, &[]);
+    let switch_off = Request::put("lectrice://localhost/api/corrections/rulers").header("content-type", "application/json").body(br#"{"on":false}"#.to_vec());
+
+    assert_eq!(host.bridge().handle(switch_off.unwrap()).await.status(), StatusCode::OK);
+
+    assert_eq!(reload(&host, target).0, ready());
+    assert_eq!((is_correction_on(&host, "rulers").await, is_correction_on(&host, "money").await), (false, true));
+
+    shut_down(&host);
+    let after_restart = test_support::host(&root, None, None);
+    assert!(!is_correction_on(&after_restart, "rulers").await, "also without a voice");
+}
+
 #[derive(Default)]
 struct StatusChanges(AtomicUsize);
 

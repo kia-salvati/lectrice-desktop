@@ -59,9 +59,9 @@ pub async fn backup_open(app: AppHandle, backups: Files<'_>, folders: State<'_, 
 }
 
 #[tauri::command]
-pub async fn backup_restore(backups: Files<'_>, token: String, with_settings: bool, open_book: Option<String>) -> CommandResult<RestoreReport> {
+pub async fn backup_restore(backups: Files<'_>, token: String, with_settings: bool, open_books: Vec<String>) -> CommandResult<RestoreReport> {
     let backups = backups.inner().clone();
-    blocking(move || backups.restore(&token, with_settings, open_book.as_deref())).await
+    blocking(move || backups.restore(&token, with_settings, &open_books)).await
 }
 
 /// How many books of restored backups wait for their PDF.

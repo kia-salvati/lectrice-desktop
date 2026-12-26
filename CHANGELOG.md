@@ -11,6 +11,8 @@ minor version can change saved data. The cleaning of PDFs and most of the page a
   same sentence; only when that fails again and again does the reading stop with a reason and "Try again".
 - An export keeps its finished parts when the voice fails. When it loses the voice twice at the same place, it waits for you.
 - Closing Lectrice doesn't wait for the end of a sentence any more.
+- Short forms and numbers such as “Henry VIII” or “$3.5 million” are read as people say them. The choice of which is kept after a restart and is part of a backup.
+- Restoring a backup keeps the place of the book that is heard and of the one on the screen.
 
 ## [0.3.1] - 2026-12-25
 

@@ -132,6 +132,7 @@ mod tests {
             engine_id: "slot".into(),
             voice_id: VoiceId::new("af_heart"),
             sentence_id: SentenceId(sentence),
+            correction: None,
         };
         SpeechJob { key, request: SpeechRequest { text: format!("s{sentence}"), voice_id: VoiceId::new("af_heart") }, priority }
     }

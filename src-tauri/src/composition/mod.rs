@@ -32,9 +32,9 @@ use lectrice_domain::cleaning::RuleBasedCleaner;
 use lectrice_domain::{AppResult, AudioExporter, ExportId, ExportRecordStore, MemoryProbe, PauseReason, PdfPageSource, SpeechEngine, VoiceId};
 use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_infra::{
-    CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces, IsolatedPdfReader,
-    KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
-    kokoro_facts,
+    CachedLibrary, FfmpegExporter, FsAudioCache, FsCorrectionStore, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces,
+    IsolatedPdfReader, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
+    WavDecoder, WavEncoder, kokoro_facts,
 };
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
@@ -214,6 +214,8 @@ pub struct Storage {
     export_records: Arc<dyn ExportRecordStore>,
     export_changes: Arc<ExportChanges>,
     waiting_places: Arc<FsWaitingPlaces>,
+    /// "Words from Lectrice". One for the whole run, as it reads its file only once.
+    corrections: Arc<FsCorrectionStore>,
     exporter: Arc<SwappableExporter>,
     ffmpeg: Arc<dyn FfmpegLocator>,
     /// Where the exporter writes (the library folder).
@@ -287,6 +289,7 @@ impl Storage {
             export_records: Arc::new(WatchedExportRecords::new(FsExportRecordStore::new(&folders.library), export_changes.clone())),
             export_changes,
             waiting_places: Arc::new(FsWaitingPlaces::new(&folders.library)),
+            corrections: Arc::new(FsCorrectionStore::new(&folders.library)),
             exporter: Arc::new(SwappableExporter::new(exporter)),
             ffmpeg,
             export_dir: folders.library.clone(),
@@ -466,6 +469,7 @@ pub fn assemble_services(storage: &Storage, engine: Option<&LoadedEngine>) -> Ap
         exporter: storage.exporter.clone(),
         export_records: storage.export_records.clone(),
         waiting_places: storage.waiting_places.clone(),
+        corrections: storage.corrections.clone(),
         time_stretch: Some(Arc::new(SonicTimeStretch)),
     };
     let read_ahead = ReadAheadSettings { read_ahead_minutes: READ_AHEAD_MINUTES, keep_minutes_per_document: KEEP_MINUTES_PER_DOCUMENT };

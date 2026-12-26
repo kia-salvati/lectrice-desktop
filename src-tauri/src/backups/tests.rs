@@ -59,7 +59,7 @@ fn a_backup_is_saved_with_the_app_and_its_settings_and_can_be_opened() {
 
     let file: Value = serde_json::from_slice(&fs::read(&target).unwrap()).unwrap();
     assert_eq!(file["app"], json!({ "kind": "desktop", "version": "0.3.0" }));
-    assert_eq!(file["settings"], json!({ "speedPercent": 125, "theme": "dark" }));
+    assert_eq!(file["settings"], json!({ "speedPercent": 125, "theme": "dark", "corrections": { "off": [] } }));
     assert_eq!(
         serde_json::to_value(&saved).unwrap(),
         json!({ "savedAt": file["createdAt"], "books": 0, "booksLeftOut": 0, "waitingLeftOut": 0 }),
@@ -75,15 +75,17 @@ fn every_setting_of_the_page_comes_back_as_it_was() {
     let desk = Desk::start();
     let page = json!({
         "voiceId": "af_heart", "speedPercent": 125, "readSkipped": true, "readFootnotes": false, "textSize": 19, "theme": "dark",
-        "stepBack": false, "stayAwake": false, "letterKeys": false
+        "stepBack": false, "stayAwake": false, "letterKeys": false, "pauses": "long",
+        "page": { "paper": "cream", "letters": "clear", "lines": "wide", "spacing": "usual", "width": "narrow", "quiet": true }
     });
     let target = desk.path("backup.json");
 
     desk.backups.save(serde_json::from_value(page.clone()).unwrap(), &target).unwrap();
 
     let token = desk.backups.open(&target).unwrap().token;
-    let report = serde_json::to_value(desk.backups.restore(&token, true, None).unwrap()).unwrap();
-    assert_eq!(report["settings"], page);
+    let mut report = serde_json::to_value(desk.backups.restore(&token, true, &[]).unwrap()).unwrap();
+    let corrections = report["settings"].as_object_mut().unwrap().remove("corrections");
+    assert_eq!((&report["settings"], corrections), (&page, Some(json!({ "off": [] }))), "the core adds the corrections");
 }
 
 #[test]
@@ -94,21 +96,21 @@ fn a_restore_uses_the_bytes_that_were_read_and_lets_them_go() {
     assert_eq!((summary.books_here, summary.books_missing, summary.device), (0, 1, BackupDevice::Android));
     fs::write(&path, "changed meanwhile").unwrap();
 
-    let report = desk.backups.restore(&token, true, None).unwrap();
+    let report = desk.backups.restore(&token, true, &[]).unwrap();
 
     assert_eq!((report.books_waiting, report.settings.unwrap().speed_percent), (1, Some(110)));
     assert_eq!(desk.backups.waiting().unwrap(), 1, "until its PDF is added");
-    assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::FileUnreadable, "let go");
+    assert_eq!(desk.backups.restore(&token, true, &[]).unwrap_err().primary(), ErrorName::FileUnreadable, "let go");
     let again = desk.phone_backup();
     let token = desk.backups.open(&again).unwrap().token;
-    assert_eq!(desk.backups.restore(&token, false, Some(BOOK)).unwrap().settings, None);
+    assert_eq!(desk.backups.restore(&token, false, &[BOOK.into()]).unwrap().settings, None);
 }
 
 #[test]
 fn waiting_books_are_forgotten_for_good() {
     let desk = Desk::start();
     let token = desk.backups.open(&desk.phone_backup()).unwrap().token;
-    desk.backups.restore(&token, false, None).unwrap();
+    desk.backups.restore(&token, false, &[]).unwrap();
 
     assert_eq!((desk.backups.forget_waiting().unwrap(), desk.backups.waiting().unwrap()), (1, 0));
 
@@ -122,15 +124,15 @@ fn waiting_books_are_forgotten_for_good() {
 fn a_failed_restore_can_be_tried_again() {
     let desk = Desk::start();
     let token = desk.backups.open(&desk.phone_backup()).unwrap().token;
-    assert!(desk.backups.restore(&token, true, Some("../../etc")).is_err(), "not the id of a book");
+    assert!(desk.backups.restore(&token, true, &[BOOK.into(), "../../etc".into()]).is_err(), "not the id of a book");
     // The waiting places can't be written where a folder has their name.
     let in_the_way = test_support::folders(&desk.root).library.join("waiting-places.json");
     fs::create_dir(&in_the_way).unwrap();
-    assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::StorageFailed);
+    assert_eq!(desk.backups.restore(&token, true, &[]).unwrap_err().primary(), ErrorName::StorageFailed);
 
     fs::remove_dir(&in_the_way).unwrap();
 
-    assert_eq!(desk.backups.restore(&token, true, None).unwrap().books_waiting, 1);
+    assert_eq!(desk.backups.restore(&token, true, &[]).unwrap().books_waiting, 1);
 }
 
 #[test]
@@ -147,7 +149,7 @@ fn one_backup_is_held_and_a_token_only_fits_its_own() {
     assert!(desk.backups.held(&second).is_some());
 
     desk.backups.discard(&second);
-    assert_eq!(desk.backups.restore(&second, true, None).unwrap_err().primary(), ErrorName::FileUnreadable);
+    assert_eq!(desk.backups.restore(&second, true, &[]).unwrap_err().primary(), ErrorName::FileUnreadable);
 }
 
 #[test]
@@ -179,7 +181,7 @@ fn quitting_ends_a_restore() {
 
     desk.backups.stop();
 
-    assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::RequestCancelled);
+    assert_eq!(desk.backups.restore(&token, true, &[]).unwrap_err().primary(), ErrorName::RequestCancelled);
 }
 
 #[test]
@@ -223,5 +225,5 @@ fn a_page_that_starts_anew_lets_go_of_the_opened_backup() {
 
     desk.backups.page_started();
 
-    assert_eq!(desk.backups.restore(&token, true, None).unwrap_err().primary(), ErrorName::FileUnreadable);
+    assert_eq!(desk.backups.restore(&token, true, &[]).unwrap_err().primary(), ErrorName::FileUnreadable);
 }

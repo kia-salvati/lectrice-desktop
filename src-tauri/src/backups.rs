@@ -123,15 +123,12 @@ impl Backups {
         Ok(OpenedBackup { token, summary })
     }
 
-    /// Keeps the backup after a failure, so it can be tried again.
-    pub fn restore(&self, token: &str, with_settings: bool, open_book: Option<&str>) -> AppResult<RestoreReport> {
-        let open_book = open_book.map(DocumentId::parse).transpose()?;
+    /// `open_books`: the one that is heard and the one on the screen keep their places. Keeps the backup after a failure, so it can be
+    /// tried again.
+    pub fn restore(&self, token: &str, with_settings: bool, open_books: &[String]) -> AppResult<RestoreReport> {
+        let open_books = open_books.iter().map(|id| DocumentId::parse(id)).collect::<AppResult<Vec<_>>>()?;
         let bytes = self.held(token).ok_or_else(|| AppError::new(ErrorName::FileUnreadable).with_detail("no backup is held under this token"))?;
-        let report = self
-            .services()?
-            .library
-            .restore_backup
-            .run(&self.context(), RestoreBackupArgs { bytes, with_settings, open_books: open_book.into_iter().collect() })?;
+        let report = self.services()?.library.restore_backup.run(&self.context(), RestoreBackupArgs { bytes, with_settings, open_books })?;
         self.discard(token);
         Ok(report)
     }
