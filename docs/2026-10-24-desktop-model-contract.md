@@ -44,7 +44,7 @@ type EngineStatus =
   | { state: 'ready'; bundleId: BundleId | null }                // null: debug-only LECTRICE_DEV_MODEL_DIR
   | { state: 'failed'; bundleId: BundleId | null; error: AppErrorBody;
       reason: 'memory' | 'voiceFiles' | 'program' | 'unknown';    // program: it is missing or of another build; unknown: it breaks again and again
-      memory: MemoryShortage | null };                           // set when too little memory was the reason
+      memory: MemoryShortage | null };                           // the numbers when the shell refused to load it; null when the system ended the voice while it worked
 
 interface MemoryShortage { neededBytes: number; availableBytes: number }
 
