@@ -99,9 +99,8 @@ Only `main` and version tags are pushed.
 - [ ] Without `.cargo/config.toml`, run `cargo update --workspace`. (With `-p` it fails when the lock file has our crates without a source.) `git diff Cargo.lock` must show six
       `source` lines and nothing else.
 - [ ] `scripts/check-release-pins.sh` must pass, and the tests, and `scripts/check-voice-downloads.mjs`.
-- [ ] Push `main` **without the tag** and run the workflow by hand. It must be green on all six systems.
-- [ ] Windows installer from the same commit: `scripts/build-windows.sh`, also without `.cargo/config.toml`.
-- [ ] Download the artifact and test those files. Then tag that commit and push the tag. The tag starts the workflow once more, as a check; publish the files that were tested.
+- [ ] Push `main` **without the tag** and run both workflows by hand, for Linux and for Windows ([windows-release.md](windows-release.md)). They must be green on all six Linux and both Windows systems.
+- [ ] Download both artifacts and test those files. Then tag that commit and push the tag. The tag starts the workflows once more, as a check; publish the files that were tested.
 - [ ] GitHub pre-release with the notes from `docs/releases/`, the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all
       (its lines also go into the notes).
 
@@ -109,9 +108,9 @@ Only `main` and version tags are pushed.
 - [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates point to the core's new tag. `CHANGELOG.md` has the date.
 - [ ] `cargo update --workspace` as above: five `source` lines. `node scripts/licenses.mjs` must change nothing.
 - [ ] The tests of `core:model` read `shared-cases/` in `../lectrice`: that checkout must be at the core's tag.
-- [ ] Signed APK (`:app:assembleRelease` runs both checks of the APK), test, push `main` and the tag, pre-release with the notes and `SHA256SUMS`.
+- [ ] Push `main` without the tag, run its workflow, sign the APK here with `scripts/sign-release.sh` (its `docs/android-release.md`), test, push the tag, pre-release with the notes and `SHA256SUMS`.
 
 **Who tests what**
-- The workflow: starting, reading a PDF and reading it aloud on six systems.
+- The workflows: starting, reading a PDF and reading it aloud on six Linux and two Windows Server systems, and on Windows also updating and uninstalling.
 - By hand: AppImage and `.rpm` from the artifact, with sound, export, a voice download, and updating over the last version with a library; the Windows installer on a real PC; the APK on a phone.
 - The `.deb` on a real Ubuntu or Debian, with sound and the file dialog. Nobody has done this yet.
