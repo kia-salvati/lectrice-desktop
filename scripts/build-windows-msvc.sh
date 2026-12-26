@@ -62,10 +62,13 @@ export MSYS2_ENV_CONV_EXCL=RUSTFLAGS
 SHERPA_ONNX_ARCHIVE_DIR="$(cygpath -m "$ROOT/native/downloads")"
 export SHERPA_ONNX_ARCHIVE_DIR
 
-# The PDF worker goes beside the app, with the C runtime linked in like the app's (`staticVCRuntime`).
-RUSTFLAGS="$RUSTFLAGS -C target-feature=+crt-static" cargo build --locked --release --target "$TARGET" -p lectrice-desktop-pdf-worker
+# The PDF worker and the voice go beside the app, with the C runtime linked in like the app's (`staticVCRuntime`). Each in a build of its
+# own: built together they would share their features, and the PDF worker would get the speech library.
 mkdir -p src-tauri/binaries
-cp "target/$TARGET/release/lectrice-pdf-worker.exe" "src-tauri/binaries/lectrice-pdf-worker-$TARGET.exe"
+for program in pdf-worker voice; do
+  RUSTFLAGS="$RUSTFLAGS -C target-feature=+crt-static" cargo build --locked --release --target "$TARGET" -p "lectrice-desktop-$program"
+  cp "target/$TARGET/release/lectrice-$program.exe" "src-tauri/binaries/lectrice-$program-$TARGET.exe"
+done
 cargo tauri build --target "$TARGET" --config src-tauri/tauri.worker.conf.json --config "$(cygpath -m "$work/no-page.json")" "$@" -- --locked
 echo "$NSIS_PLUGIN_SHA256  $tauri_tools/NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll" | sha256sum --check --quiet --strict ||
   { echo "Tauri took other installer tools than the checked ones: update the pins above." >&2; exit 1; }

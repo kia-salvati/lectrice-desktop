@@ -15,7 +15,7 @@ $user = 'lectrice-test'
 $shared = 'C:\lectrice-test'
 $freeRdp = 'C:\msys64\ucrt64\bin'
 $SessionWaitSeconds = 180
-$RunMinutes = 25
+$RunMinutes = 45
 
 # FreeRDP from MSYS2, which the machine brings; pacman checks the signature of every package.
 & C:\msys64\usr\bin\bash.exe -lc 'pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-freerdp' | Select-Object -Last 3

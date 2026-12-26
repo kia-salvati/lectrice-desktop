@@ -1,7 +1,9 @@
 #Requires -Version 7
 # Tries a Windows installer the way a user meets it, without questions: install, read a PDF aloud (scripts/smoke-test.ps1), uninstall, and
-# the library stays. Then an older release, and the new installer over it. At last it breaks the installed app in three ways, and the smoke
-# test has to notice each. It installs into the user's own folders, so it runs only on a machine where Lectrice has never been.
+# the library stays. Then an older release, and the new installer over it. Then the voice program is ended while it reads
+# (scripts/test-windows-voice.ps1), and the installer and the uninstaller come while the app runs. It also breaks the installed app in
+# several ways, and the smoke test has to notice each. It installs into the user's own folders, so it runs only on a machine where
+# Lectrice has never been.
 # Usage: scripts/test-windows-installer.ps1 <setup.exe> <version> <folder of scripts/fetch-voice.sh> <older setup.exe> <its version> [-Loudspeaker]
 param(
   [Parameter(Mandatory)] [string] $Setup,
@@ -14,14 +16,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$data = Join-Path $env:LOCALAPPDATA 'app.lectrice.desktop'
-$clipFolder = Join-Path $data 'cache\audio'
-$program = Join-Path $env:LOCALAPPDATA 'Lectrice'
-$app = Join-Path $program 'lectrice.exe'
+. "$PSScriptRoot/windows-app.ps1"
+# From this version on the voice has a program of its own.
+$VoiceProgramSince = [version] '0.4.0'
+$programFolder = Join-Path $env:LOCALAPPDATA 'Lectrice'
+$appFile = Join-Path $programFolder 'lectrice.exe'
+$voiceFile = Join-Path $programFolder 'lectrice-voice.exe'
+$workerFile = Join-Path $programFolder 'lectrice-pdf-worker.exe'
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Lectrice.lnk'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Lectrice'
 $classes = 'HKCU:\Software\Classes'
-$openCommand = "`"$app`" `"%1`""
+$openCommand = "`"$appFile`" `"%1`""
 
 function Step([string] $Text) { Write-Host "== $Text" }
 function Assert([bool] $Holds, [string] $Otherwise) { if (-not $Holds) { throw $Otherwise } }
@@ -33,16 +38,22 @@ function Get-DefaultPdfApp {
   "$(Read-Value "$classes\.pdf" '')|$(Read-Value $choice 'ProgId')|$((Get-Item 'Registry::HKEY_CLASSES_ROOT\.pdf' -ErrorAction Ignore)?.GetValue(''))"
 }
 
+function Test-HasVoiceProgram([string] $Of) { [version] $Of -ge $VoiceProgramSince }
+
 function Install([string] $Installer, [string] $Expected) {
   $run = Start-Process $Installer -ArgumentList '/S' -PassThru -Wait
   Assert ($run.ExitCode -eq 0) "the installer ended with code $($run.ExitCode)"
-  foreach ($file in 'lectrice.exe', 'lectrice-pdf-worker.exe', 'uninstall.exe', 'native\pdfium.dll', 'native\ffmpeg.exe', 'licenses\NOTICE.txt') {
-    Assert (Test-Path (Join-Path $program $file)) "$file wasn't installed"
+  $script:installed = $Expected
+  foreach ($file in 'lectrice.exe', 'uninstall.exe', 'native\pdfium.dll', 'native\ffmpeg.exe', 'licenses\NOTICE.txt') {
+    Assert (Test-Path (Join-Path $programFolder $file)) "$file wasn't installed"
   }
   Assert ((Read-Value $uninstallKey 'DisplayVersion') -eq $Expected) "Windows lists version $(Read-Value $uninstallKey 'DisplayVersion'), not $Expected"
   Assert ((Get-Item $app).VersionInfo.ProductVersion -eq $Expected) "the program is version $((Get-Item $app).VersionInfo.ProductVersion), not $Expected"
-  $worker = & (Join-Path $program 'lectrice-pdf-worker.exe') --version
-  Assert ($worker -eq $Expected) "the PDF worker is version $worker, not $Expected"
+  foreach ($file in @($workerFile) + @(if (Test-HasVoiceProgram $Expected) { $voiceFile })) {
+    Assert (Test-Path $file) "$(Split-Path $file -Leaf) wasn't installed"
+    $says = & $file --version
+    Assert ($says -eq $Expected) "$(Split-Path $file -Leaf) is version $says, not $Expected"
+  }
   Assert (Test-Path $startMenu) 'Lectrice is not in the Start menu'
   Assert ((Read-Value "$classes\Applications\lectrice.exe\shell\open\command" '') -eq $openCommand) '"Open with" does not start Lectrice'
   Assert ((Read-Value "$classes\Lectrice.pdf\shell\open\command" '') -eq $openCommand) "Lectrice's kind of PDF does not start Lectrice"
@@ -52,10 +63,10 @@ function Install([string] $Installer, [string] $Expected) {
 }
 
 function Uninstall {
-  Start-Process (Join-Path $program 'uninstall.exe') -ArgumentList '/S' -Wait
+  Start-Process (Join-Path $programFolder 'uninstall.exe') -ArgumentList '/S' -Wait
   # The uninstaller goes on as a copy of itself in another folder.
-  for ($second = 0; $second -lt 60 -and ((Test-Path $program) -or (Test-Path $uninstallKey)); $second++) { Start-Sleep -Seconds 1 }
-  Assert (-not (Test-Path $program)) "the uninstaller left: $(@(Get-ChildItem $program -Recurse -File -ErrorAction Ignore | ForEach-Object FullName) -join ', ')"
+  for ($second = 0; $second -lt 60 -and ((Test-Path $programFolder) -or (Test-Path $uninstallKey)); $second++) { Start-Sleep -Seconds 1 }
+  Assert (-not (Test-Path $programFolder)) "the uninstaller left: $(@(Get-ChildItem $programFolder -Recurse -File -ErrorAction Ignore | ForEach-Object FullName) -join ', ')"
   foreach ($key in $uninstallKey, "$classes\Applications\lectrice.exe", "$classes\Lectrice.pdf") { Assert (-not (Test-Path $key)) "the uninstaller left $key" }
   Assert ((Get-Item "$classes\.pdf\OpenWithProgids" -ErrorAction Ignore)?.GetValueNames() -notcontains 'Lectrice.pdf') 'Lectrice is still offered for PDFs'
   Assert (-not (Test-Path $startMenu)) 'Lectrice is still in the Start menu'
@@ -73,7 +84,9 @@ function Assert-Kept([string[]] $Before, [string] $By) {
   Write-Host "OK: $By kept all $($Before.Count) files of library, settings and voice"
 }
 
-function Start-SmokeTest([switch] $KeepClips) { & "$PSScriptRoot/smoke-test.ps1" $app -Loudspeaker:$Loudspeaker -KeepClips:$KeepClips }
+function Start-SmokeTest([switch] $KeepClips) {
+  & "$PSScriptRoot/smoke-test.ps1" $appFile -Loudspeaker:$Loudspeaker -KeepClips:$KeepClips -VoiceInApp:(-not (Test-HasVoiceProgram $installed))
+}
 function Read-Aloud { Start-SmokeTest; Assert ($LASTEXITCODE -eq 0) 'the smoke test failed' }
 function Assert-Noticed([string] $Fault, [string] $Expected, [switch] $KeepClips) {
   Write-Host "-- $Fault, so the next test has to fail"
@@ -83,8 +96,23 @@ function Assert-Noticed([string] $Fault, [string] $Expected, [switch] $KeepClips
   Write-Host "OK: noticed"
 }
 
+# Lectrice with its voice loaded, for what comes while it runs. Its library has a book from before.
+function Start-Running {
+  Remove-Item (Join-Path $data 'logs') -Recurse -Force -ErrorAction Ignore
+  $script:app = Start-Process $appFile -PassThru
+  $null = Wait-Until $VoiceLoadSeconds "the voice program wasn't ready after $VoiceLoadSeconds s" { Test-Logged $VoiceReady }
+  Assert (@(Get-VoiceProcesses).Count -eq 1) 'no voice program runs'
+}
+
+# A fault of the voice: the test notices, the app stays open meanwhile (Wait-Until tells it when not) and its log names the reason.
+function Assert-VoiceFault([string] $Fault, [string] $Logged) {
+  Assert-Noticed $Fault "the voice program wasn't ready"
+  Assert (Test-Logged $Logged) "the log doesn't say '$Logged' after: $Fault"
+  Write-Host "OK: the app stayed open and its log says why"
+}
+
 Assert ([version] $OlderVersion -lt [version] $Version) "$OlderVersion is not older than $Version, so no update would be tried"
-Assert (-not (Test-Path $program) -and -not (Test-Path $data)) 'Lectrice is or was on this machine, and this test would change its library'
+Assert (-not (Test-Path $programFolder) -and -not (Test-Path $data)) 'Lectrice is or was on this machine, and this test would change its library'
 $defaultPdfApp = Get-DefaultPdfApp
 
 Step "$Version on a machine without Lectrice"
@@ -109,6 +137,22 @@ Read-Aloud
 $books = @(Get-ChildItem (Join-Path $data 'library') -Recurse -File -Filter '*.pdf').Count
 Assert ($books -eq 1) "the library has $books PDFs after the update, not the one from before"
 
+if (Test-HasVoiceProgram $Version) {
+  Step 'The voice program ends, and so does the app'
+  & "$PSScriptRoot/test-windows-voice.ps1" $appFile -Loudspeaker:$Loudspeaker
+  Assert ($LASTEXITCODE -eq 0) 'the test of the voice program failed'
+
+  Step "$Version over the running $Version"
+  $original = (Get-FileHash $voiceFile).Hash
+  # One byte more changes nothing in what the program does, and shows whether the installer really wrote its own.
+  Add-Content $voiceFile ([byte[]] @(0)) -AsByteStream
+  Start-Running
+  Install $Setup $Version
+  Assert ((Get-FileHash $voiceFile).Hash -eq $original) "the installer didn't replace lectrice-voice.exe"
+  Assert (-not (Wait-Leftovers)) 'the Lectrice from before the update still runs'
+}
+Read-Aloud
+
 Step 'Would the test notice a fault?'
 $clips = Get-ChildItem $clipFolder -Recurse -File -Filter '*.wav'
 foreach ($clip in $clips) {
@@ -119,13 +163,34 @@ foreach ($clip in $clips) {
 Assert-Noticed 'The clip of the first sentence is silent' 'is silent' -KeepClips
 # A book that is in the library already needs neither the worker nor PDFium.
 Remove-Item (Join-Path $data 'library'), $clipFolder -Recurse -Force
-Rename-Item (Join-Path $program 'native\pdfium.dll') 'pdfium.gone'
+Rename-Item (Join-Path $programFolder 'native\pdfium.dll') 'pdfium.gone'
 Assert-Noticed 'pdfium.dll is missing' 'FAILED'
-Rename-Item (Join-Path $program 'native\pdfium.gone') 'pdfium.dll'
-Rename-Item (Join-Path $program 'lectrice-pdf-worker.exe') 'worker.gone'
+Rename-Item (Join-Path $programFolder 'native\pdfium.gone') 'pdfium.dll'
+Rename-Item $workerFile 'worker.gone'
 Assert-Noticed 'The PDF worker is missing' 'FAILED'
-Rename-Item (Join-Path $program 'worker.gone') 'lectrice-pdf-worker.exe'
+Rename-Item (Join-Path $programFolder 'worker.gone') 'lectrice-pdf-worker.exe'
+if (Test-HasVoiceProgram $Version) {
+  Rename-Item $voiceFile 'voice.gone'
+  Assert-VoiceFault 'The voice program is missing' 'The voice program is missing'
+  # Any program that doesn't answer with the app's version.
+  Copy-Item (Join-Path $env:SystemRoot 'System32\whoami.exe') $voiceFile
+  Assert-VoiceFault 'The voice program is of another build' 'is of another build'
+  Move-Item (Join-Path $programFolder 'voice.gone') $voiceFile -Force
+
+  $model = Get-ChildItem (Join-Path $data 'models') -Recurse -File -Filter 'model*.onnx' | Select-Object -First 1
+  Copy-Item $model.FullName "$($model.FullName).whole"
+  $file = [IO.File]::OpenWrite($model.FullName)
+  $file.SetLength($model.Length / 2)
+  $file.Dispose()
+  Assert-VoiceFault 'Half of the voice file is missing' 'trouble=VoiceFiles'
+  Move-Item "$($model.FullName).whole" $model.FullName -Force
+}
 Read-Aloud
+
+if (Test-HasVoiceProgram $Version) {
+  Step 'Uninstalled while it runs'
+  Start-Running
+}
 
 Uninstall
 Remove-Item $data -Recurse -Force

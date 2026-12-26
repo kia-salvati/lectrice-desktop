@@ -71,7 +71,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: scripts/check-release-pins.sh "$RELEASE_TAG"
-      - name: Build the app, the PDF worker and the installer
+      - name: Build the app, its programs and the installer
         run: scripts/build-windows-msvc.sh
       - name: Check the installer and compare it with the published one
         run: |
@@ -94,7 +94,7 @@ jobs:
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.published != '')) }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +130,7 @@ jobs:
           curl -fsSL --retry 5 -o try/older.exe "$RELEASES/v$older/Lectrice_${older}_x64-setup.exe"
           echo "$older_sha256  try/older.exe" | sha256sum --check --strict
           scripts/fetch-voice.sh "$PWD/try/voice"
-          cp scripts/smoke-test.ps1 scripts/test-windows-installer.ps1 try/
+          cp scripts/windows-app.ps1 scripts/smoke-test.ps1 scripts/test-windows-voice.ps1 scripts/test-windows-installer.ps1 try/
       - name: Show the machine
         shell: pwsh
         run: |

@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const APP = 'lectrice.exe';
 const WORKER = 'lectrice-pdf-worker.exe';
-const OURS = [APP, WORKER];
+const VOICE = 'lectrice-voice.exe';
+const OURS = [APP, WORKER, VOICE];
 /** In the installer → its line in native/SHA256SUMS, or the file it was copied from. */
 const PINNED = { 'native/ffmpeg.exe': 'bin/win-x64/ffmpeg.exe' };
 const COPIED = { 'native/pdfium.dll': 'native/lib/win-x64/pdfium.dll' };
