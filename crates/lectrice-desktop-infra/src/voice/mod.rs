@@ -13,7 +13,7 @@ pub mod launcher;
 mod process;
 
 pub use engine::{IsolatedSpeechEngine, VoiceDeps, VoiceFacts, VoiceLimits};
-pub use launcher::{OnStarted, StartProblem, VoiceControl, VoiceLauncher, VoicePipes, VoiceProgram};
+pub use launcher::{Ending, OnStarted, StartProblem, VoiceControl, VoiceLauncher, VoicePipes, VoiceProgram};
 
 /// Why there is no voice, as far as it is known.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -28,9 +28,25 @@ pub struct VoicePipes {
 pub trait VoiceControl: Send + Sync {
     /// Whether it has ended by itself.
     fn has_ended(&self) -> bool;
-    /// Gives it `grace` to end by itself, then ends it. Returns once the system has taken back all it had, with how it ended, for
-    /// the log. Safe to call again.
-    fn end(&self, grace: Duration) -> String;
+    /// Gives it `grace` to end by itself, then ends it. Returns once the system has taken back all it had. Safe to call again,
+    /// but only the first answer knows whether the app or somebody else ended it.
+    fn end(&self, grace: Duration) -> Ending;
+}
+
+/// How the program ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ending {
+    /// For the log.
+    pub text: String,
+    /// Killed from outside, and not by the app: so does Linux when no memory is left. Looking at the memory afterwards says nothing, since
+    /// the program's part is free then.
+    pub is_killed: bool,
+}
+
+impl From<String> for Ending {
+    fn from(text: String) -> Self {
+        Self { text, is_killed: false }
+    }
 }
 
 pub trait VoiceLauncher: Send + Sync {
@@ -113,19 +129,19 @@ impl VoiceControl for ChildControl {
         !matches!(self.lock().try_wait(), Ok(None))
     }
 
-    fn end(&self, grace: Duration) -> String {
+    fn end(&self, grace: Duration) -> Ending {
         let deadline = Instant::now() + grace;
         let mut child = self.lock();
         loop {
             match child.try_wait() {
-                Ok(Some(status)) => return describe(status),
+                Ok(Some(status)) => return Ending { text: describe(status), is_killed: is_killed(status) },
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL),
                 _ => break,
             }
         }
         // It fails only when the program has just ended.
         let _ = child.kill();
-        child.wait().map_or_else(|error| format!("not waited for: {error}"), |status| format!("ended by the app ({})", describe(status)))
+        child.wait().map_or_else(|error| format!("not waited for: {error}"), |status| format!("ended by the app ({})", describe(status))).into()
     }
 }
 
@@ -144,6 +160,21 @@ fn describe(status: ExitStatus) -> String {
         (None, Some(signal)) => format!("signal {signal}"),
         (None, None) => status.to_string(),
     }
+}
+
+#[cfg(target_os = "linux")]
+const SIGKILL: i32 = 9;
+
+#[cfg(target_os = "linux")]
+fn is_killed(status: ExitStatus) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal() == Some(SIGKILL)
+}
+
+/// Windows ends nobody for want of memory: a program is refused more, and breaks by itself.
+#[cfg(not(target_os = "linux"))]
+const fn is_killed(_: ExitStatus) -> bool {
+    false
 }
 
 #[cfg(not(unix))]
@@ -182,7 +213,7 @@ mod tests {
         let own = ["PWD", "OLDPWD", "SHLVL"];
         let lines: Vec<&str> = printed.lines().filter(|line| !own.iter().any(|name| line.contains(name))).collect();
         assert_eq!(lines, [format!("--parent-pid {}", std::process::id())]);
-        assert_eq!(pipes.control.end(Duration::from_secs(5)), "exit code 0");
+        assert_eq!(pipes.control.end(Duration::from_secs(5)), "exit code 0".to_string().into());
         assert!(pipes.control.has_ended());
     }
 
@@ -193,10 +224,20 @@ mod tests {
         let id = printed(&mut pipes).trim().to_string();
         assert!(!pipes.control.has_ended());
 
-        assert_eq!(pipes.control.end(Duration::from_millis(20)), "ended by the app (signal 9)");
+        assert_eq!(pipes.control.end(Duration::from_millis(20)), "ended by the app (signal 9)".to_string().into());
 
         assert!(!Path::new("/proc").join(&id).exists());
-        assert_eq!(pipes.control.end(Duration::ZERO), "signal 9", "asked again");
+        assert_eq!(pipes.control.end(Duration::ZERO).text, "signal 9", "asked again");
+    }
+
+    /// What Linux does when no memory is left.
+    #[test]
+    fn a_program_that_is_killed_from_outside_is_told_apart_from_one_that_breaks() {
+        let folder = tempfile::tempdir().unwrap();
+        let ending = |script: &str| program(folder.path(), script).start().unwrap().control.end(Duration::from_secs(5));
+
+        assert_eq!(ending("kill -KILL $$"), Ending { text: "signal 9".into(), is_killed: cfg!(target_os = "linux") });
+        assert_eq!(ending("kill -ABRT $$"), Ending { text: "signal 6".into(), is_killed: false });
     }
 
     #[test]

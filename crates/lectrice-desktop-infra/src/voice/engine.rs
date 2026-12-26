@@ -157,11 +157,11 @@ impl IsolatedSpeechEngine {
     /// Ends the program, which is useless now. An error when it broke once too often.
     fn broke(&self, state: &mut State, sentence: Option<u32>, why: &NoAnswer) -> Result<(), Refusal> {
         let exit = state.voice.take().map(|voice| voice.end(why)).unwrap_or_default();
-        warn!(service = SERVICE, engine_id = %self.deps.facts.engine_id, sentence, why = %why, exit = %exit, "The voice program broke");
+        warn!(service = SERVICE, engine_id = %self.deps.facts.engine_id, sentence, why = %why, exit = exit.text, "The voice program broke");
         if !state.deaths.count(Instant::now(), sentence) {
             return Ok(());
         }
-        Err(lose(state, if (self.deps.has_room)() { VoiceTrouble::Unknown } else { VoiceTrouble::Memory }))
+        Err(lose(state, if exit.is_killed || !(self.deps.has_room)() { VoiceTrouble::Memory } else { VoiceTrouble::Unknown }))
     }
 }
 
@@ -212,12 +212,13 @@ fn try_to_load(deps: &VoiceDeps) -> Result<RunningVoice, LoadFailure> {
         Ok(answer) => Err(LoadFailure::Trouble(VoiceTrouble::Program, format!("not the voice that was asked for: {answer:?}"))),
         Err(NoAnswer::Quit) => Err(LoadFailure::Quit),
         Err(why) => {
+            let exit = voice.end(&why);
             let trouble = match why {
-                _ if !(deps.has_room)() => VoiceTrouble::Memory,
+                _ if exit.is_killed || !(deps.has_room)() => VoiceTrouble::Memory,
                 NoAnswer::OutOfTime => VoiceTrouble::Unknown,
                 _ => VoiceTrouble::VoiceFiles,
             };
-            Err(LoadFailure::Trouble(trouble, format!("{why} ({})", voice.end(&why))))
+            Err(LoadFailure::Trouble(trouble, format!("{why} ({})", exit.text)))
         }
     }
 }

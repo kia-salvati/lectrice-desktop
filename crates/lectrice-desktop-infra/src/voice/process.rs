@@ -11,7 +11,7 @@ use lectrice_desktop_voice::protocol::{Answer, MessageError, MessageKind, Order,
 use lectrice_domain::Cancellation;
 
 use super::VoiceTrouble;
-use super::launcher::{StartProblem, VoiceControl, VoiceLauncher, VoicePipes};
+use super::launcher::{Ending, StartProblem, VoiceControl, VoiceLauncher, VoicePipes};
 
 const THREAD_NAME: &str = "voice-program";
 /// How soon a wait notices that the app quits.
@@ -114,8 +114,7 @@ impl RunningVoice {
         self.control.has_ended()
     }
 
-    /// Ends it and says how it ended, for the log.
-    pub fn end(self, why: &NoAnswer) -> String {
+    pub fn end(self, why: &NoAnswer) -> Ending {
         self.control.end(if matches!(why, NoAnswer::Broken(_)) { EXIT_GRACE } else { Duration::ZERO })
     }
 }

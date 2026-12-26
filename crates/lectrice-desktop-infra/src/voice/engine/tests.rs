@@ -8,7 +8,7 @@ use lectrice_desktop_voice::protocol::{Clip, Device, MessageError, ModelFile, re
 use lectrice_domain::{VoiceGender, VoiceId, VoiceLanguage};
 
 use super::*;
-use crate::voice::launcher::{StartProblem, VoiceControl, VoicePipes};
+use crate::voice::launcher::{Ending, StartProblem, VoiceControl, VoicePipes};
 
 const SAMPLE_RATE: u32 = 24_000;
 const VOICE: &str = "af_heart";
@@ -21,6 +21,7 @@ enum Act {
     /// Written as they are; then the program ends.
     Bytes(Vec<u8>),
     End,
+    KilledOutside,
     Hang,
 }
 
@@ -54,6 +55,8 @@ struct FakeLauncher {
 }
 
 struct FakeControl {
+    /// By somebody else than the app.
+    is_killed_outside: AtomicBool,
     is_killed: AtomicBool,
     has_ended: AtomicBool,
     running: Arc<AtomicUsize>,
@@ -72,10 +75,10 @@ impl VoiceControl for FakeControl {
         self.has_ended.load(Ordering::SeqCst)
     }
 
-    fn end(&self, _grace: Duration) -> String {
+    fn end(&self, _grace: Duration) -> Ending {
         self.is_killed.store(true, Ordering::SeqCst);
         self.finish();
-        "fake".into()
+        Ending { text: "fake".into(), is_killed: self.is_killed_outside.load(Ordering::SeqCst) }
     }
 }
 
@@ -85,7 +88,12 @@ impl VoiceLauncher for FakeLauncher {
         let life = self.lives.lock().unwrap().pop_front().unwrap_or(Ok(WORKS))?;
         let before = self.running.fetch_add(1, Ordering::SeqCst);
         assert_eq!(before, 0, "never two programs at once");
-        let control = Arc::new(FakeControl { is_killed: AtomicBool::new(false), has_ended: AtomicBool::new(false), running: self.running.clone() });
+        let control = Arc::new(FakeControl {
+            is_killed_outside: AtomicBool::new(false),
+            is_killed: AtomicBool::new(false),
+            has_ended: AtomicBool::new(false),
+            running: self.running.clone(),
+        });
         *self.last.lock().unwrap() = Some(control.clone());
         let (orders, to_voice) = std::io::pipe().unwrap();
         let (from_voice, answers) = std::io::pipe().unwrap();
@@ -120,6 +128,10 @@ fn perform(act: Act, answers: &mut PipeWriter, control: &FakeControl) -> bool {
             false
         }
         Act::End => false,
+        Act::KilledOutside => {
+            control.is_killed_outside.store(true, Ordering::SeqCst);
+            false
+        }
         Act::Hang => {
             while !control.is_killed.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(1));
@@ -365,6 +377,20 @@ fn without_memory_the_program_isnt_started_again() {
     assert_eq!(speak(&engine, TEXT), NO_VOICE);
 
     assert_eq!((setup.starts(), setup.lost()), (1, vec![VoiceTrouble::Memory]));
+}
+
+/// Afterwards there is room again: it was the program that had taken it.
+#[test]
+fn a_program_that_the_system_kills_was_killed_for_want_of_memory() {
+    let killed = Life { on_speak: |_| Act::KilledOutside, ..WORKS };
+    let setup = Setup::new(&[killed; 3]);
+    let engine = setup.load().unwrap();
+    assert_eq!(speak(&engine, TEXT), LEFT_OUT);
+    assert_eq!(speak(&engine, TEXT), NO_VOICE);
+    assert_eq!(setup.lost(), [VoiceTrouble::Memory]);
+
+    let while_loading = Setup::new(&[Life { on_load: || Act::KilledOutside, ..WORKS }; 2]);
+    assert_eq!(while_loading.load().err(), Some(VoiceTrouble::Memory));
 }
 
 #[test]
