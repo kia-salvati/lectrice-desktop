@@ -296,7 +296,6 @@ fn save_interrupted_export(root: &TempDir) {
 
 /// A place in the book that ends the voice each time: whoever listens must get the voice back.
 #[test]
-#[ignore = "until the pinned core pauses an export that loses its voice (core 0.6); 0.5.1 gives it up"]
 fn an_export_that_loses_the_voice_twice_at_the_same_place_waits_for_its_listener() {
     let root = tempfile::tempdir().unwrap();
     save_interrupted_export(&root);

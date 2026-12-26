@@ -145,6 +145,7 @@ impl Setup {
             book.join("original.pdf"),
             book.join("document.json"),
             book.join("meta.json"),
+            book.join("length.json"),
             book.join("images").join(picture().id.as_str()),
             self.cache.join("audio").join(BOOK).join("c1/engine/af_heart/0.wav"),
             self.library.join("exports/parts/unfinished/part-0000.wav"),
@@ -163,7 +164,7 @@ fn the_facts_count_what_goes_and_the_audiobooks_still_in_lectrice() {
     let facts = setup.removal.facts(BOOK).unwrap();
 
     let own = |name: &str| fs::metadata(setup.library.join("library").join(BOOK).join(name)).unwrap().len();
-    let book_bytes = own("original.pdf") + own("document.json") + own("meta.json") + PICTURE.len() as u64;
+    let book_bytes = own("original.pdf") + own("document.json") + own("meta.json") + own("length.json") + PICTURE.len() as u64;
     let audio = AUDIO.len() as u64;
     assert_eq!(facts, RemovalFacts { freed_bytes: book_bytes + audio, has_unfinished_export: true, export_files: 1, export_bytes: audio });
     assert_eq!(setup.removal.facts("../library").unwrap_err().primary(), ErrorName::DocumentNotFound);

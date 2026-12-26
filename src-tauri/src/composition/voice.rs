@@ -1,4 +1,5 @@
-//! Where a voice is loaded: in the voice program beside the app, one process per loaded model.
+//! Where a voice is loaded: in the voice program beside the app, one process per loaded model. The app has no speech library in it,
+//! unless it is built with the feature `voice-in-app`.
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
@@ -7,11 +8,13 @@ use lectrice_desktop_infra::BundleSpeechEngine;
 use lectrice_desktop_infra::fs_util::elapsed_ms;
 use lectrice_desktop_infra::speech::EngineLife;
 use lectrice_desktop_infra::voice::{IsolatedSpeechEngine, VoiceDeps, VoiceFacts, VoiceLauncher, VoiceLimits, VoiceProgram, VoiceTrouble};
+#[cfg(not(feature = "voice-in-app"))]
 use lectrice_desktop_voice::PROGRAM_NAME;
 use lectrice_desktop_voice::protocol::{Device, Load, ModelFile};
 use lectrice_domain::{AppError, AppResult, Cancellation, ErrorName, MemoryProbe, SpeechEngine};
+#[cfg(not(feature = "voice-in-app"))]
 use lectrice_infra::pdf::worker::WorkerProgram;
-use lectrice_infra::{KokoroSettings, KokoroSpeechEngine, KokoroVariant};
+use lectrice_infra::{KokoroVariant, kokoro_facts};
 use tracing::{info, warn};
 
 use super::platform::DesktopServices;
@@ -19,20 +22,8 @@ use super::worker_build::SameBuildVoice;
 use super::{EngineChoice, MemoryShortage};
 
 const SERVICE: &str = "voice_loader";
-const CPU_PROVIDER: &str = "cpu";
 const MIN_ENGINE_THREADS: usize = 2;
 const MAX_ENGINE_THREADS: usize = 8;
-
-/// Where the speech library works.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VoiceEngineChoice {
-    /// The program beside the app: a voice that breaks can't take the app down.
-    Program,
-    InApp,
-}
-
-/// What the app ships with. `InApp` (and no voice program in the bundles) is the build without the separate process.
-pub const VOICE_ENGINE: VoiceEngineChoice = VoiceEngineChoice::Program;
 
 /// The desktop's own engine. It has no gate of its own: the speech worker takes each job's turn at the CPU gate
 /// (`CpuGateTurns`), and the helper server takes the phones' turns, so the same engine is lent to phones as is.
@@ -104,7 +95,9 @@ impl LossSignal {
 }
 
 enum Place {
+    /// The program beside the app: a voice that breaks can't take the app down.
     Program(Arc<dyn VoiceLauncher>),
+    #[cfg(feature = "voice-in-app")]
     InApp,
 }
 
@@ -116,25 +109,26 @@ pub struct VoiceLoader {
 }
 
 impl VoiceLoader {
+    #[cfg(feature = "voice-in-app")]
+    pub fn open(memory: Arc<dyn MemoryProbe>, _desktop: &DesktopServices) -> AppResult<Self> {
+        Ok(Self { place: Place::InApp, memory, quit: Cancellation::default() })
+    }
+
     /// A missing program is logged here and is the reason of the first load that fails; the app still starts.
-    pub fn open(choice: VoiceEngineChoice, memory: Arc<dyn MemoryProbe>, desktop: &DesktopServices) -> AppResult<Self> {
-        match choice {
-            VoiceEngineChoice::InApp => Ok(Self { place: Place::InApp, memory, quit: Cancellation::default() }),
-            VoiceEngineChoice::Program => {
-                let program = WorkerProgram::beside_current_exe(PROGRAM_NAME)?;
-                if program.is_file() {
-                    info!(service = SERVICE, voice = %program.display(), "The voice runs in its own program");
-                } else {
-                    warn!(service = SERVICE, voice = %program.display(), "The voice program is missing; nothing can be read aloud");
-                }
-                let program = VoiceProgram::new(program);
-                let program = match desktop.separate_from_app(PROGRAM_NAME) {
-                    Some(on_started) => program.with_on_started(on_started),
-                    None => program,
-                };
-                Ok(Self::with_program(program, memory))
-            }
+    #[cfg(not(feature = "voice-in-app"))]
+    pub fn open(memory: Arc<dyn MemoryProbe>, desktop: &DesktopServices) -> AppResult<Self> {
+        let program = WorkerProgram::beside_current_exe(PROGRAM_NAME)?;
+        if program.is_file() {
+            info!(service = SERVICE, voice = %program.display(), "The voice runs in its own program");
+        } else {
+            warn!(service = SERVICE, voice = %program.display(), "The voice program is missing; nothing can be read aloud");
         }
+        let program = VoiceProgram::new(program);
+        let program = match desktop.separate_from_app(PROGRAM_NAME) {
+            Some(on_started) => program.with_on_started(on_started),
+            None => program,
+        };
+        Ok(Self::with_program(program, memory))
     }
 
     pub fn with_program(program: VoiceProgram, memory: Arc<dyn MemoryProbe>) -> Self {
@@ -162,6 +156,7 @@ impl VoiceLoader {
         let loss = Arc::<LossSignal>::default();
         let engine = match &self.place {
             Place::Program(launcher) => self.load_in_program(launcher.clone(), choice, loss.clone())?,
+            #[cfg(feature = "voice-in-app")]
             Place::InApp => load_in_app(choice)?,
         };
         let engine = BundleSpeechEngine::new(engine, choice.engine_id.clone());
@@ -185,9 +180,9 @@ impl VoiceLoader {
             load: Load { model_dir: model_dir.to_string(), model_file, device: Device::Cpu, threads: engine_threads() },
             facts: VoiceFacts {
                 engine_id: choice.engine_id.clone(),
-                revision: KokoroSpeechEngine::REVISION.into(),
-                sample_rate: KokoroSpeechEngine::SAMPLE_RATE,
-                voices: KokoroSpeechEngine::voice_catalog(),
+                revision: kokoro_facts::REVISION.into(),
+                sample_rate: kokoro_facts::SAMPLE_RATE,
+                voices: kokoro_facts::voices(),
             },
             has_room: Box::new(move || check_memory(room.0.as_ref(), &room.1, 0).is_ok()),
             on_lost: Box::new(move |trouble| loss.tell(failure(trouble, reason.0.as_ref(), &reason.1))),
@@ -203,10 +198,16 @@ fn failure(trouble: VoiceTrouble, memory: &dyn MemoryProbe, choice: &EngineChoic
     EngineFailure { trouble, shortage }
 }
 
+#[cfg(feature = "voice-in-app")]
 fn load_in_app(choice: &EngineChoice) -> Result<Arc<dyn SpeechEngine>, EngineFailure> {
-    let settings =
-        KokoroSettings { model_dir: choice.model_dir.clone(), variant: choice.variant, num_threads: engine_threads(), provider: CPU_PROVIDER.into() };
-    match KokoroSpeechEngine::load(&settings) {
+    const CPU_PROVIDER: &str = "cpu";
+    let settings = lectrice_infra::KokoroSettings {
+        model_dir: choice.model_dir.clone(),
+        variant: choice.variant,
+        num_threads: engine_threads(),
+        provider: CPU_PROVIDER.into(),
+    };
+    match lectrice_infra::KokoroSpeechEngine::load(&settings) {
         Ok(engine) => Ok(Arc::new(engine)),
         Err(error) => {
             warn!(service = SERVICE, engine_id = %choice.engine_id, error = %error, "The speech library didn't load the voice");

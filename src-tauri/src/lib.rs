@@ -187,7 +187,7 @@ fn setup(app: &mut App) -> Result<(), NotStarted> {
     };
     let choice = dev_choice.or_else(|| target.as_ref().map(|target| target.choice.clone()));
     let desktop = DesktopServices::start()?;
-    let voices = Arc::new(VoiceLoader::open(composition::VOICE_ENGINE, memory, &desktop)?);
+    let voices = Arc::new(VoiceLoader::open(memory, &desktop)?);
     let start = || composition::start(&folders, pdf, Arc::new(platform::ffmpeg_locator(&resource_dir)), voices, choice.as_ref());
     let core = if choice.is_some() { voice_models::marked_load(&model_folder.prefs, start) } else { start() }?;
     let origin = page_origin(app);

@@ -7,10 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The way back: the speech library works inside the app, as up to 0.3.1, and the voice program isn't used.
+voice-in-app = ["lectrice-infra/kokoro", "lectrice-infra/sherpa-static"]
+
 [dependencies]
 lectrice-domain.workspace = true
 lectrice-app.workspace = true
-lectrice-infra = { workspace = true, features = ["pdfium", "kokoro", "sherpa-static", "ffmpeg-export", "time-stretch"] }
+lectrice-infra = { workspace = true, features = ["pdfium", "ffmpeg-export", "time-stretch"] }
 lectrice-api.workspace = true
 lectrice-desktop-infra.workspace = true
 lectrice-desktop-voice.workspace = true

@@ -33,14 +33,14 @@ use lectrice_domain::{AppResult, AudioExporter, ExportId, ExportRecordStore, Mem
 use lectrice_infra::pdf::worker::{PROGRAM_NAME, WorkerBudget, WorkerProgram};
 use lectrice_infra::{
     CachedLibrary, FfmpegExporter, FsAudioCache, FsDocumentRepository, FsExportRecordStore, FsVoiceSampleCache, FsWaitingPlaces, IsolatedPdfReader,
-    KokoroSpeechEngine, KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock,
-    WavDecoder, WavEncoder,
+    KokoroVariant, PdfLimits, PdfReader, PdfiumTextSource, SentencexSplitter, Sha256ContentHasher, SonicTimeStretch, SystemClock, WavDecoder, WavEncoder,
+    kokoro_facts,
 };
 use lectrice_link::server::CpuGate;
 use tracing::{info, warn};
 
 use self::platform::DesktopServices;
-pub use self::voice::{EngineFailure, LoadedEngine, VOICE_ENGINE, VoiceEngineChoice, VoiceLoader};
+pub use self::voice::{EngineFailure, LoadedEngine, VoiceLoader};
 use self::worker_build::SameBuildWorker;
 use crate::engine_host::{EngineHost, EngineSwitchObserver, Lendable};
 use crate::export_watch::{AwakeSink, ExportChanges, ExportWatch, ExportWatchDeps, WatchedExportRecords, WindowFocus};
@@ -100,7 +100,7 @@ pub fn voice_models(model_folder: ModelFolder, engine: Arc<EngineHost>, sink: Ar
         engine,
         sink,
         settings: InstallerSettings::default(),
-        voice_count: KokoroSpeechEngine::VOICE_COUNT,
+        voice_count: kokoro_facts::VOICE_COUNT,
     })
 }
 
@@ -126,7 +126,7 @@ pub fn phone_helper(
         loader: Arc::new(InstalledBundles { store, voices: engine.storage().voices().clone() }),
         memory: platform::system_memory(),
         manifest: manifest.clone(),
-        traits: BundleEngineTraits { frontend_revision: KokoroSpeechEngine::REVISION.into(), sample_rate: KokoroSpeechEngine::SAMPLE_RATE },
+        traits: BundleEngineTraits { frontend_revision: kokoro_facts::REVISION.into(), sample_rate: kokoro_facts::SAMPLE_RATE },
         idle_unload: HELPER_ENGINE_IDLE,
     });
     let default_computer_name =
