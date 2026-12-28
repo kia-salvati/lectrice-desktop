@@ -37,6 +37,13 @@ pub fn take_opened_files(files: State<'_, Arc<OpenFiles>>) -> OpenedFiles {
     files.take()
 }
 
+/// Files were dropped on the window and the web view kept them from the page. Empty where it doesn't do that.
+#[tauri::command]
+pub async fn take_dropped_files(files: State<'_, Arc<OpenFiles>>) -> Result<OpenedFiles, CommandError> {
+    let files = files.inner().clone();
+    blocking(move || Ok(files.take_dropped())).await
+}
+
 /// Files the page has taken but won't import.
 #[tauri::command]
 pub fn drop_opened_files(files: State<'_, Arc<OpenFiles>>, tokens: Vec<String>) {

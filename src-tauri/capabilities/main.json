@@ -32,6 +32,7 @@
     "allow-model-delete",
     "allow-model-setup-dismiss",
     "allow-take-opened-files",
+    "allow-take-dropped-files",
     "allow-drop-opened-files",
     "allow-import-opened-file",
     "allow-phone-helper-status",

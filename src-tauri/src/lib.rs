@@ -232,6 +232,7 @@ fn setup(app: &mut App) -> Result<(), NotStarted> {
         })
         .and_then(|window| {
             page_recovery::watch(&window);
+            lifecycle::take_dropped_files(&window);
             look.dress(&window);
             window.show()?;
             window.set_focus()

@@ -14,6 +14,10 @@ minor version can change saved data. The cleaning of PDFs and most of the page a
 - Short forms and numbers such as “Henry VIII” or “$3.5 million” are read as people say them. The choice of which is kept after a restart and is part of a backup.
 - Restoring a backup keeps the place of the book that is heard and of the one on the screen.
 
+### Fixed
+- **Linux: PDFs dropped on the window are added.** The window said "Drop to add it to the library", and then nothing happened: since a safety fix of autumn 2025, WebKitGTK, which draws the page, gives no page the files of a
+  drop. Lectrice now takes them itself, with the same checks as files opened from the file manager. Only the Linux app changes.
+
 ## [0.3.1] - 2026-12-25
 
 Uses the core and page 0.5.1, like 0.3.0.

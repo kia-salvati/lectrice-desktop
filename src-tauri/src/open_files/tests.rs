@@ -174,6 +174,49 @@ fn a_page_that_starts_anew_gets_what_the_old_one_had_not_read() {
     assert!(read(&files, "2").is_ok());
 }
 
+#[test]
+fn dropped_files_go_to_the_page_once_and_only_when_it_asks() {
+    let root = tempfile::tempdir().unwrap();
+    let files = OpenFiles::default();
+    files.dropped(vec![file(&root, "forgotten.pdf", PDF)]);
+    files.dropped(vec![file(&root, "a.pdf", PDF), root.path().join("missing.pdf"), file(&root, "b.pdf", PDF)]);
+
+    assert_eq!(files.take(), OpenedFiles::default(), "not among those from the file manager, which are shown at once");
+    let taken = files.take_dropped().files;
+    assert_eq!(taken.iter().map(|file| file.name.as_str()).collect::<Vec<_>>(), ["a.pdf", "b.pdf"], "the last drop, in its order");
+    assert_eq!(files.take_dropped(), OpenedFiles::default());
+
+    assert_eq!(read(&files, &taken[0].token).unwrap(), b"<%PDF-1.7 not really>");
+    files.give_back(&[taken[1].token.clone()]);
+    assert_eq!(read(&files, &taken[1].token), Err(ErrorName::FileUnreadable));
+}
+
+/// The page tells about each, as it does where the web view gives it the files.
+#[test]
+fn a_dropped_folder_or_other_file_is_refused_with_a_reason() {
+    let root = tempfile::tempdir().unwrap();
+    let files = OpenFiles::default();
+    let folder = root.path().join("folder.pdf");
+    fs::create_dir(&folder).unwrap();
+    files.dropped(vec![folder, file(&root, "notes.txt", b"just text")]);
+
+    let taken = files.take_dropped().files;
+    assert_eq!(taken.iter().map(|file| read(&files, &file.token)).collect::<Vec<_>>(), [Err(ErrorName::PdfInvalid), Err(ErrorName::PdfInvalid)]);
+}
+
+#[test]
+fn a_drop_shares_the_limit_with_the_files_that_wait() {
+    let root = tempfile::tempdir().unwrap();
+    let path = file(&root, "a.pdf", PDF);
+    let files = OpenFiles::default();
+    files.accept(["a.pdf"; 3], root.path());
+    files.dropped(vec![path; MAX_FILES]);
+
+    let OpenedFiles { files: taken, left_out } = files.take_dropped();
+    assert_eq!((taken.len(), left_out), (MAX_FILES - 3, 3));
+    assert_eq!(take(&files).0.len(), 3);
+}
+
 #[cfg(unix)]
 mod unix {
     use std::ffi::OsString;

@@ -11,7 +11,7 @@ use lectrice_app::{RequestContext, UseCase};
 use lectrice_desktop_infra::library_owner::{LibraryOwner, Opened};
 use lectrice_desktop_infra::platform::notice::ActivationToken;
 use lectrice_domain::{AppError, AppResult, ErrorName};
-use tauri::{AppHandle, Emitter, Manager, Runtime, Url, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Url, WebviewWindow, Window, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tracing::{info, warn};
 
@@ -80,6 +80,14 @@ pub fn open_files<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
             warn!(service = SERVICE, error = %error, "Cannot tell the window about opened files");
         }
     });
+}
+
+/// They are kept until the page asks for them. Without it a drop adds nothing where the web view keeps the files from the page.
+pub fn take_dropped_files<R: Runtime>(window: &WebviewWindow<R>) {
+    let files = window.state::<Arc<OpenFiles>>().inner().clone();
+    if let Err(error) = platform::on_files_dropped(window, move |paths| files.dropped(paths)) {
+        warn!(service = SERVICE, error = %error, "Cannot take files dropped on the window");
+    }
 }
 
 /// On a thread of its own, so it also works while the main one loads a voice model. Ends when the app quits.

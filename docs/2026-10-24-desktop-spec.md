@@ -394,6 +394,10 @@ Tauri identifier `app.lectrice.desktop` (it names the folders, so it must not ch
 4. **Open a PDF:** the page's existing button (`<input type=file>` opens the native chooser in both web views) and
    drag and drop. The window sets `dragDropEnabled: false` so the page's own HTML drop zone gets the file (with
    Tauri's handler on, Windows never delivers HTML drop events). Same upload route as the web.
+   **Linux since WebKitGTK 2.50:** no page gets dropped files any more (cure of CVE-2025-13947, https://webkit.org/b/271957). The shell listens to
+   the same drop in GTK (`platform::on_files_dropped`) and keeps the paths; a page that is told of files and gets none asks `take_dropped_files` and
+   adds them by token, like files opened from the file manager. An older WebKitGTK gives the page the files, and then nobody asks. `dragDropEnabled`
+   stays false: Tauri's own handler would keep the whole drag from the page, also the sign "Drop to add it" (and on Windows every drop).
 5. **Media keys:** v1 adds `navigator.mediaSession` in the frontend. Whether the web views pass it to the OS
    (SMTC on Windows, MPRIS on Linux) is UNVERIFIED; D-steps test it. If not, v1.x adds the `souvlaki` crate
    (MPRIS + SMTC from Rust). Not a v1 blocker.

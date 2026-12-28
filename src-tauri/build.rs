@@ -27,6 +27,7 @@ const COMMANDS: &[&str] = &[
     "model_delete",
     "model_setup_dismiss",
     "take_opened_files",
+    "take_dropped_files",
     "drop_opened_files",
     "import_opened_file",
     "phone_helper_status",

@@ -1,8 +1,8 @@
 //! The adapter table: the only place that picks an OS's adapters.
 
 #[cfg(target_os = "linux")]
-use std::cell::Cell;
-use std::path::Path;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use std::rc::Rc;
 use std::sync::Arc;
@@ -25,6 +25,9 @@ use crate::phone_helper::HelperPlatform;
 pub const APP_ORIGIN: &str = "tauri://localhost";
 #[cfg(target_os = "windows")]
 pub const APP_ORIGIN: &str = "http://tauri.localhost";
+
+#[cfg(target_os = "linux")]
+const URI_LIST: &str = "text/uri-list";
 
 /// Linux uses the system's ffmpeg, so it doesn't look in the app's resources.
 #[cfg(target_os = "linux")]
@@ -219,5 +222,54 @@ pub fn memory_probe() -> Arc<dyn MemoryProbe> {
     Arc::new(lectrice_desktop_infra::platform::windows::memory::WindowsMemory)
 }
 
+/// `dropped` hears of every drop of files on the page, before the page does. It only listens: the page sees the drag as ever.
+///
+/// WebKitGTK gives no page the files of a drop since its cure of CVE-2025-13947 (in 2.50; https://webkit.org/b/271957): the page is told
+/// "some files", and gets none.
+#[cfg(target_os = "linux")]
+pub fn on_files_dropped<R: Runtime>(window: &WebviewWindow<R>, dropped: impl Fn(Vec<PathBuf>) + Send + 'static) -> tauri::Result<()> {
+    use gtk::prelude::{DragContextExtManual, WidgetExt};
+    window.with_webview(move |webview| {
+        let view = webview.inner();
+        // WebKit asks for the names as soon as a drag comes over the window.
+        let over = Rc::new(RefCell::new(Vec::new()));
+        view.connect_drag_data_received({
+            let over = over.clone();
+            move |_, drag, _, _, data, _, _| {
+                if data.data_type().name() == URI_LIST {
+                    let is_own = drag.drag_get_source_widget().is_some();
+                    *over.borrow_mut() = if is_own { Vec::new() } else { local_files(&data.uris()) };
+                }
+            }
+        });
+        view.connect_drag_drop(move |_, _, _, _, _| {
+            dropped(over.take());
+            false
+        });
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn local_files(addresses: &[gtk::glib::GString]) -> Vec<PathBuf> {
+    addresses.iter().filter_map(|address| gtk::glib::filename_from_uri(address).ok()).map(|(path, _)| path).collect()
+}
+
+/// WebView2 gives the page the files itself.
+#[cfg(target_os = "windows")]
+pub fn on_files_dropped<R: Runtime>(_window: &WebviewWindow<R>, _dropped: impl Fn(Vec<PathBuf>) + Send + 'static) -> tauri::Result<()> {
+    Ok(())
+}
+
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 compile_error!("Lectrice desktop builds for Linux and Windows only.");
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_names_files_as_addresses() {
+        let addresses = ["file:///home/a/Garden%20Plans.pdf", "file:///b/%C3%BC%25.pdf", "https://example.com/c.pdf", "smb://server/d.pdf", "file://e.pdf", ""];
+        assert_eq!(local_files(&addresses.map(Into::into)), ["/home/a/Garden Plans.pdf", "/b/ü%.pdf"].map(PathBuf::from));
+    }
+}

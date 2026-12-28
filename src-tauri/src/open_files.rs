@@ -1,6 +1,7 @@
-//! PDFs opened from outside: "Open with Lectrice", at the first start or while the app runs. Anyone can start the app
-//! with any arguments, so only names of existing normal files get in, each file is checked again when it is read, and
-//! the page gets a token and a name, never a path. Paths and names are never logged.
+//! PDFs opened from outside: "Open with Lectrice", at the first start or while the app runs, or dropped on the window where
+//! the web view keeps dropped files from the page. Anyone can start the app with any arguments, so only names of existing
+//! normal files get in, each file is checked again when it is read, and the page gets a token and a name, never a path.
+//! Paths and names are never logged.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -46,6 +47,13 @@ struct Opened {
     /// The name it is shown by.
     name: String,
     size_bytes: u64,
+    is_folder: bool,
+}
+
+impl Opened {
+    fn for_page(&self, token: u64) -> OpenedFile {
+        OpenedFile { token: token.to_string(), name: self.name.clone(), size_bytes: self.size_bytes }
+    }
 }
 
 #[derive(Default)]
@@ -62,6 +70,21 @@ struct State {
     /// The page has the token, and will read the file or give it back.
     with_page: BTreeMap<u64, Opened>,
     left_out: usize,
+    /// The last drop on the window, until the page asks for it.
+    dropped: Vec<PathBuf>,
+}
+
+impl State {
+    /// Takes away what there is no room for, and says how many files that were.
+    fn cut_to_room(&self, files: &mut Vec<Opened>) -> usize {
+        let room = MAX_FILES - self.waiting.len() - self.with_page.len();
+        files.split_off(files.len().min(room)).len()
+    }
+
+    fn next_token(&mut self) -> u64 {
+        self.last_token += 1;
+        self.last_token
+    }
 }
 
 impl OpenFiles {
@@ -69,14 +92,13 @@ impl OpenFiles {
     /// Answers whether the page has something to ask for. Touches the disk, maybe a slow one: not for the main thread.
     pub fn accept<A: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = A>, folder: &Path) -> bool {
         let mut given = 0;
-        let mut files: Vec<Opened> = arguments.into_iter().inspect(|_| given += 1).filter_map(|argument| checked(argument.as_ref(), folder)).collect();
+        let mut files: Vec<Opened> =
+            arguments.into_iter().inspect(|_| given += 1).filter_map(|argument| checked(argument.as_ref(), folder)).filter(|file| !file.is_folder).collect();
         let mut state = self.lock();
-        let room = MAX_FILES - state.waiting.len() - state.with_page.len();
-        let left_out = files.split_off(files.len().min(room)).len();
+        let left_out = state.cut_to_room(&mut files);
         let accepted = files.len();
         for file in files {
-            state.last_token += 1;
-            let token = state.last_token;
+            let token = state.next_token();
             state.waiting.insert(token, file);
         }
         state.left_out += left_out;
@@ -90,9 +112,29 @@ impl OpenFiles {
     pub fn take(&self) -> OpenedFiles {
         let mut state = self.lock();
         let taken = std::mem::take(&mut state.waiting);
-        let files = taken.iter().map(|(token, file)| OpenedFile { token: token.to_string(), name: file.name.clone(), size_bytes: file.size_bytes }).collect();
+        let files = taken.iter().map(|(token, file)| file.for_page(*token)).collect();
         state.with_page.extend(taken);
         OpenedFiles { files, left_out: std::mem::take(&mut state.left_out) }
+    }
+
+    /// Dropped on the window. Whether they are wanted, only the page knows. A later drop takes the place of an earlier one.
+    pub fn dropped(&self, paths: Vec<PathBuf>) {
+        self.lock().dropped = paths;
+    }
+
+    /// The last drop, once. A folder gets in, too: the page tells why it isn't added, as it does where it gets the files itself.
+    /// Touches the disk.
+    pub fn take_dropped(&self) -> OpenedFiles {
+        let paths = std::mem::take(&mut self.lock().dropped);
+        let given = paths.len();
+        let mut files: Vec<Opened> = paths.iter().filter_map(|path| checked(path.as_os_str(), Path::new(""))).collect();
+        let mut state = self.lock();
+        let left_out = state.cut_to_room(&mut files);
+        let with_tokens: Vec<(u64, Opened)> = files.into_iter().map(|file| (state.next_token(), file)).collect();
+        let files = with_tokens.iter().map(|(token, file)| file.for_page(*token)).collect::<Vec<_>>();
+        state.with_page.extend(with_tokens);
+        info!(service = SERVICE, given, accepted = files.len(), left_out, "Files dropped on the window");
+        OpenedFiles { files, left_out }
     }
 
     /// The page won't read these: over its own limit, or cancelled.
@@ -114,7 +156,10 @@ impl OpenFiles {
     /// The token is used up, also by a failure.
     pub fn read(&self, token: &str, max_bytes: u64, head: impl FnOnce(&str) -> Vec<u8>, tail: &[u8]) -> AppResult<Vec<u8>> {
         let opened = token.parse().ok().and_then(|token: u64| self.lock().with_page.remove(&token));
-        let Opened { path, name, .. } = opened.ok_or_else(|| unreadable("no file waits under this token"))?;
+        let Opened { path, name, is_folder, .. } = opened.ok_or_else(|| unreadable("no file waits under this token"))?;
+        if is_folder {
+            return Err(AppError::new(ErrorName::PdfInvalid).with_detail("it is a folder"));
+        }
         let file = open_without_waiting(&path).map_err(|error| unreadable("it can't be opened").with_source(error))?;
         read_pdf(file, max_bytes, head(&name), tail)
     }
@@ -124,7 +169,7 @@ impl OpenFiles {
     }
 }
 
-/// With its real path, if `argument` names an existing normal file. Links are followed.
+/// With its real path, if `argument` names an existing normal file or folder. Links are followed.
 fn checked(argument: &OsStr, folder: &Path) -> Option<Opened> {
     if argument.is_empty() || argument.as_encoded_bytes()[0] == OPTION_PREFIX {
         return None;
@@ -135,8 +180,8 @@ fn checked(argument: &OsStr, folder: &Path) -> Option<Opened> {
     }
     // A link can lead anywhere, so the real path is looked at, too.
     let path = named.canonicalize().ok().filter(|path| may_name_a_file(path))?;
-    let metadata = path.metadata().ok().filter(|metadata| metadata.is_file())?;
-    Some(Opened { path, name: shown_name(&named), size_bytes: metadata.len() })
+    let metadata = path.metadata().ok().filter(|metadata| metadata.is_file() || metadata.is_dir())?;
+    Some(Opened { path, name: shown_name(&named), size_bytes: metadata.len(), is_folder: metadata.is_dir() })
 }
 
 /// The name as the person saw it, fit for one line of the page and for an upload's header.
