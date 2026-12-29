@@ -419,7 +419,10 @@ fn quitting_ends_the_program_in_the_middle_of_a_sentence() {
     assert!(quitting.join().unwrap().elapsed() < Duration::from_secs(2));
     assert_eq!((setup.starts(), setup.running(), setup.lost()), (1, 0, vec![]), "no second try, and nothing to tell");
     assert_eq!(speak(&engine, TEXT), NO_VOICE);
-    assert_eq!(setup.starts(), 1);
+    assert!(setup.load().is_err());
+    // A program is started on a thread of its own.
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(setup.starts(), 1, "none is started while the app quits");
 }
 
 #[test]

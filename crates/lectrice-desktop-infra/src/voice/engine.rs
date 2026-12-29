@@ -174,6 +174,10 @@ fn lose(state: &mut State, trouble: VoiceTrouble) -> Refusal {
 fn load_voice(deps: &VoiceDeps, has_room: bool) -> Result<RunningVoice, NotLoaded> {
     let mut last = VoiceTrouble::Unknown;
     for attempt in 1..=LOAD_TRIES {
+        // The wait for the program would end at once, but the program would be started all the same.
+        if deps.quit.is_cancelled() {
+            return Err(NotLoaded::Quit);
+        }
         let is_checked = has_room && attempt == 1;
         if !is_checked && !(deps.has_room)() {
             warn!(service = SERVICE, engine_id = %deps.facts.engine_id, attempt, "Not enough memory for the voice program");
