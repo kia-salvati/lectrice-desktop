@@ -8,6 +8,9 @@ on:
       published:
         description: Try the published installer of this version instead of building one (say 0.3.1)
         default: ''
+      built_by:
+        description: Try the installer that this earlier run built (its run id), to test a changed trial. Never for a release
+        default: ''
   push:
     tags: ['v*']
 
@@ -31,7 +34,7 @@ defaults:
 jobs:
   ffmpeg:
     name: FFmpeg
-    if: inputs.published == ''
+    if: inputs.published == '' && inputs.built_by == ''
     runs-on: ubuntu-24.04
     container: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
     timeout-minutes: 30
@@ -92,9 +95,13 @@ jobs:
   try:
     name: Try on ${{ matrix.system }} (${{ matrix.trial }})
     needs: build
-    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.published != '')) }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && (inputs.published != '' || inputs.built_by != ''))) }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 70
+    permissions:
+      contents: read
+      # For the files of an earlier run.
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +119,8 @@ jobs:
         with:
           name: ${{ env.ARTIFACT }}
           path: release
+          run-id: ${{ inputs.built_by || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Fetch the published installers and a voice
         env:
           PUBLISHED: ${{ inputs.published }}

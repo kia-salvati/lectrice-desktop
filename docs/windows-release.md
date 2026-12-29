@@ -2,6 +2,7 @@
 
 `.github/workflows/windows-release.yml` builds the installer on a GitHub Windows machine with Microsoft's compiler and tries it on Windows Server 2022 and 2025. It runs on every version tag, and by hand
 under Actions → "Windows release files" → "Run workflow". It publishes nothing. With a version in the field "published" it builds nothing and tries that published installer instead.
+With a run id in "built_by" it tries the installer that this earlier run built: a changed trial needs no new build. The files for a release come only from a run that built them itself.
 
 `scripts/build-windows.sh` still makes the installer on Linux, as every version up to 0.3.1 was made.
 
@@ -60,6 +61,8 @@ At the end stands one line for each trial: "GOOD", "FAULT OF LECTRICE", or "NOT 
 to hear that; if it doesn't, nothing after it is worth anything. A voice that is made too slowly on the machine is "NOT MEASURED", too.
 
 With 0.3.1 in the field "published" the trials run, too, except for the page's end. That shows whether the script itself works before there is a new version.
+
+The voice makes speech ahead for a minute after a book was opened, then only while somebody listens. So the script presses Play after 25 sentences.
 
 ## What is checked when it is fetched
 | What | How |
