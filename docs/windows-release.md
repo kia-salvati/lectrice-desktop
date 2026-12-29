@@ -53,7 +53,7 @@ with a pretended keyboard, loudspeaker and log, and its way into the page, and b
 | Trial | What has to hold |
 |---|---|
 | speed | 200 changes with F and S, half of them single presses, half 4 to 8 presses within a moment, always the same ones. Quiet for more than 4 s is a fault; then the result says what the page thought, and whether Pause and Play brought the voice back |
-| page's end | The process that draws the page is ended while it reads. The reading goes on without Play, at the same sentence. The app loads an ended page again only on Linux; WebView2 shows a page of its own with a button. The trial does what the button does, and says so |
+| page's end | The process that draws the page is ended while it reads. The reading goes on without Play, at the same sentence. The app loads an ended page again only on Linux; WebView2 shows "This page is having a problem" with the button "Refresh". The trial presses Enter on it, and says so |
 | pauses | Measured only: how long it is quiet after a sentence and after a paragraph |
 | permission | Measured only: how often the web view asked with `OPTIONS` before a sound, and what each question cost |
 

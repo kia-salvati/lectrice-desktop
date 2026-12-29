@@ -30,7 +30,7 @@ public static class Keyboard {
   [StructLayout(LayoutKind.Explicit, Size = 40)] struct Input { [FieldOffset(0)] public uint Type; [FieldOffset(8)] public KeyInput Key; }
   const uint TypeKeyboard = 1, KeyUp = 2;
   const ushort Alt = 0x12;
-  public const ushort Space = 0x20, F = 0x46, S = 0x53;
+  public const ushort Enter = 0x0D, Space = 0x20, F = 0x46, S = 0x53;
   [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

@@ -4,7 +4,7 @@
 #   permission    how often the web view asks with OPTIONS before it fetches a sound, and what that costs (measured only),
 #   speed         200 single and quick changes of the speed: the voice has to go on,
 #   page's end    the process that draws the page is ended: the reading has to go on without Play. WebView2 may show a page of its own
-#                 first, with a button to load ours again; the trial does what the button does, and says so.
+#                 first, with a button to load ours again; the trial presses it, and says so.
 # A red line says whose fault it is: "FAULT OF LECTRICE" was measured and is wrong; "NOT MEASURED" means that the script or the machine
 # didn't get so far, and says nothing about Lectrice. Before the trials the script pauses the reading once, to prove that it notices silence.
 # It installs Lectrice, so it runs only on a machine where Lectrice has never been.
@@ -181,15 +181,16 @@ function Test-PageEnd([int] $Port) {
   $how = 'by itself'
   $back = Wait-VoiceBack $watch $BackByItselfSeconds
   if ($null -eq $back) {
-    # Windows shows a page of its own then, with a button that loads Lectrice's again. This does the same through the debugging port.
-    $how = "after Windows' own page was loaded again (not by itself)"
-    # In brackets, or the whole list comes as one thing.
-    $target = (Invoke-RestMethod "http://127.0.0.1:$Port/json/list" -TimeoutSec 5) | Where-Object type -eq 'page' | Select-Object -First 1
-    if (-not $target) { throw 'the web view shows no page that could be loaded again' }
-    $null = [Page]::new($target.webSocketDebuggerUrl).Ask('Page.reload', @{})
+    # WebView2 shows "This page is having a problem" then, with the button "Refresh" in focus. Its debugging port may name no page meanwhile.
+    $how = 'after Enter on "Refresh" in the page that WebView2 shows (not by itself)'
+    if (-not [Keyboard]::BringToFront($app.MainWindowHandle)) { throw 'another window took the keys' }
+    $null = [Keyboard]::Press([Keyboard]::Enter)
     $watch.Restart()
     $back = Wait-VoiceBack $watch $BackAfterReloadSeconds
   }
+  # A page that is loaded asks for this first.
+  $isLoaded = [bool] (Read-LogEvents | Where-Object { $_.message -eq 'finished processing request' -and $_.span.path -eq '/api/health' -and $_.timestamp -gt $endedAt })
+  if (-not $isLoaded) { throw "Lectrice's page was not loaded again, $how" }
   if ($null -eq $back) { throw [LectriceFault]::new("the reading didn't go on within $BackAfterReloadSeconds s $how, sentence $before") }
   if ((Connect-Page $Port).Evaluate('typeof globalThis.lectriceProbe') -ne 'undefined') { throw 'the page is still the one from before, so nothing was proven' }
   $after = Read-SoundRequests | Where-Object { $_.Method -eq 'GET' -and $_.At -gt $endedAt } | Select-Object -First 1 -ExpandProperty Sentence
