@@ -26,16 +26,6 @@ $programFolder = Split-Path $Program
 $work = Join-Path ([IO.Path]::GetTempPath()) "lectrice-voice-test-$PID"
 New-Item -ItemType Directory $work | Out-Null
 
-# Enough to say for some minutes. No two lines are alike, or they would look like the headers of pages.
-function New-Story {
-  $who = 'keeper', 'captain', 'baker', 'teacher', 'painter', 'doctor', 'farmer', 'postman', 'gardener', 'sailor', 'clockmaker', 'cook'
-  $did = 'painted', 'carried', 'counted', 'forgot', 'repaired', 'borrowed', 'cleaned', 'measured', 'described', 'returned'
-  $what = 'wooden boat', 'copper lamp', 'old map', 'heavy rope', 'small window', 'silver bell', 'long ladder', 'broken clock', 'green door', 'empty basket'
-  for ($line = 0; $line -lt $who.Count * $did.Count; $line++) {
-    "The $($who[$line % $who.Count]) $($did[[Math]::Floor($line / $who.Count)]) the $($what[($line * 7 + 3) % $what.Count]) before the rain reached the harbour."
-  }
-}
-
 # One sentence that takes the voice much longer than the window may take to close.
 function New-LongSentence {
   $places = 'harbour', 'market', 'station', 'library', 'garden', 'mill', 'bridge', 'lighthouse', 'school', 'bakery', 'churchyard', 'valley', 'forest', 'river', 'island', 'castle'
@@ -113,7 +103,7 @@ $app = $null
 $meter = $null
 try {
   $port = Find-FreePort
-  $story = @(New-Story)
+  $story = @(New-Story 120)
   $app = Open-Book 'story' $story $port
   Wait-Voice $story[0]
   $null = Wait-Until ($ClipsBeforeKill * 20) 'the voice makes no sentences' { (Get-ClipCount) -ge $ClipsBeforeKill }

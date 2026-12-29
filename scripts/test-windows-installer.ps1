@@ -182,7 +182,7 @@ if (Test-HasVoiceProgram $Version) {
   $file = [IO.File]::OpenWrite($model.FullName)
   $file.SetLength($model.Length / 2)
   $file.Dispose()
-  Assert-VoiceFault 'Half of the voice file is missing' 'trouble=VoiceFiles'
+  Assert-VoiceFault 'Half of the voice file is missing' '"trouble":"VoiceFiles"'
   Move-Item "$($model.FullName).whole" $model.FullName -Force
 }
 Read-Aloud

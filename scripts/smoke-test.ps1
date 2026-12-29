@@ -86,7 +86,7 @@ try {
   } else { Write-Host 'Level 3 left out: no loudspeaker' }
 
   $memory = Get-Process lectrice, lectrice-voice -ErrorAction Ignore | ForEach-Object { '{0} {1:n0} MB' -f $_.Name, ($_.WorkingSet64 / 1MB) }
-  $asked = ([regex]::Matches("$(Read-Log)", 'method=OPTIONS path=\S+/audio')).Count
+  $asked = @(Read-SoundRequests | Where-Object Method -eq 'OPTIONS').Count
   Write-Host "Memory while reading: $($memory -join ', '). Sounds the web view asked for permission first: $asked"
 
   $closed = Close-Lectrice
