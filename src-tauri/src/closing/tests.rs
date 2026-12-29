@@ -1,6 +1,5 @@
 //! The whole end of the app without its window: the real core, voice program, helper and link; the phone is `lectrice_link::client`.
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use lectrice_app::{RequestContext, UseCase};
@@ -85,7 +84,7 @@ fn closing_doesnt_wait_for_a_phones_sentence_and_loses_nothing() {
     let voices = voice_programs(&root);
     assert_eq!(voices.len(), 1, "nothing was tried again");
     #[cfg(target_os = "linux")]
-    assert!(!Path::new("/proc").join(&voices[0]).exists());
+    assert!(!std::path::Path::new("/proc").join(&voices[0]).exists());
     let left = FsExportRecordStore::new(&library).load_all().unwrap().remove(0).export;
     assert_eq!((left.status, left.paused_by, left.error), (ExportStatus::Paused, Some(PauseReason::System), None));
     assert_eq!(FsDocumentRepository::new(&library).list_removed().unwrap(), [], "the removed book is deleted, not left for the next start");

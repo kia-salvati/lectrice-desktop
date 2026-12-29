@@ -1,7 +1,7 @@
 //! The real program from outside: its command line, what it does with noise, and what it does to itself.
 
-use std::io::{Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_lectrice-voice");
 
@@ -61,20 +61,22 @@ fn a_folder_without_a_voice_is_answered_and_ends_it() {
     assert_eq!(code, Some(0));
 }
 
-fn end(mut child: Child) {
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
 #[cfg(target_os = "linux")]
 mod linux {
     use std::fs;
+    use std::io::Read;
     use std::path::Path;
+    use std::process::Child;
     use std::time::{Duration, Instant};
 
     use super::*;
 
     const SOON: Duration = Duration::from_secs(5);
+
+    fn end(mut child: Child) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
 
     fn wait_until(what: &str, done: impl Fn() -> bool) {
         let end = Instant::now() + SOON;

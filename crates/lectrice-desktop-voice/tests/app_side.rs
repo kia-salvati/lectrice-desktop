@@ -2,7 +2,7 @@
 //! cases is in the engine's own tests.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -115,6 +115,6 @@ fn a_program_that_is_killed_from_outside_is_replaced_and_none_is_left() {
     assert_eq!(speak(&engine), Ok(TEXT.len()));
 
     drop(engine);
-    let left: Vec<String> = stage.starts().into_iter().filter(|id| Path::new("/proc").join(id).exists()).collect();
+    let left: Vec<String> = stage.starts().into_iter().filter(|id| std::path::Path::new("/proc").join(id).exists()).collect();
     assert_eq!((stage.starts().len(), left), (2, vec![]));
 }
