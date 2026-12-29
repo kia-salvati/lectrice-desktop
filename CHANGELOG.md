@@ -8,18 +8,33 @@ minor version can change saved data. The cleaning of PDFs and most of the page a
 
 Uses the core and page 0.6.0.
 
+### Added
+- **The voice goes on wherever you go:** in the library, in the settings, and while you look at another book. A small player shows what is read, and its name leads back. "Listen to …" or a press on a sentence changes over to
+  the book you look at. A PDF from the file manager is shown at once, and the reading goes on.
+- **Natural pauses** after a sentence, a paragraph and a title, also in audiobooks. Short sounds as before; Natural, the start value, makes a book about 10 to 14 % longer, Long 18 to 24 %. "Hear it" lets you hear the choice.
+- **"Aa": how the page looks.** Three ready pages, the text size in percent, seven papers, and letters, lines, spacing and width one by one. Two kinds of letters are new: Atkinson Hyperlegible and OpenDyslexic. "Quiet the other
+  paragraphs" makes all but the one that is read paler.
+- **"Words from Lectrice":** short forms and numbers such as “Henry VIII” or “$3.5 million” are read as people say them. Settings → Words shows the list, and each entry can be switched off.
+- **Find a book** in the library by its name or file name. Every book says how much of it is left, or that it is finished.
+- The sleep timer goes on into the next book, Space plays and pauses on every screen that shows the player, and the system's media controls show the chapter.
+
 ### Changed
 - **The voice has a program of its own.** When a voice file is damaged, memory runs out or the speech library breaks, Lectrice stays open and your place is kept. The voice is started again and reads the
   same sentence; only when that fails again and again does the reading stop with a reason and "Try again".
+- A sentence that can't be read is tried once more and then left out, with a message; the third in a row stops the reading or pauses the export. A finished audiobook says how many are missing.
 - An export keeps its finished parts when the voice fails. When it loses the voice twice at the same place, it waits for you.
 - **When the system ends the part that draws the page, the reading goes on by itself** after about two seconds, with the same sentence. That can happen on a very busy Linux computer; until now the page came back silent and waited for Play. What was paused stays paused.
 - Closing Lectrice doesn't wait for the end of a sentence any more, also not of one that it makes for your phone. Turning off the help for phones doesn't wait for it either. The phone goes on with its own voice.
-- Short forms and numbers such as “Henry VIII” or “$3.5 million” are read as people say them. The choice of which is kept after a restart and is part of a backup.
-- Restoring a backup keeps the place of the book that is heard and of the one on the screen.
+- A backup holds how the page looks, the pauses and the words, too. Restoring one keeps the place of the book that is heard and of the one on the screen.
 
 ### Fixed
 - **Linux: PDFs dropped on the window are added.** The window said "Drop to add it to the library", and then nothing happened: since a safety fix of autumn 2025, WebKitGTK, which draws the page, gives no page the files of a
   drop. Lectrice now takes them itself, with the same checks as files opened from the file manager, wherever in the window you let go of them. Only the Linux app changes.
+- **The voice fell silent for a second or two while a very long book was opened,** or got other letters or another width (Linux).
+- "Preparing audio…" stayed for a long time after many quick jumps.
+- With large letters or in a low window, the sentence that is read could be missing from the screen (Windows).
+- A note is kept when the part that draws the page ends while it is written or saved.
+- **Help for a phone:** no sentence is made twice for it, a fast computer no longer stops after 240 sentences, and a very long sentence of a phone keeps nobody at the computer waiting.
 - A phone that lost the Wi-Fi for a moment and came back could be shown as not connected while the computer helped it, and the computer could fall asleep meanwhile.
 
 ## [0.3.1] - 2026-12-25
