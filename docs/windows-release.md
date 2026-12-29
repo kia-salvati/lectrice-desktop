@@ -18,10 +18,11 @@ With a run id in "built_by" it tries the installer that this earlier run built: 
    - opens an invented PDF and listens (below), closes the window, and looks that no process stays,
    - uninstalls: program, Start menu and "Open with" are gone, and every file of the library, the settings and the voice is unchanged,
    - installs the newest published version that is older, reads with it, installs the new one over it, compares every file again, and reads again,
-   - ends the voice program and the app while a book is read (below), and installs over the running app: the voice program has to be the new one afterwards,
+   - ends the voice program and the app while a book is read (below),
+   - installs over the app while it reads, five times, and uninstalls it while it reads, five times: the voice program has to be the new one, or gone, and the books and voices are unchanged,
+   - installs while another program holds the voice program's file: the installer has to end with an error and change nothing,
    - breaks the app in six ways (a silent clip, no `pdfium.dll`, no PDF worker, no voice program, one of another build, half a voice file). The test has to notice each. With a broken voice the app has to stay
-     open, and its log has to name the reason,
-   - uninstalls while the app runs.
+     open, and its log has to name the reason.
 
 ## How it listens
 `scripts/smoke-test.ps1` presses the space bar 5 s after the book was opened and passes when all three hold:
@@ -33,7 +34,8 @@ It also looks that the voice runs in its own program and that its command line s
 a sound (`OPTIONS`).
 
 Measured on 2026-12-25 in five runs, with the published 0.3.1 and with own builds: the voice came to the loudspeaker 221 to 315 ms after the key. The very first Play on a new machine can take longer:
-837 to 911 ms on Server 2025 every time, 658 ms once on Server 2022. The page's sound itself starts later there; why isn't known. That is close to the limit of 1 s, so a run can be red by chance.
+837 to 911 ms on Server 2025 every time, 658 ms once on Server 2022. The page's sound itself starts later there; why isn't known. So the very first Play
+of the trial may take 2 s; every later one has the limit of 1 s.
 
 GitHub's machines have no sound device. A remote desktop session has one that belongs to Windows, so the machine connects to itself with FreeRDP (from MSYS2, signed packages) and the test runs in that
 session (`scripts/run-in-remote-session.ps1`). No driver of somebody else is needed: VB-CABLE has terms that somebody must accept, and the free Virtual Audio Driver isn't signed by Microsoft.
@@ -45,6 +47,11 @@ session (`scripts/run-in-remote-session.ps1`). No driver of somebody else is nee
 - It closes the window in the middle of a very long sentence. That may take 5 s.
 
 These trials run for versions from 0.4.0 on; the versions before had the voice in the app.
+
+## Why the installer ends more than the app
+Tauri's installer ends `lectrice.exe` and goes on at once. The voice program ends by itself about 0.2 s later, the PDF worker and FFmpeg when their work is done. Until then Windows lets nobody write or delete their files, and
+the installer says nothing about it: once, on Server 2025, `lectrice-voice.exe` stayed behind after uninstalling. So `src-tauri/windows/installer-hooks.nsh` ends these three before both, by their whole path in the install folder, and
+waits up to 5 s for the files. When one still can't be written, the installer stops with a message (exit code 2 with `/S`) before it has changed anything.
 
 ## When it reads for longer
 `scripts/test-windows-reading.ps1` runs on a machine of its own beside the trial above, and listens at Windows' mixer while a book of 360 sentences is read. **It hasn't run on Windows yet:** its parts ran on Linux

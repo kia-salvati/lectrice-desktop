@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Tries a Windows installer the way a user meets it, without questions: install, read a PDF aloud (scripts/smoke-test.ps1), uninstall, and
 # the library stays. Then an older release, and the new installer over it. Then the voice program is ended while it reads
-# (scripts/test-windows-voice.ps1), and the installer and the uninstaller come while the app runs. It also breaks the installed app in
+# (scripts/test-windows-voice.ps1), and the installer and the uninstaller come several times while the app reads. It also breaks the installed app in
 # several ways, and the smoke test has to notice each. It installs into the user's own folders, so it runs only on a machine where
 # Lectrice has never been.
 # Usage: scripts/test-windows-installer.ps1 <setup.exe> <version> <folder of scripts/fetch-voice.sh> <older setup.exe> <its version> [-Loudspeaker]
@@ -19,6 +19,11 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/windows-app.ps1"
 # From this version on the voice has a program of its own.
 $VoiceProgramSince = [version] '0.4.0'
+# The very first Play on a new machine takes longer than any later one: up to 965 ms on GitHub's.
+$FirstVoiceWithinMs = 2000
+# Whether a program that ends is still in the way depends on the moment, so these are tried several times while a book is read.
+$TimesWhileReading = 5
+$StoryLines = 120
 $programFolder = Join-Path $env:LOCALAPPDATA 'Lectrice'
 $appFile = Join-Path $programFolder 'lectrice.exe'
 $voiceFile = Join-Path $programFolder 'lectrice-voice.exe'
@@ -90,10 +95,10 @@ function Assert-Kept([string[]] $Before, [string] $By) {
   Write-Host "OK: $By kept all $($Before.Count) files of library, settings and voice"
 }
 
-function Start-SmokeTest([switch] $KeepClips) {
-  & "$PSScriptRoot/smoke-test.ps1" $appFile -Loudspeaker:$Loudspeaker -KeepClips:$KeepClips -VoiceInApp:(-not (Test-HasVoiceProgram $installed))
+function Start-SmokeTest([switch] $KeepClips, [int] $VoiceWithinMs = 1000) {
+  & "$PSScriptRoot/smoke-test.ps1" $appFile -Loudspeaker:$Loudspeaker -KeepClips:$KeepClips -VoiceInApp:(-not (Test-HasVoiceProgram $installed)) -VoiceWithinMs $VoiceWithinMs
 }
-function Read-Aloud { Start-SmokeTest; Assert ($LASTEXITCODE -eq 0) 'the smoke test failed' }
+function Read-Aloud([int] $VoiceWithinMs = 1000) { Start-SmokeTest -VoiceWithinMs $VoiceWithinMs; Assert ($LASTEXITCODE -eq 0) 'the smoke test failed' }
 function Assert-Noticed([string] $Fault, [string] $Expected, [switch] $KeepClips) {
   Write-Host "-- $Fault, so the next test has to fail"
   $output = Start-SmokeTest -KeepClips:$KeepClips 6>&1 | Out-String
@@ -102,11 +107,17 @@ function Assert-Noticed([string] $Fault, [string] $Expected, [switch] $KeepClips
   Write-Host "OK: noticed"
 }
 
-# Lectrice with its voice loaded, for what comes while it runs. Its library has a book from before.
-function Start-Running {
-  Remove-Item (Join-Path $data 'logs') -Recurse -Force -ErrorAction Ignore
-  $script:app = Start-Process $appFile -PassThru
+# Lectrice while it reads a long book aloud and makes speech ahead, stopped at another moment each time.
+function Start-ReadingAloud {
+  Clear-Traces
+  $port = Find-FreePort
+  $script:app = Start-Lectrice $appFile $story $port
   $null = Wait-Until $VoiceLoadSeconds "the voice program wasn't ready after $VoiceLoadSeconds s" { Test-Logged $VoiceReady }
+  $null = Wait-Until $ClipWaitSeconds "the voice made nothing after $ClipWaitSeconds s" { @(Find-Clips).Count -ge 2 }
+  $page = Connect-Page $port
+  Watch-Sound $page
+  $null = Start-Reading $page
+  Start-Sleep -Milliseconds (Get-Random -Maximum 1500)
   Assert (@(Get-VoiceProcesses).Count -eq 1) 'no voice program runs'
 }
 
@@ -125,7 +136,7 @@ Step "$Version on a machine without Lectrice"
 Install $Setup $Version
 New-Item -ItemType Directory $data | Out-Null
 Copy-Item $Voice (Join-Path $data 'models') -Recurse
-Read-Aloud
+Read-Aloud $FirstVoiceWithinMs
 $before = @(Get-Belongings)
 Uninstall
 Assert-Kept $before 'the uninstaller'
@@ -148,14 +159,43 @@ if (Test-HasVoiceProgram $Version) {
   & "$PSScriptRoot/test-windows-voice.ps1" $appFile -Loudspeaker:$Loudspeaker
   Assert ($LASTEXITCODE -eq 0) 'the test of the voice program failed'
 
-  Step "$Version over the running $Version"
+  # Where a reader is in a book changes while it is read; the books and the voice files never do.
+  function Get-Kept { @(Get-Belongings | Where-Object { $_ -match '\\(library\\.*\.pdf|models\\.*)$' }) }
+  $story = Join-Path ([IO.Path]::GetTempPath()) "lectrice-installer-test-$PID.pdf"
+  Write-Pdf $story @(New-Story $StoryLines)
+
   $original = (Get-FileHash $voiceFile).Hash
-  # One byte more changes nothing in what the program does, and shows whether the installer really wrote its own.
-  Add-Content $voiceFile ([byte[]] @(0)) -AsByteStream
-  Start-Running
-  Install $Setup $Version
-  Assert ((Get-FileHash $voiceFile).Hash -eq $original) "the installer didn't replace lectrice-voice.exe"
-  Assert (-not (Wait-Leftovers)) 'the Lectrice from before the update still runs'
+  for ($time = 1; $time -le $TimesWhileReading; $time++) {
+    Step "$Version over $Version while it reads, time $time of $TimesWhileReading"
+    # One byte more changes nothing in what the program does, and shows whether the installer really wrote its own.
+    Add-Content $voiceFile ([byte[]] @(0)) -AsByteStream
+    Start-ReadingAloud
+    $before = @(Get-Kept)
+    Install $Setup $Version
+    Assert ((Get-FileHash $voiceFile).Hash -eq $original) "the installer didn't replace lectrice-voice.exe"
+    Assert (-not (Wait-Leftovers)) 'the Lectrice from before the update still runs'
+    Assert (-not (Compare-Object $before @(Get-Kept))) "the installer changed the user's books or voice"
+  }
+
+  for ($time = 1; $time -le $TimesWhileReading; $time++) {
+    Step "Uninstalled while it reads, time $time of $TimesWhileReading"
+    Start-ReadingAloud
+    $before = @(Get-Kept)
+    Uninstall
+    Assert (-not (Wait-Leftovers)) 'Lectrice still runs after it was uninstalled'
+    Assert (-not (Compare-Object $before @(Get-Kept))) "the uninstaller changed the user's books or voice"
+    Write-Host 'OK: nothing of the program stayed, and the books and the voice did'
+    Install $Setup $Version
+  }
+
+  Step 'The voice program is held by another program'
+  $programs = @(Get-ChildItem $programFolder -Recurse -File | Get-FileHash | ForEach-Object Hash)
+  $held = [IO.File]::Open($voiceFile, 'Open', 'Read', 'Read')
+  try { $run = Start-Process $Setup -ArgumentList '/S' -PassThru -Wait } finally { $held.Dispose() }
+  Assert ($run.ExitCode -ne 0) 'the installer ended as if all were well, and could not write the voice program'
+  Assert (-not (Compare-Object $programs @(Get-ChildItem $programFolder -Recurse -File | Get-FileHash | ForEach-Object Hash))) 'the installer gave up, but only after it had changed the program'
+  Write-Host "OK: the installer said so (code $($run.ExitCode)) and changed nothing"
+  Remove-Item $story
 }
 Read-Aloud
 
@@ -192,11 +232,6 @@ if (Test-HasVoiceProgram $Version) {
   Move-Item "$($model.FullName).whole" $model.FullName -Force
 }
 Read-Aloud
-
-if (Test-HasVoiceProgram $Version) {
-  Step 'Uninstalled while it runs'
-  Start-Running
-}
 
 Uninstall
 Remove-Item $data -Recurse -Force

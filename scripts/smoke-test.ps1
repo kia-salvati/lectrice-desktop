@@ -8,7 +8,7 @@
 # Lectrice has to be installed with its voice (scripts/test-windows-installer.ps1 does that). It uses the user's own library, so it runs
 # only where none of value is.
 # With LECTRICE_EVIDENCE set to a folder, a failure leaves the log, the list of processes and a picture of the screen there.
-# Usage: scripts/smoke-test.ps1 <lectrice.exe> [-Loudspeaker] [-KeepClips] [-VoiceInApp]
+# Usage: scripts/smoke-test.ps1 <lectrice.exe> [-Loudspeaker] [-KeepClips] [-VoiceInApp] [-VoiceWithinMs <n>]
 param(
   [Parameter(Mandatory)] [string] $Program,
   # Level 3 has to pass. Without it, level 3 is left out.
@@ -16,13 +16,14 @@ param(
   # Clips of an earlier start stay. Usually they go first, so that this start has to make its own.
   [switch] $KeepClips,
   # A version before 0.4.0: its voice has no program of its own.
-  [switch] $VoiceInApp
+  [switch] $VoiceInApp,
+  # From Play to the sound, for the page and for the loudspeaker.
+  [int] $VoiceWithinMs = 1000
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $WaitBeforePlaySeconds = 5
-$VoiceWithinMs = 1000
 $WorkerInUse = 'PDFs are read in the worker program'
 $ExporterReady = 'Audio exporter ready'
 $Sentence = 'The lighthouse keeper counted eleven boats before the evening rain.'
