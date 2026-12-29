@@ -20,9 +20,10 @@ $ErrorActionPreference = 'Stop'
 # About 25 minutes at 1x. A paragraph has so many sentences.
 $StoryLines = 360
 $ParagraphLines = 5
-# The voice must stay ahead of the reading, or "Preparing audio" would look like a stop. It makes 10 minutes ahead at most.
-$ClipsBeforePlay = 100
-$PrepareMinutes = 12
+# The voice must stay ahead of the reading, or "Preparing audio" would look like a stop. A minute after a book was opened the core makes nothing
+# more ahead until somebody listens: 43 sentences on GitHub's machine.
+$ClipsBeforePlay = 25
+$PrepareSeconds = 90
 $PauseListenSeconds = 90
 $ControlPauseSeconds = 5
 # Quieter for so long, while nobody paused, is a stop. The longest wanted pause is 1.1 s.
@@ -217,7 +218,7 @@ try {
     Write-Pdf $pdf @(for ($line = 0; $line -lt $story.Count; $line++) { $story[$line]; if (($line + 1) % $ParagraphLines -eq 0) { '' } })
     $script:app = Start-Lectrice (Join-Path $programFolder 'lectrice.exe') $pdf $port
     $null = Wait-Until $BookWaitSeconds "the book isn't in the library after $BookWaitSeconds s" { Test-BookInLibrary $story[0] }
-    $prepared = Wait-Until ($PrepareMinutes * 60) "the voice made only $(@(Find-Clips).Count) sentences" { @(Find-Clips).Count -ge $ClipsBeforePlay }
+    $prepared = Wait-Until $PrepareSeconds "the voice made fewer than $ClipsBeforePlay sentences in $PrepareSeconds s" { @(Find-Clips).Count -ge $ClipsBeforePlay }
 
     $script:page = Connect-Page $port
     Watch-Sound $page

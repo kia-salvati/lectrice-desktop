@@ -28,6 +28,11 @@ $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Lectr
 $classes = 'HKCU:\Software\Classes'
 $openCommand = "`"$appFile`" `"%1`""
 
+# None runs yet.
+$app = $null
+# What was wrong at a failure can only be seen later in what is kept of it.
+trap { Save-Evidence; break }
+
 function Step([string] $Text) { Write-Host "== $Text" }
 function Assert([bool] $Holds, [string] $Otherwise) { if (-not $Holds) { throw $Otherwise } }
 function Read-Value([string] $Key, [string] $Name) { if (Test-Path $Key) { (Get-Item $Key).GetValue($Name) } }
@@ -48,7 +53,8 @@ function Install([string] $Installer, [string] $Expected) {
     Assert (Test-Path (Join-Path $programFolder $file)) "$file wasn't installed"
   }
   Assert ((Read-Value $uninstallKey 'DisplayVersion') -eq $Expected) "Windows lists version $(Read-Value $uninstallKey 'DisplayVersion'), not $Expected"
-  Assert ((Get-Item $app).VersionInfo.ProductVersion -eq $Expected) "the program is version $((Get-Item $app).VersionInfo.ProductVersion), not $Expected"
+  $says = (Get-Item $appFile).VersionInfo.ProductVersion
+  Assert ($says -eq $Expected) "the program is version $says, not $Expected"
   foreach ($file in @($workerFile) + @(if (Test-HasVoiceProgram $Expected) { $voiceFile })) {
     Assert (Test-Path $file) "$(Split-Path $file -Leaf) wasn't installed"
     $says = & $file --version
