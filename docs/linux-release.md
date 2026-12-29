@@ -110,7 +110,8 @@ Only `main` and version tags are pushed.
 - [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates point to the core's new tag. `CHANGELOG.md` has the date.
 - [ ] `cargo update --workspace` as above: five `source` lines. `node scripts/licenses.mjs` must change nothing.
 - [ ] The tests of `core:model` read `shared-cases/` in `../lectrice`: that checkout must be at the core's tag.
-- [ ] Push `main` without the tag, run its workflow, sign the APK here with `scripts/sign-release.sh` (its `docs/android-release.md`), test, push the tag, pre-release with the notes and `SHA256SUMS`.
+- [ ] Push `main` without the tag, run its workflow, build the same APK here without a signature, and sign GitHub's with `scripts/sign-release.sh <run id> <new folder> <unsigned APK built here>`: the third one is
+      required, nothing is signed that wasn't compared with it (its `docs/android-release.md`). Test, push the tag, pre-release with the notes and `SHA256SUMS`.
 
 **Who tests what**
 - The workflows: starting, reading a PDF and reading it aloud on six Linux and two Windows Server systems, and on Windows also updating and uninstalling.
