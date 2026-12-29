@@ -2705,6 +2705,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 [[package]]
 name = "lectrice-api"
 version = "0.6.0"
+source = "git+https://github.com/kia-salvati/lectrice?rev=160eb660c041ee54efc44b6968ec93a94c3f76b5#160eb660c041ee54efc44b6968ec93a94c3f76b5"
 dependencies = [
  "axum",
  "futures-core",
@@ -2724,6 +2725,7 @@ dependencies = [
 [[package]]
 name = "lectrice-app"
 version = "0.6.0"
+source = "git+https://github.com/kia-salvati/lectrice?rev=160eb660c041ee54efc44b6968ec93a94c3f76b5#160eb660c041ee54efc44b6968ec93a94c3f76b5"
 dependencies = [
  "lectrice-domain",
  "serde",
@@ -2848,6 +2850,7 @@ dependencies = [
 [[package]]
 name = "lectrice-domain"
 version = "0.6.0"
+source = "git+https://github.com/kia-salvati/lectrice?rev=160eb660c041ee54efc44b6968ec93a94c3f76b5#160eb660c041ee54efc44b6968ec93a94c3f76b5"
 dependencies = [
  "chrono",
  "regex",
@@ -2858,6 +2861,7 @@ dependencies = [
 [[package]]
 name = "lectrice-infra"
 version = "0.6.0"
+source = "git+https://github.com/kia-salvati/lectrice?rev=160eb660c041ee54efc44b6968ec93a94c3f76b5#160eb660c041ee54efc44b6968ec93a94c3f76b5"
 dependencies = [
  "chrono",
  "fs4",
@@ -2882,6 +2886,7 @@ dependencies = [
 [[package]]
 name = "lectrice-link"
 version = "0.6.0"
+source = "git+https://github.com/kia-salvati/lectrice?rev=160eb660c041ee54efc44b6968ec93a94c3f76b5#160eb660c041ee54efc44b6968ec93a94c3f76b5"
 dependencies = [
  "chacha20poly1305",
  "claxon",
@@ -2901,6 +2906,7 @@ dependencies = [
 [[package]]
 name = "lectrice-pdf-worker"
 version = "0.6.0"
+source = "git+https://github.com/kia-salvati/lectrice?rev=160eb660c041ee54efc44b6968ec93a94c3f76b5#160eb660c041ee54efc44b6968ec93a94c3f76b5"
 dependencies = [
  "lectrice-domain",
  "lectrice-infra",

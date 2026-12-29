@@ -16,16 +16,16 @@ lectrice-desktop-winmem = { path = "crates/lectrice-desktop-winmem" }
 lectrice-desktop-winnet = { path = "crates/lectrice-desktop-winnet" }
 lectrice-desktop-winpower = { path = "crates/lectrice-desktop-winpower" }
 lectrice-desktop-voice = { path = "crates/lectrice-desktop-voice", default-features = false }
-# The shared core and its web layer, pinned to a main-repo release. Local builds use the .cargo/config.toml override.
-lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
-lectrice-app = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
+# The shared core and its web layer: version 0.6.0, pinned to the commit that its tag v0.6.0 stands on. Local builds use the .cargo/config.toml override.
+lectrice-domain = { git = "https://github.com/kia-salvati/lectrice", rev = "160eb660c041ee54efc44b6968ec93a94c3f76b5" }
+lectrice-app = { git = "https://github.com/kia-salvati/lectrice", rev = "160eb660c041ee54efc44b6968ec93a94c3f76b5" }
 # Each program names the parts it needs: the app has no speech library in it, the voice program no PDF reader.
-lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1", default-features = false }
-lectrice-api = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1", default-features = false }
+lectrice-infra = { git = "https://github.com/kia-salvati/lectrice", rev = "160eb660c041ee54efc44b6968ec93a94c3f76b5", default-features = false }
+lectrice-api = { git = "https://github.com/kia-salvati/lectrice", rev = "160eb660c041ee54efc44b6968ec93a94c3f76b5", default-features = false }
 # The phone helper link (file 24).
-lectrice-link = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1", features = ["server"] }
+lectrice-link = { git = "https://github.com/kia-salvati/lectrice", rev = "160eb660c041ee54efc44b6968ec93a94c3f76b5", features = ["server"] }
 # Reads PDFs in a program of its own, with memory and time limits (docs/2026-12-21-pdf-process-spec.md in the main repo).
-lectrice-pdf-worker = { git = "https://github.com/kia-salvati/lectrice", tag = "v0.5.1" }
+lectrice-pdf-worker = { git = "https://github.com/kia-salvati/lectrice", rev = "160eb660c041ee54efc44b6968ec93a94c3f76b5" }
 
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["json", "env-filter"] }
