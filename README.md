@@ -70,7 +70,7 @@ Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT l
 at your option.
 
 **Note on builds:** sherpa-onnx 1.13.x statically links espeak-ng, which is GPL-3.0. The source in this repository
-is MIT/Apache-2.0, but the compiled app includes espeak-ng, so distributing the installers is subject to GPL-3.0.
+is MIT/Apache-2.0, but the voice program that comes with the app includes espeak-ng, so distributing the installers is subject to GPL-3.0.
 Other third-party parts: onnxruntime (MIT), PDFium (BSD-3-Clause and others), Tauri (MIT or Apache-2.0), the Kokoro
 model weights (Apache-2.0, downloaded on first run), and on Windows an FFmpeg build (LGPL-2.1-or-later) that runs as a
 separate program. The installers carry every license text; the FFmpeg source and build script are linked from each

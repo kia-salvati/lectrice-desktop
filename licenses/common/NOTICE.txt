@@ -11,10 +11,12 @@ The app as shipped also contains the third-party parts listed below. Their licen
 GNU GPL version 3: espeak-ng
 ----------------------------
 
-The speech engine, sherpa-onnx 1.13.8, is linked into the app and its voice program together with espeak-ng (text to phonemes) and
-ucd-tools, which are licensed under the GNU General Public License, version 3 or later (GPL-3.0.txt). Because of
-this, the app as a whole is distributed under the terms of the GPL-3.0. You may copy, change and share it under
-those terms. The complete source code of each release is public:
+The speech engine, sherpa-onnx 1.13.8, is linked into the voice program (lectrice-voice), which is installed beside
+the app and started by it, together with espeak-ng (text to phonemes) and ucd-tools, which are licensed under the GNU
+General Public License, version 3 or later (GPL-3.0.txt). The app itself (lectrice) and the PDF worker
+(lectrice-pdf-worker) contain none of the three. Because of the voice program, the app as a whole is distributed under
+the terms of the GPL-3.0. You may copy, change and share it under those terms. The complete source code of each
+release is public:
 
 - Lectrice for desktop and the Lectrice core: the two repositories above, at the tag of this version.
 - espeak-ng, as built into sherpa-onnx 1.13.8:
@@ -25,8 +27,8 @@ those terms. The complete source code of each release is public:
 The app comes with no warranty, to the extent permitted by law (GPL-3.0 sections 15 and 16).
 
 
-Linked into the app and its voice program (from sherpa-onnx 1.13.8, static libraries)
--------------------------------------------------------------------------------------
+Linked into the voice program (from sherpa-onnx 1.13.8, static libraries)
+-------------------------------------------------------------------------
 
 Component                Version / commit                      License               Text
 sherpa-onnx              1.13.8                                Apache-2.0            native/sherpa-onnx.txt
@@ -76,9 +78,9 @@ OpenDyslexic, Copyright Abbie Gonzalez, with Reserved Font Name OpenDyslexic (fo
 Rust crates and npm packages
 ----------------------------
 
-Tauri (tauri.txt), React (react.txt) and every other Rust crate and npm package compiled into the app, with their
-license texts: THIRD-PARTY-LICENSES.html (generated from Cargo.lock and the web UI's package-lock.json at build
-time).
+Tauri (tauri.txt), React (react.txt) and every other Rust crate and npm package compiled into the app, the voice
+program and the PDF worker, with their license texts: THIRD-PARTY-LICENSES.html (generated from Cargo.lock and the web
+UI's package-lock.json at build time).
 
 
 The voice
