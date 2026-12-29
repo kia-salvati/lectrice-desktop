@@ -84,15 +84,26 @@ it also downloads the files and computes the checksum. On a laptop: `scripts/che
 
 It exists because sherpa-onnx replaced the file of "Full quality" on 2026-10-26, and nobody noticed until December that no version could download it any more.
 
-- **Red:** first look whether GitHub has a problem. If a file really changed or is gone, put the exact old file back (never publish another one under the same address) or make a release with a new address.
+- **Red:** first look whether GitHub has a problem. If a file really changed or is gone, make a release with a new tag and a new address. Never publish another file under the same address; for releases made since 29 December 2026 GitHub refuses it.
 - The list is the one on `main`. Older versions of the app have older lists.
 - Whoever changed the schedule last gets GitHub's mail about a red run. **GitHub stops scheduled runs after 60 days without a commit** and sends a mail before; turn them on again under Actions.
 
 ## Release checklist
 Only `main` and version tags are pushed.
 
+**What can't be undone** (since 29 December 2026, in all three repos): a `v*` or `model-*` tag can't be moved or deleted, and a published release takes no new, other or fewer files. So a tag is pushed only when its commit is final, a
+release is published only when its files are tested, and **a fault found later gets a new version number**, also when only a tag was pushed. A run that failed for a reason outside the code (a server that didn't answer) may be started again.
+
+**Every release is made in this order:**
+1. A **draft** for the tag (`gh release create vX.Y.Z --draft --verify-tag`, with `--prerelease` for a beta), with the notes and **every** file, `SHA256SUMS` too. A draft can still be changed and isn't public.
+2. Download all files of the draft into a new folder (`gh release download vX.Y.Z`), `sha256sum --check SHA256SUMS`, compare with the sums of the files that were tested, and count them: is one missing?
+3. Start and hear the downloaded files once more. Then publish (`gh release edit vX.Y.Z --draft=false`).
+
 **1. Core (`lectrice`)**
-- [ ] `CHANGELOG.md` has the date. Tests, then push `main` and the tag. The apps can't be built from the pin before this tag is on GitHub.
+- [ ] `CHANGELOG.md` has the date. All tests of the core and the page, and both apps built and tried on a laptop with exactly this commit.
+- [ ] Push `main`, then the tag. The apps can't be built on GitHub before this tag is there, so it is the one tag that comes before their runs. When a run shows a fault of the core, the cure is the core's next patch version, and the
+      apps point to that.
+- [ ] Release as above; it has no files of its own.
 
 **2. Desktop (`lectrice-desktop`)**
 - [ ] `Cargo.toml`: the six core crates point to the core's new tag. `CHANGELOG.md` has the date.
@@ -102,16 +113,17 @@ Only `main` and version tags are pushed.
 - [ ] Push `main` **without the tag** and run both workflows by hand, for Linux and for Windows ([windows-release.md](windows-release.md)). They must be green on all six Linux and both Windows systems.
 - [ ] `scripts/fetch-release-files.sh <run id> <new folder>` for each of the two runs (`gh run list` shows the ids). It takes only files of a green run of this repo that built the commit checked out here, on
       GitHub's `main`, with the checksum GitHub states, and prints run, commit and checksums. Test those files.
-- [ ] Tag that commit and push the tag. The tag starts the workflows once more, as a check; publish the files that were tested. `sha256sum --check SHA256SUMS` in both folders right before.
-- [ ] GitHub pre-release with the notes from `docs/releases/`, the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all
-      (its lines also go into the notes).
+- [ ] A fault: cure it on `main`, and run both again. No tag has been made yet, so the version number stays.
+- [ ] Tag exactly that commit and push the tag. The tag starts the workflows once more, as a check: wait until both are green. The files that were tested are published, not the ones of these runs. `sha256sum --check SHA256SUMS` in both
+      folders right before.
+- [ ] Release as above, a pre-release: the notes from `docs/releases/`, the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all (its lines also go into the notes).
 
 **3. Android (`lectrice-android`)**
 - [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates point to the core's new tag. `CHANGELOG.md` has the date.
 - [ ] `cargo update --workspace` as above: five `source` lines. `node scripts/licenses.mjs` must change nothing.
 - [ ] The tests of `core:model` read `shared-cases/` in `../lectrice`: that checkout must be at the core's tag.
 - [ ] Push `main` without the tag, run its workflow, build the same APK here without a signature, and sign GitHub's with `scripts/sign-release.sh <run id> <new folder> <unsigned APK built here>`: the third one is
-      required, nothing is signed that wasn't compared with it (its `docs/android-release.md`). Test, push the tag, pre-release with the notes and `SHA256SUMS`.
+      required, nothing is signed that wasn't compared with it (its `docs/android-release.md`). Test the signed APK, push the tag, then release as above, a pre-release: the notes, the APK and `SHA256SUMS`.
 
 **Who tests what**
 - The workflows: starting, reading a PDF and reading it aloud on six Linux and two Windows Server systems, and on Windows also updating and uninstalling.
