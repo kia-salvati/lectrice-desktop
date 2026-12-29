@@ -378,6 +378,31 @@ async fn an_import_can_be_cancelled_while_an_engine_reload_waits_for_it() {
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
+/// A large PDF can take minutes, and somebody may be listening to another book.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_the_voice_during_an_import_holds_up_the_page_only_for_a_while() {
+    let root = tempfile::tempdir().unwrap();
+    let host = test_support::endless_host(&root);
+    let import = endless_import(&host, "import-3").await;
+    let fast = Manifest::builtin().unwrap().bundle(FAST_BUNDLE).unwrap().clone();
+    let target = EngineTarget { bundle_id: BUNDLE.into(), choice: composition::engine_choice(root.path().join("no-model"), &fast) };
+    let reloading = std::thread::spawn({
+        let host = host.clone();
+        move || host.reload(&target, None, &|| {})
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let started = Instant::now();
+
+    assert_eq!(get(&host, "/api/documents").await.0, StatusCode::OK);
+
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(!import.is_finished(), "it goes on");
+    let cancel = Request::delete("lectrice://localhost/api/requests/import-3").body(Vec::new()).unwrap();
+    assert_eq!(host.bridge().handle(cancel).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(import.await.unwrap().as_u16(), CANCELLED);
+    reloading.join().unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn quitting_cancels_an_import_instead_of_waiting_for_it() {
     let root = tempfile::tempdir().unwrap();

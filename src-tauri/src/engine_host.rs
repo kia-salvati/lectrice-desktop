@@ -31,6 +31,9 @@ use crate::interrupted_exports::exports;
 
 const SERVICE: &str = "engine_host";
 const RETIRE_REQUEST_ID: &str = "engine-retire";
+/// How long a reload or quit waits for whoever still uses the old services, and holds back the page's requests meanwhile. An import can be
+/// among them. That has nothing to do with the voice and can take minutes, so it isn't waited for to the end.
+const SERVICES_RELEASE_TIMEOUT: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(30) };
 /// How long a reload or quit waits for those who still use the old engine: one sentence, the longest a phone may ask for, and what
 /// comes after it. Any sooner, and two models would be in memory at once.
 pub const RELEASE_TIMEOUT: Duration = LONGEST_SENTENCE_WORK.saturating_add(Duration::from_secs(15));
@@ -392,8 +395,8 @@ fn stop_work(services: &Services, reason: PauseReason) {
     }
 }
 
-/// Drops our copy and waits until requests still running have dropped theirs, so the old engine and the old export
-/// runner are gone before the new ones start.
+/// Drops our copy and waits a while until requests still running have dropped theirs, so the old export runner is gone before the new
+/// one starts. The old engine is waited for by itself ([`wait_released`]).
 fn release(services: Services) {
     let library: Weak<_> = Arc::downgrade(&services.library);
     let speech = services.speech.as_ref().map(Arc::downgrade);
@@ -404,10 +407,10 @@ fn release(services: Services) {
             && speech.as_ref().is_none_or(|weak| weak.strong_count() == 0)
             && exports.as_ref().is_none_or(|weak| weak.strong_count() == 0)
     };
-    let deadline = Instant::now() + RELEASE_TIMEOUT;
+    let deadline = Instant::now() + SERVICES_RELEASE_TIMEOUT;
     while !released() {
         if Instant::now() >= deadline {
-            warn!(service = SERVICE, timeout_s = RELEASE_TIMEOUT.as_secs(), "Old services still in use; loading the new engine anyway");
+            warn!(service = SERVICE, timeout_s = SERVICES_RELEASE_TIMEOUT.as_secs(), "Old services still in use; going on anyway");
             return;
         }
         std::thread::sleep(RELEASE_POLL);
