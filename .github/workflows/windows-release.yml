@@ -67,7 +67,7 @@ jobs:
           path: native/bin/win-x64
       - name: Install the build tools
         run: scripts/setup-windows-builder.sh
-      - name: Check that the version, the core's tag, the lock file and the page agree
+      - name: Check that the version, the core's commit, the lock file and the page agree
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: scripts/check-release-pins.sh "$RELEASE_TAG"

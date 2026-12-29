@@ -45,7 +45,7 @@ example), pick it once under "Open with" → "Other application". From a termina
 
 ## How it is made
 - **App:** [Tauri 2](https://v2.tauri.app/) (Rust + the system web view: WebView2 on Windows, WebKitGTK on Linux).
-- **Core:** the shared Rust core from the main Lectrice repo and its HTTP layer, used as Cargo git dependencies pinned to release tags. Nothing is forked.
+- **Core:** the shared Rust core from the main Lectrice repo and its HTTP layer, used as Cargo git dependencies pinned to the commit of a core release. Nothing is forked.
 - **PDF worker:** `lectrice-pdf-worker`, a small program beside the app that reads the PDFs, with limits on time and memory.
 - **Voice program:** `lectrice-voice`, a program beside the app that makes the sound. When it breaks, the app and your place stay, and it is started again.
 - **UI:** the web UI from the main repo's `frontend/`, built at the same tag.

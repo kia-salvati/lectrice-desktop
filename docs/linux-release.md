@@ -5,7 +5,7 @@ doesn't start on older systems; one on Ubuntu 22.04 runs from glibc 2.35 on. The
 
 ## What the workflow does
 1. Starts an Ubuntu 22.04 container and installs the build tools at fixed versions (`scripts/setup-linux-builder.sh`).
-2. Checks that the app's version, the core's tag in `Cargo.toml`, the commit in `Cargo.lock`, the page and (on a tag) the tag agree
+2. Checks that the app's version, the core's tag or commit in `Cargo.toml`, the commit in `Cargo.lock`, the page and (on a tag) the tag agree
    (`scripts/check-release-pins.sh`).
 3. Builds the PDF worker, the voice program, the app and the packages (`scripts/build-release.sh`, `--locked`). The script measures which glibc the programs
    need and writes it into the `.deb` and `.rpm`.
@@ -101,15 +101,15 @@ release is published only when its files are tested, and **a fault found later g
 
 **1. Core (`lectrice`)**
 - [ ] `CHANGELOG.md` has the date. All tests of the core and the page, and both apps built and tried on a laptop with exactly this commit.
-- [ ] Push `main`, then the tag. The apps can't be built on GitHub before this tag is there, so it is the one tag that comes before their runs. When a run shows a fault of the core, the cure is the core's next patch version, and the
-      apps point to that.
-- [ ] Release as above; it has no files of its own.
+- [ ] Push `main` **without the tag**. The apps point to this commit (`rev`) and are built and tested with it. A fault of the core is cured on `main`, and the apps point to the new commit: no version number is lost.
+- [ ] When the files of both apps are tested: tag exactly the commit that the apps point to, push the tag, and release as above; it has no files of its own. This comes before the apps' tags, whose runs need it.
 
 **2. Desktop (`lectrice-desktop`)**
-- [ ] `Cargo.toml`: the six core crates point to the core's new tag. `CHANGELOG.md` has the date.
+- [ ] `Cargo.toml`: the six core crates point to the core's new commit, `rev = "<all 40 characters>"`. That stays so in the release: another pin would be another build, and its files would have to be tested again. `CHANGELOG.md` has the date.
 - [ ] Without `.cargo/config.toml`, run `cargo update --workspace`. (With `-p` it fails when the lock file has our crates without a source.) `git diff Cargo.lock` must show six
       `source` lines and nothing else.
-- [ ] `scripts/check-release-pins.sh` must pass, and the tests, and `scripts/check-voice-downloads.mjs`.
+- [ ] `scripts/check-release-pins.sh` must pass, and the tests, and `scripts/check-voice-downloads.mjs`. The check takes a commit only when it is written in full and is on the core's `main` on GitHub,
+      and, for a version tag of the app, only when the core's tag of that version stands on it.
 - [ ] Push `main` **without the tag** and run both workflows by hand, for Linux and for Windows ([windows-release.md](windows-release.md)). They must be green on all six Linux and both Windows systems.
 - [ ] `scripts/fetch-release-files.sh <run id> <new folder>` for each of the two runs (`gh run list` shows the ids). It takes only files of a green run of this repo that built the commit checked out here, on
       GitHub's `main`, with the checksum GitHub states, and prints run, commit and checksums. Test those files.
@@ -119,9 +119,9 @@ release is published only when its files are tested, and **a fault found later g
 - [ ] Release as above, a pre-release: the notes from `docs/releases/`, the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all (its lines also go into the notes).
 
 **3. Android (`lectrice-android`)**
-- [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates point to the core's new tag. `CHANGELOG.md` has the date.
+- [ ] `rust/lectrice-ffi/Cargo.toml`: the five core crates point to the core's new commit (`rev`). `CHANGELOG.md` has the date.
 - [ ] `cargo update --workspace` as above: five `source` lines. `node scripts/licenses.mjs` must change nothing.
-- [ ] The tests of `core:model` read `shared-cases/` in `../lectrice`: that checkout must be at the core's tag.
+- [ ] The tests of `core:model` read `shared-cases/` in `../lectrice`: that checkout must be at the core's commit.
 - [ ] Push `main` without the tag, run its workflow, build the same APK here without a signature, and sign GitHub's with `scripts/sign-release.sh <run id> <new folder> <unsigned APK built here>`: the third one is
       required, nothing is signed that wasn't compared with it (its `docs/android-release.md`). Test the signed APK, push the tag, then release as above, a pre-release: the notes, the APK and `SHA256SUMS`.
 
