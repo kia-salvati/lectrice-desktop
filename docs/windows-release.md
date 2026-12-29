@@ -45,6 +45,22 @@ session (`scripts/run-in-remote-session.ps1`). No driver of somebody else is nee
 
 These trials run for versions from 0.4.0 on; the versions before had the voice in the app.
 
+## When it reads for longer
+`scripts/test-windows-reading.ps1` runs on a machine of its own beside the trial above, and listens at Windows' mixer while a book of 360 sentences is read. **It hasn't run on Windows yet:** its parts ran on Linux
+with a pretended keyboard, loudspeaker and log, and its way into the page, and back into it after the page's process was ended, with Chrome.
+
+| Trial | What has to hold |
+|---|---|
+| speed | 200 changes with F and S, half of them single presses, half 4 to 8 presses within a moment, always the same ones. Quiet for more than 4 s is a fault; then the result says what the page thought, and whether Pause and Play brought the voice back |
+| page's end | The process that draws the page is ended while it reads. The reading goes on without Play, at the same sentence. The app loads an ended page again only on Linux; WebView2 shows a page of its own with a button. The trial does what the button does, and says so |
+| pauses | Measured only: how long it is quiet after a sentence and after a paragraph |
+| permission | Measured only: how often the web view asked with `OPTIONS` before a sound, and what each question cost |
+
+At the end stands one line for each trial: "GOOD", "FAULT OF LECTRICE", or "NOT MEASURED", which means that the script or the machine didn't get so far. Before the trials the script pauses the reading for 5 s and has
+to hear that; if it doesn't, nothing after it is worth anything. A voice that is made too slowly on the machine is "NOT MEASURED", too.
+
+With 0.3.1 in the field "published" the trials run, too, except for the page's end. That shows whether the script itself works before there is a new version.
+
 ## What is checked when it is fetched
 | What | How |
 |---|---|
@@ -65,6 +81,7 @@ These trials run for versions from 0.4.0 on; the versions before had the voice i
 ## When it is red
 - **FFmpeg:** when Fedora drops the pinned `mingw64` packages, take them from its build archive as `setup-ffmpeg-builder.sh` does for the compiler. Pin another `ffmpeg.exe` only on purpose.
 - **"Tauri took other installer tools":** a new version of Tauri's command line wants another NSIS. Set the new addresses and checksums in `build-windows-msvc.sh`.
-- **A trial:** the artifact `evidence-…` has Lectrice's log, the list of processes and a picture of the screen.
+- **A trial:** the artifact `evidence-…` has Lectrice's log, the list of processes and a picture of the screen. The installer is there all the same, to look at it: `gh run download <run id> -n lectrice-windows-x64`.
+  `fetch-release-files.sh` takes files for a release only from a run that is green altogether.
 - **Before a release:** `scripts/fetch-release-files.sh <run id> <new folder>` fetches the installer and ties it to its run, commit and checksum ([checklist](linux-release.md#release-checklist)). A published installer can't be exchanged: a fault found later needs a new version.
 - **After a release:** in the workflow, move `NEWEST_VERSION` and `NEWEST_SHA256` to `BEFORE_…`, and set `NEWEST_…` to the version just published.
