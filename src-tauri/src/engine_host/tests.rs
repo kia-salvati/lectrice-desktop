@@ -1,25 +1,18 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::http::{Request, StatusCode};
-use lectrice_desktop_infra::FfmpegLocator;
 use lectrice_desktop_infra::models::Manifest;
-use lectrice_desktop_infra::voice::VoiceProgram;
-use lectrice_domain::{Block, BlockKind, Document, DocumentId, DocumentMeta, DocumentWriter, ExportRecordStore, Sentence, SentenceId};
-use lectrice_infra::{FsDocumentRepository, FsExportRecordStore};
-use serde_json::{Value, json};
+use serde_json::Value;
 use tempfile::TempDir;
 
 use super::*;
-use crate::composition::VoiceLoader;
-use crate::test_support;
+use crate::test_support::{self, FAST_BUNDLE, FAST_ENGINE};
 
 const BUNDLE: &str = "some-bundle";
 const FP32_FOLDER: &str = "kokoro-multi-lang-v1_0";
 const FAST_FOLDER: &str = "kokoro-lectrice-q8-multi-lang-v1_0";
 const FP32_BUNDLE: &str = "kokoro-en-v1_0-fp32";
-const FAST_BUNDLE: &str = "kokoro-en-v1_0-fast";
 const FP32_ENGINE: &str = "kokoro-v1.0";
-const FAST_ENGINE: &str = "kokoro-v1.0-lectrice-fast-v1";
 /// The fixed sample line, not book text.
 const SAMPLE_PATH: &str = "lectrice://localhost/api/voices/af_heart/sample";
 
@@ -183,22 +176,8 @@ fn the_loaded_engine_is_lent_until_shut_down() {
     assert!(matches!(host.lend(), Lendable::Nothing));
 }
 
-/// A host whose voice is a program that lives as `lives` says, one line for each start.
 fn breaking_host(root: &TempDir, lives: &[&str]) -> (Arc<EngineHost>, EngineTarget) {
-    breaking_host_with(root, lives, Arc::new(test_support::NoFfmpeg))
-}
-
-fn breaking_host_with(root: &TempDir, lives: &[&str], ffmpeg: Arc<dyn FfmpegLocator>) -> (Arc<EngineHost>, EngineTarget) {
-    let voice = root.path().join("voice");
-    std::fs::create_dir(&voice).unwrap();
-    std::fs::write(voice.join("lives"), lives.join("\n")).unwrap();
-    let fast = Manifest::builtin().unwrap().bundle(FAST_BUNDLE).unwrap().clone();
-    let target = EngineTarget { bundle_id: FAST_BUNDLE.into(), choice: composition::engine_choice(voice, &fast) };
-    let folders = test_support::folders(root);
-    folders.create_all().unwrap();
-    let voices = Arc::new(VoiceLoader::with_program(VoiceProgram::new(test_support::breaking_voice()), test_support::FakeMemory::plenty()));
-    let core = composition::start(&folders, test_support::pdf_reader(), ffmpeg, voices, Some(&target.choice)).unwrap();
-    (EngineHost::start(core, Some(FAST_BUNDLE.into()), HeaderValue::from_static(test_support::ORIGIN)).unwrap(), target)
+    test_support::breaking_host(root, lives, Arc::new(test_support::NoFfmpeg))
 }
 
 fn ready() -> EngineStatus {
@@ -275,56 +254,17 @@ async fn a_lost_voice_leaves_a_working_app_that_tries_again_when_it_is_asked() {
 
 /// How often the voice program was started.
 fn starts(root: &TempDir) -> usize {
-    std::fs::read_to_string(root.path().join("voice/starts")).unwrap_or_default().lines().count()
-}
-
-/// A book of invented sentences, and an export of it that the last run of the app left.
-fn save_interrupted_export(root: &TempDir) {
-    let sentences = ["The ferry left at dawn.", "Nobody waved.", "The bell rang twice."];
-    let blocks = sentences.iter().zip(0..).map(|(text, id)| Block {
-        id,
-        kind: BlockKind::Paragraph,
-        level: None,
-        page_index: 1,
-        spoken: true,
-        text: None,
-        sentences: vec![Sentence { id: SentenceId(id), text: (*text).into(), page_index: 1, speech_text: None }],
-        cue: None,
-        image: None,
-    });
-    let document = Document {
-        id: DocumentId::parse(&format!("{:064x}", 1)).unwrap(),
-        title: "The Ferry".into(),
-        source_file_name: "ferry.pdf".into(),
-        page_count: 1,
-        cleaner_version: 1,
-        pages: Vec::new(),
-        toc: Vec::new(),
-        blocks: blocks.collect(),
-    };
-    let library = test_support::folders(root).library;
-    let added = "2026-12-20T10:00:00Z";
-    let meta: DocumentMeta = serde_json::from_value(json!({ "addedAt": added, "lastOpenedAt": added })).unwrap();
-    FsDocumentRepository::new(&library).save(&document, b"%PDF-1.7 invented", &meta).unwrap();
-    let record = json!({
-        "export": {
-            "id": "export-1", "documentId": document.id, "voiceId": "af_heart", "engineId": FAST_ENGINE, "format": "m4b", "title": "The Ferry",
-            "status": "paused", "pausedBy": "system", "sentencesDone": 0, "sentencesTotal": sentences.len(), "partsTotal": 1
-        },
-        "readSkipped": false,
-        "createdAt": added
-    });
-    FsExportRecordStore::new(&library).save(&serde_json::from_value(record).unwrap()).unwrap();
+    test_support::voice_programs(root).len()
 }
 
 /// A place in the book that ends the voice each time: whoever listens must get the voice back.
 #[test]
 fn an_export_that_loses_the_voice_twice_at_the_same_place_waits_for_its_listener() {
     let root = tempfile::tempdir().unwrap();
-    save_interrupted_export(&root);
+    test_support::save_paused_export(&root, PauseReason::System);
     let loses_the_voice = ["abort-in-sentence"; 3];
     let ffmpeg = Arc::new(composition::platform::ffmpeg_locator(root.path()));
-    let (host, target) = breaking_host_with(&root, &[loses_the_voice, loses_the_voice].concat(), ffmpeg);
+    let (host, target) = test_support::breaking_host(&root, &[loses_the_voice, loses_the_voice].concat(), ffmpeg);
     let export = || exports(&host.services().unwrap()).remove(0);
     let is_lost = || matches!(host.status(), EngineStatus::Failed { .. });
     let try_again = || reload(&host, EngineTarget { bundle_id: target.bundle_id.clone(), choice: target.choice.clone() });
@@ -343,6 +283,24 @@ fn an_export_that_loses_the_voice_twice_at_the_same_place_waits_for_its_listener
     services.exports.as_ref().unwrap().resume_one.run(&RequestContext::new("test"), ExportId::new("export-1")).unwrap();
     test_support::wait_until(|| export().status == ExportStatus::Done);
     assert_eq!(starts(&root), 7);
+}
+
+/// It would wait for its listener then, or say that something went wrong.
+#[test]
+fn ending_the_voice_pauses_an_export_and_doesnt_let_it_fail() {
+    let root = tempfile::tempdir().unwrap();
+    test_support::save_paused_export(&root, PauseReason::System);
+    let ffmpeg = Arc::new(composition::platform::ffmpeg_locator(root.path()));
+    let (host, _) = test_support::breaking_host(&root, &["hang-at ferry"], ffmpeg);
+    let export = || exports(&host.services().unwrap()).remove(0);
+    test_support::wait_until(|| test_support::voice_folder(&root).join("hangs").exists());
+    assert_eq!(export().status, ExportStatus::Running);
+
+    host.end_voice();
+
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((export().status, export().paused_by, export().error), (ExportStatus::Paused, Some(PauseReason::System), None));
+    assert_eq!(starts(&root), 1, "and no voice is started for it again");
 }
 
 /// Told late, when another voice is in use already.

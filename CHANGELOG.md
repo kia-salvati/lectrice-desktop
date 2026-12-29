@@ -11,7 +11,7 @@ minor version can change saved data. The cleaning of PDFs and most of the page a
   same sentence; only when that fails again and again does the reading stop with a reason and "Try again".
 - An export keeps its finished parts when the voice fails. When it loses the voice twice at the same place, it waits for you.
 - **When the system ends the part that draws the page, the reading goes on by itself** after about two seconds, with the same sentence. That can happen on a very busy Linux computer; until now the page came back silent and waited for Play. What was paused stays paused.
-- Closing Lectrice doesn't wait for the end of a sentence any more.
+- Closing Lectrice doesn't wait for the end of a sentence any more, also not of one that it makes for your phone. Turning off the help for phones doesn't wait for it either. The phone goes on with its own voice.
 - Short forms and numbers such as “Henry VIII” or “$3.5 million” are read as people say them. The choice of which is kept after a restart and is part of a backup.
 - Restoring a backup keeps the place of the book that is heard and of the one on the screen.
 

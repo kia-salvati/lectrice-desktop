@@ -4,6 +4,7 @@
 pub mod backups;
 pub mod book_removal;
 pub mod bridge;
+mod closing;
 mod commands;
 pub mod composition;
 pub mod engine_host;
@@ -64,7 +65,7 @@ const ALREADY_OPEN_TITLE: &str = "Lectrice is already open";
 const ALREADY_OPEN_MESSAGE: &str = "Its window can be on another desktop or in another session of this computer. Files you opened just now are there, too.";
 const NO_ANSWER_TITLE: &str = "Lectrice doesn't answer";
 const NO_ANSWER_MESSAGE: &str = "Lectrice is open already, but it is busy or still closing. Nothing was opened. Try again in a moment.";
-/// Longer than quitting can take: the sentence being spoken, a phone and a backup that is being written.
+/// Longer than quitting can take: an import that cleans up, a phone that doesn't answer and a backup that is being written.
 const HANDOVER_PATIENCE: Duration = Duration::from_secs(90);
 
 /// Why this start doesn't become the app.

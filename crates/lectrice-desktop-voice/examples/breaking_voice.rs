@@ -1,6 +1,7 @@
 //! Speaks the messages of `lectrice-voice` and breaks as it is told by the "voice's folder": its file `lives` has a line for each
 //! start (`works` when there is none left). `starts` in the same folder notes the process ids. It is of this build and has as many
-//! voices as the real one, so the app itself takes it, too.
+//! voices as the real one, so the app itself takes it, too. A life `hang-at WORD` works, but hangs at a sentence with that word, and
+//! leaves the file `hangs` when it does.
 
 use std::fs;
 use std::io::Write;
@@ -15,6 +16,7 @@ const SAMPLE_RATE: u32 = 24_000;
 const VOICES: u32 = 28;
 const TEN_SECONDS: usize = SAMPLE_RATE as usize * 10;
 const FOREVER: Duration = Duration::from_secs(600);
+const HANG_AT: &str = "hang-at ";
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(flags::VERSION) {
@@ -39,6 +41,10 @@ fn main() {
                 output.write_all(&[1, 4, 200, 0, 0, 0, 1, 2, 3]).unwrap();
                 output.flush().unwrap();
                 abort();
+            }
+            _ if life.strip_prefix(HANG_AT).is_some_and(|word| speak.text.contains(word)) => {
+                fs::write(folder.join("hangs"), "").unwrap();
+                std::thread::sleep(FOREVER);
             }
             _ => {}
         }

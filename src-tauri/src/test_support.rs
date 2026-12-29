@@ -9,17 +9,23 @@ use lectrice_desktop_infra::platform::power::{AwakeReason, PowerSource, PowerSta
 use lectrice_desktop_infra::voice::VoiceProgram;
 use lectrice_desktop_infra::{BaseDirs, DesktopFolders, FfmpegLocator, FfmpegProblem, FfmpegUnavailable};
 use lectrice_domain::{
-    AppError, AppResult, Cancellation, Deadline, EncodedImage, ErrorName, FigureRegion, FreeMemory, MemoryProbe, PdfContent, PdfFigureSource, PdfTextSource,
+    AppError, AppResult, Block, BlockKind, Cancellation, Deadline, Document, DocumentId, DocumentMeta, DocumentWriter, EncodedImage, ErrorName,
+    ExportRecordStore, FigureRegion, FreeMemory, MemoryProbe, PauseReason, PdfContent, PdfFigureSource, PdfTextSource, Sentence, SentenceId,
 };
+use lectrice_infra::{FsDocumentRepository, FsExportRecordStore};
+use serde_json::json;
 use tempfile::TempDir;
 
 use crate::composition::{self, Core, EngineChoice, PdfAccess, VoiceLoader};
-use crate::engine_host::EngineHost;
+use crate::engine_host::{EngineHost, EngineTarget};
 
 #[cfg(target_os = "linux")]
 const NATIVE_TARGET: &str = "linux-x64";
 #[cfg(target_os = "windows")]
 const NATIVE_TARGET: &str = "win-x64";
+
+pub const FAST_BUNDLE: &str = "kokoro-en-v1_0-fast";
+pub const FAST_ENGINE: &str = "kokoro-v1.0-lectrice-fast-v1";
 
 /// pdfium binds once per process, so every test shares one reader.
 static PDF_READER: OnceLock<PdfAccess> = OnceLock::new();
@@ -217,4 +223,76 @@ pub fn sibling_model(folder: &str, bundle_id: &str) -> Option<EngineChoice> {
     }
     eprintln!("skipped: no model folder at {}", model_dir.display());
     None
+}
+
+/// Of [`breaking_host`].
+pub fn voice_folder(root: &TempDir) -> PathBuf {
+    root.path().join("voice")
+}
+
+/// The process ids of the programs that [`breaking_host`] has started.
+pub fn voice_programs(root: &TempDir) -> Vec<String> {
+    let starts = std::fs::read_to_string(voice_folder(root).join("starts")).unwrap_or_default();
+    starts.lines().map(str::to_string).collect()
+}
+
+/// A host whose voice is a program that lives as `lives` says, one line for each start.
+pub fn breaking_host(root: &TempDir, lives: &[&str], ffmpeg: Arc<dyn FfmpegLocator>) -> (Arc<EngineHost>, EngineTarget) {
+    let voice = voice_folder(root);
+    std::fs::create_dir_all(&voice).unwrap();
+    std::fs::write(voice.join("lives"), lives.join("\n")).unwrap();
+    let fast = Manifest::builtin().unwrap().bundle(FAST_BUNDLE).unwrap().clone();
+    let target = EngineTarget { bundle_id: FAST_BUNDLE.into(), choice: composition::engine_choice(voice, &fast) };
+    let folders = folders(root);
+    folders.create_all().unwrap();
+    let voices = Arc::new(VoiceLoader::with_program(VoiceProgram::new(breaking_voice()), FakeMemory::plenty()));
+    let core = composition::start(&folders, pdf_reader(), ffmpeg, voices, Some(&target.choice)).unwrap();
+    (EngineHost::start(core, Some(FAST_BUNDLE.into()), HeaderValue::from_static(ORIGIN)).unwrap(), target)
+}
+
+const ADDED: &str = "2026-12-20T10:00:00Z";
+const SENTENCES: [&str; 3] = ["The ferry left at dawn.", "Nobody waved.", "The bell rang twice."];
+
+/// A book of invented sentences.
+pub fn save_book(root: &TempDir, number: u32) -> DocumentId {
+    let blocks = SENTENCES.iter().zip(0..).map(|(text, id)| Block {
+        id,
+        kind: BlockKind::Paragraph,
+        level: None,
+        page_index: 1,
+        spoken: true,
+        text: None,
+        sentences: vec![Sentence { id: SentenceId(id), text: (*text).into(), page_index: 1, speech_text: None }],
+        cue: None,
+        image: None,
+    });
+    let document = Document {
+        id: DocumentId::parse(&format!("{number:064x}")).unwrap(),
+        title: "The Ferry".into(),
+        source_file_name: "ferry.pdf".into(),
+        page_count: 1,
+        cleaner_version: 1,
+        pages: Vec::new(),
+        toc: Vec::new(),
+        blocks: blocks.collect(),
+    };
+    let meta: DocumentMeta = serde_json::from_value(json!({ "addedAt": ADDED, "lastOpenedAt": ADDED })).unwrap();
+    FsDocumentRepository::new(&folders(root).library).save(&document, b"%PDF-1.7 invented", &meta).unwrap();
+    document.id
+}
+
+pub const PAUSED_EXPORT: &str = "export-1";
+
+/// An export of a new book that the last run of the app left.
+pub fn save_paused_export(root: &TempDir, paused_by: PauseReason) {
+    let document_id = save_book(root, 1);
+    let record = json!({
+        "export": {
+            "id": PAUSED_EXPORT, "documentId": document_id, "voiceId": "af_heart", "engineId": FAST_ENGINE, "format": "m4b", "title": "The Ferry",
+            "status": "paused", "pausedBy": paused_by, "sentencesDone": 0, "sentencesTotal": SENTENCES.len(), "partsTotal": 1
+        },
+        "readSkipped": false,
+        "createdAt": ADDED
+    });
+    FsExportRecordStore::new(&folders(root).library).save(&serde_json::from_value(record).unwrap()).unwrap();
 }

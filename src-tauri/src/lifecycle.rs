@@ -1,6 +1,6 @@
 //! Window and quit handling: a second launch focuses the window; closing during an export or
 //! while a phone uses this computer asks first (the export continues on the next start, the phone on its own); only
-//! the app's page loads in the window. Quitting says goodbye to the phones before the engine goes.
+//! the app's page loads in the window. What quitting ends, and in which order: [`crate::closing`].
 
 use std::path::Path;
 use std::sync::Arc;
@@ -18,6 +18,7 @@ use tracing::{info, warn};
 use crate::MAIN_WINDOW;
 use crate::backups::Backups;
 use crate::book_removal::BookRemoval;
+use crate::closing::Closing;
 use crate::commands::opened::OPENED_FILES_EVENT;
 use crate::composition::platform;
 use crate::engine_host::EngineHost;
@@ -190,10 +191,8 @@ fn close_unless_busy<R: Runtime>(window: &Window<R>) {
         });
 }
 
-/// Exits once the phones were told and the core is shut down: a process that exits while the engine speaks is aborted by the
-/// engine's runtime. Files opened from now on wait for the next start, which waits for this process to end. A book removed
-/// seconds ago is deleted first; if that fails, the next start does it. Off the main thread, so the window stays responsive
-/// meanwhile.
+/// Exits once everything is saved and has ended. Files opened from now on wait for the next start, which waits for this process to end.
+/// Off the main thread, so the window stays responsive meanwhile.
 fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookRemoval>, helper: Option<Arc<PhoneHelper>>) {
     std::thread::spawn(move || {
         if let Some(owner) = app.try_state::<Arc<LibraryOwner>>() {
@@ -205,19 +204,8 @@ fn quit<R: Runtime>(app: AppHandle<R>, host: Arc<EngineHost>, removal: Arc<BookR
         if let Some(listening) = app.try_state::<Arc<ListeningWatch>>() {
             listening.stop();
         }
-        if let Some(backups) = app.try_state::<Arc<Backups>>() {
-            backups.stop();
-        }
-        if let Some(helper) = helper {
-            helper.quit();
-        }
-        if let Err(error) = removal.purge() {
-            warn!(service = SERVICE, error = %error, "Cannot delete the removed book while quitting");
-        }
-        host.shut_down();
-        if let Some(backups) = app.try_state::<Arc<Backups>>() {
-            backups.finish_writing();
-        }
+        let backups = app.try_state::<Arc<Backups>>().map(|backups| backups.inner().clone());
+        Closing { host, removal, helper, backups }.run();
         app.exit(EXIT_CODE);
         // On the way out the main thread still talks to the desktop (the single-instance plugin does), and that may hang.
         std::thread::sleep(FAREWELL_LIMIT);

@@ -33,7 +33,7 @@ const SERVICE: &str = "engine_host";
 const RETIRE_REQUEST_ID: &str = "engine-retire";
 /// How long a reload or quit waits for those who still use the old engine: one sentence, the longest a phone may ask for, and what
 /// comes after it. Any sooner, and two models would be in memory at once.
-const RELEASE_TIMEOUT: Duration = LONGEST_SENTENCE_WORK.saturating_add(Duration::from_secs(15));
+pub const RELEASE_TIMEOUT: Duration = LONGEST_SENTENCE_WORK.saturating_add(Duration::from_secs(15));
 const RELEASE_POLL: Duration = Duration::from_millis(20);
 
 /// `bundle_id` is `None` for the debug-only model folder (`LECTRICE_DEV_MODEL_DIR`).
@@ -339,17 +339,22 @@ impl EngineHost {
         }
     }
 
-    /// Before the app quits: an import under way is cancelled, the exports are paused by the system (the next start resumes them), the
-    /// voice is ended, also in the middle of a sentence, and the services let go. The page's requests find no routes afterwards.
-    /// Blocks: call it off the main thread and outside async code.
-    pub fn shut_down(&self) {
-        // First: a reload under way waits for them, too.
-        self.storage.openings().stop();
-        // Before the voice goes, or an export would fail with its sentence.
+    /// Before the app quits: pauses the exports by the system (the next start resumes them) and ends the voice, whoever it speaks for, also
+    /// in the middle of a sentence. The library works on.
+    pub fn end_voice(&self) {
+        // First, or an export would fail with its sentence.
         if let Some(services) = self.services() {
             stop_work(&services, PauseReason::System);
         }
         self.storage.voices().quit();
+    }
+
+    /// Before the app quits: an import under way is cancelled, the voice is ended and the services let go. The page's requests find no
+    /// routes afterwards. Blocks: call it off the main thread and outside async code.
+    pub fn shut_down(&self) {
+        // First: a reload under way waits for them, too.
+        self.storage.openings().stop();
+        self.end_voice();
         let _one_at_a_time = lock(&self.reloads);
         let leaving = self.stop_lending(false);
         drop(self.retire(PauseReason::System));

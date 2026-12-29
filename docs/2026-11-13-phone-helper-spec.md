@@ -69,7 +69,8 @@ service in v1.
 
 - **Closing the window while a phone is connected:** the native close dialog (desktop spec §11.6) gains a line: "Your
   phone is using this computer for speech. It will carry on by itself." [Quit] [Cancel]. Quit sends `Bye(quit)` to every
-  phone first.
+  phone first. The sentence being made for a phone is dropped, also when the helper is turned off: nobody waits for it,
+  and the phone speaks it itself (order of closing: `src-tauri/src/closing.rs`).
 - **Sleep:** while phone items are queued or being made, the desktop holds an **idle-sleep inhibitor** (`keepawake`,
   idle only, not the display), released 2 minutes after the queue empties. A user-requested sleep (lid, menu) is never
   blocked; on a suspend notice (logind `PrepareForSleep` / `WM_POWERBROADCAST`), the desktop sends `Bye(sleeping)` when it
