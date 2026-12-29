@@ -4,7 +4,7 @@ What changed in Lectrice for desktop, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
-## [0.4.0] - 2026-12-29
+## [0.4.0] - 2026-12-30
 
 Uses the core and page 0.6.0.
 
@@ -32,6 +32,8 @@ Uses the core and page 0.6.0.
   time when a sound is stopped and started again. You may hear a gap of about a tenth of a second when the speed changes now; no word is lost or said twice. And should a sound ever stop by itself, Lectrice notices it after three seconds and goes on.
 - **Linux: PDFs dropped on the window are added.** The window said "Drop to add it to the library", and then nothing happened: since a safety fix of autumn 2025, WebKitGTK, which draws the page, gives no page the files of a
   drop. Lectrice now takes them itself, with the same checks as files opened from the file manager, wherever in the window you let go of them. Only the Linux app changes.
+- **Linux, the AppImage, and probably the `.deb` on Ubuntu 22.04:** the voice could stay almost silent after the sleep timer had faded it out, the reading could, rarely, stop by itself at 1.5× or 2×, and small windows such as "Remove this book?" could
+  be empty.
 - **The voice fell silent for a second or two while a very long book was opened,** or got other letters or another width (Linux).
 - "Preparing audio…" stayed for a long time after many quick jumps.
 - With large letters or in a low window, the sentence that is read could be missing from the screen (Windows).

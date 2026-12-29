@@ -60,7 +60,8 @@ cargo test --workspace         # the whole workspace: some tests start the progr
 ```
 
 A build made on a new system runs only on systems as new as that; the release files are made on Ubuntu 22.04 by
-`.github/workflows/linux-release.yml` ([docs/linux-release.md](docs/linux-release.md)). The Windows installer is built on Linux, too, with `scripts/build-windows.sh`.
+`.github/workflows/linux-release.yml` ([docs/linux-release.md](docs/linux-release.md)). The Windows installer of a release is made on a
+Windows machine there, too ([docs/windows-release.md](docs/windows-release.md)); `scripts/build-windows.sh` makes one on Linux.
 To work on the core or the page at the same time, copy `.cargo/config.toml.example` to `.cargo/config.toml` and set `LECTRICE_MAIN_DIR`.
 
 Design notes: `docs/2026-10-24-desktop-spec.md`.
