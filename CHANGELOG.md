@@ -28,6 +28,8 @@ Uses the core and page 0.6.0.
 - A backup holds how the page looks, the pauses and the words, too. Restoring one keeps the place of the book that is heard and of the one on the screen.
 
 ### Fixed
+- **Linux: the reading could stop without a word after a change of the speed** (the AppImage, Ubuntu 22.04 and Debian 12; 0.3.1 has it, too). The player said that it played, and Play didn't help. An older version of PulseAudio's library can lose the
+  time when a sound is stopped and started again. You may hear a gap of about a tenth of a second when the speed changes now; no word is lost or said twice. And should a sound ever stop by itself, Lectrice notices it after three seconds and goes on.
 - **Linux: PDFs dropped on the window are added.** The window said "Drop to add it to the library", and then nothing happened: since a safety fix of autumn 2025, WebKitGTK, which draws the page, gives no page the files of a
   drop. Lectrice now takes them itself, with the same checks as files opened from the file manager, wherever in the window you let go of them. Only the Linux app changes.
 - **The voice fell silent for a second or two while a very long book was opened,** or got other letters or another width (Linux).
