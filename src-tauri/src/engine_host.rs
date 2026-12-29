@@ -22,6 +22,7 @@ use lectrice_app::{RequestContext, UseCase};
 use lectrice_desktop_infra::speech::EngineLife;
 use lectrice_desktop_infra::voice::VoiceTrouble;
 use lectrice_domain::{AppResult, ExportId, ExportStatus, PauseReason, SpeechEngine};
+use lectrice_link::limits::LONGEST_SENTENCE_WORK;
 use tracing::{info, warn};
 
 use crate::bridge::{Bridge, ClosedBridge};
@@ -30,8 +31,9 @@ use crate::interrupted_exports::exports;
 
 const SERVICE: &str = "engine_host";
 const RETIRE_REQUEST_ID: &str = "engine-retire";
-/// How long a reload or quit waits for requests that still use the old services (a sentence being spoken).
-const RELEASE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a reload or quit waits for those who still use the old engine: one sentence, the longest a phone may ask for, and what
+/// comes after it. Any sooner, and two models would be in memory at once.
+const RELEASE_TIMEOUT: Duration = LONGEST_SENTENCE_WORK.saturating_add(Duration::from_secs(15));
 const RELEASE_POLL: Duration = Duration::from_millis(20);
 
 /// `bundle_id` is `None` for the debug-only model folder (`LECTRICE_DEV_MODEL_DIR`).
