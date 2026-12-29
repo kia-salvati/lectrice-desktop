@@ -17,7 +17,7 @@ minor version can change saved data. The cleaning of PDFs and most of the page a
 
 ### Fixed
 - **Linux: PDFs dropped on the window are added.** The window said "Drop to add it to the library", and then nothing happened: since a safety fix of autumn 2025, WebKitGTK, which draws the page, gives no page the files of a
-  drop. Lectrice now takes them itself, with the same checks as files opened from the file manager. Only the Linux app changes.
+  drop. Lectrice now takes them itself, with the same checks as files opened from the file manager, wherever in the window you let go of them. Only the Linux app changes.
 
 ## [0.3.1] - 2026-12-25
 
