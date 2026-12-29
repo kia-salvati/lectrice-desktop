@@ -66,4 +66,5 @@ These trials run for versions from 0.4.0 on; the versions before had the voice i
 - **FFmpeg:** when Fedora drops the pinned `mingw64` packages, take them from its build archive as `setup-ffmpeg-builder.sh` does for the compiler. Pin another `ffmpeg.exe` only on purpose.
 - **"Tauri took other installer tools":** a new version of Tauri's command line wants another NSIS. Set the new addresses and checksums in `build-windows-msvc.sh`.
 - **A trial:** the artifact `evidence-…` has Lectrice's log, the list of processes and a picture of the screen.
+- **Before a release:** `scripts/fetch-release-files.sh <run id> <new folder>` fetches the installer and ties it to its run, commit and checksum ([checklist](linux-release.md#release-checklist)).
 - **After a release:** in the workflow, move `NEWEST_VERSION` and `NEWEST_SHA256` to `BEFORE_…`, and set `NEWEST_…` to the version just published.

@@ -100,7 +100,9 @@ Only `main` and version tags are pushed.
       `source` lines and nothing else.
 - [ ] `scripts/check-release-pins.sh` must pass, and the tests, and `scripts/check-voice-downloads.mjs`.
 - [ ] Push `main` **without the tag** and run both workflows by hand, for Linux and for Windows ([windows-release.md](windows-release.md)). They must be green on all six Linux and both Windows systems.
-- [ ] Download both artifacts and test those files. Then tag that commit and push the tag. The tag starts the workflows once more, as a check; publish the files that were tested.
+- [ ] `scripts/fetch-release-files.sh <run id> <new folder>` for each of the two runs (`gh run list` shows the ids). It takes only files of a green run of this repo that built the commit checked out here, on
+      GitHub's `main`, with the checksum GitHub states, and prints run, commit and checksums. Test those files.
+- [ ] Tag that commit and push the tag. The tag starts the workflows once more, as a check; publish the files that were tested. `sha256sum --check SHA256SUMS` in both folders right before.
 - [ ] GitHub pre-release with the notes from `docs/releases/`, the three Linux files, the Windows installer, FFmpeg's source and build scripts, and one `SHA256SUMS` over all
       (its lines also go into the notes).
 
