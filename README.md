@@ -1,7 +1,8 @@
 # Lectrice for desktop
 
 The Windows and Linux app of [Lectrice](https://github.com/kia-salvati/lectrice), a free reader that reads PDFs aloud on your own computer. It cleans a PDF
-into a calm reading view and reads it with a natural voice (Kokoro). No account and no cloud: nothing leaves your computer. The only download is the voice, once.
+into a calm reading view and reads it with a natural voice (Kokoro). No account and no cloud: nothing leaves your computer, unless you let it help your
+phone: then the speech for the phone's sentences goes back to the phone, inside your own network. The only download is the voice, once.
 
 Status: beta (v0.4.0, core v0.6.0). Installers are on the [releases page](https://github.com/kia-salvati/lectrice-desktop/releases); what changed is in
 [CHANGELOG.md](CHANGELOG.md). Pictures of the app: [main repository](https://github.com/kia-salvati/lectrice#readme).
