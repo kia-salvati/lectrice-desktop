@@ -33,10 +33,6 @@ const PHONE_NAME: &str = "Test phone";
 const SENTENCE_MARK: &str = "garden path";
 const OWN_MARK: &str = "OWN";
 const WAIT: Duration = Duration::from_secs(10);
-/// The helper lets 16 MB of unread answers wait, each counted as at least 128 bytes.
-const UNREAD_ANSWERS: u64 = 16 * 1024 * 1024 / 128;
-/// How long sending that many pings may take. An unoptimized build needs about 9 s on an idle computer.
-const FLOOD_WAIT: Duration = Duration::from_secs(90);
 
 fn sentence(item_id: u32) -> String {
     format!("Sentence number {item_id} is about a small {SENTENCE_MARK}.")
@@ -733,32 +729,26 @@ fn a_phone_with_a_disguised_or_oversized_name_cannot_pair() {
     desk.helper.quit();
 }
 
+/// Its messages are read slowly and its connection stays.
 #[test]
-fn a_paired_phone_that_floods_and_never_reads_is_dropped_and_the_desktop_keeps_working() {
+fn a_paired_phone_that_floods_and_never_reads_costs_nobody_else_anything() {
+    const FLOOD: Duration = Duration::from_secs(3);
     let desk = Desk::start(Duration::ZERO);
     let address = desk.enable();
-    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
-    let mut raw = raw_session(&phone, address);
+    let (flooding, _) = Phone::pair(&desk, address, "0.4.0");
+    let (other, _) = Phone::pair(&desk, address, "0.4.0");
+    let mut raw = raw_session(&flooding, address);
     assert!(wait_until(|| desk.helper.has_active_session()));
-
     let started = Instant::now();
-    let mut sent = 0u64;
-    while desk.helper.has_active_session() && started.elapsed() < FLOOD_WAIT {
-        if raw.send(&ClientMessage::Ping { t_ms: sent }).is_err() {
-            break;
-        }
-        sent += 1;
-    }
-    assert!(wait_until(|| !desk.helper.has_active_session()), "the session ended after {sent} unread pongs");
-    assert!(sent > UNREAD_ANSWERS, "{sent} pings: something ended the session before the limit did");
-    assert_eq!(desk.helper.status().phones[0].state, PhoneState::Offline);
-
-    // The desktop's own speech still gets its turn, and the same phone can come back and get clips.
-    let own = OwnEngine { made: desk.made.clone() };
-    CpuGateTurns::new(desk.gate.clone()).with_turn(SpeechPriority::Now, &mut || {
-        own.synthesize(SpeechRequest { text: "The desktop's own sentence.".into(), voice_id: VoiceId::new(VOICE) }).unwrap();
+    let flood = thread::spawn(move || {
+        raw.stream().set_write_timeout(Some(Duration::from_millis(500))).unwrap();
+        // Once a write has stalled, half a message is on its way: from there on it can only wait.
+        while started.elapsed() < FLOOD && raw.send(&ClientMessage::Ping { t_ms: 0 }).is_ok() {}
+        thread::sleep(FLOOD.saturating_sub(started.elapsed()));
+        raw
     });
-    let session = phone.open_session(address);
+
+    let session = other.open_session(address);
     make(&session, 1, 1..=3);
     let mut clips = 0;
     while clips < 3 {
@@ -768,6 +758,14 @@ fn a_paired_phone_that_floods_and_never_reads_is_dropped_and_the_desktop_keeps_w
             other => panic!("{other:?}"),
         }
     }
+    let own = OwnEngine { made: desk.made.clone() };
+    CpuGateTurns::new(desk.gate.clone()).with_turn(SpeechPriority::Now, &mut || {
+        own.synthesize(SpeechRequest { text: "The desktop's own sentence.".into(), voice_id: VoiceId::new(VOICE) }).unwrap();
+    });
+
+    assert!(started.elapsed() < FLOOD, "the others were served while it flooded");
+    assert!(desk.helper.status().phones.iter().all(|phone| phone.state == PhoneState::Connected));
+    let _raw = flood.join().unwrap();
     desk.helper.quit();
 }
 
