@@ -85,8 +85,9 @@ function Uninstall {
 }
 
 # Every file of the user's data with its checksum: library, settings, places, voice, clips. Not the logs and the web view's own files.
-function Get-Belongings {
-  Get-ChildItem $data -Recurse -File | Where-Object { $_.FullName.Substring($data.Length) -notmatch '^\\(logs|EBWebView)\\' } | Sort-Object FullName |
+# While Lectrice runs, only the ones that nobody writes (`$Only`) can be read.
+function Get-Belongings([string] $Only = '') {
+  Get-ChildItem $data -Recurse -File | Where-Object { $path = $_.FullName.Substring($data.Length); $path -notmatch '^\\(logs|EBWebView)\\' -and $path -match $Only } | Sort-Object FullName |
     ForEach-Object { "$((Get-FileHash $_.FullName).Hash) $($_.FullName.Substring($data.Length))" }
 }
 function Assert-Kept([string[]] $Before, [string] $By) {
@@ -160,7 +161,7 @@ if (Test-HasVoiceProgram $Version) {
   Assert ($LASTEXITCODE -eq 0) 'the test of the voice program failed'
 
   # Where a reader is in a book changes while it is read; the books and the voice files never do.
-  function Get-Kept { @(Get-Belongings | Where-Object { $_ -match '\\(library\\.*\.pdf|models\\.*)$' }) }
+  function Get-Kept { $kept = @(Get-Belongings '^\\(library\\.*\.pdf|models\\.*)$'); Assert ($kept.Count -ge 2) 'no books and voice files were found'; $kept }
   $story = Join-Path ([IO.Path]::GetTempPath()) "lectrice-installer-test-$PID.pdf"
   Write-Pdf $story @(New-Story $StoryLines)
 
