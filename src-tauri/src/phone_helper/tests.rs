@@ -11,7 +11,7 @@ use lectrice_desktop_infra::CpuGateTurns;
 use lectrice_domain::{Audio, SpeechEngine, SpeechRequest, Voice, VoiceId};
 use lectrice_infra::SystemClock;
 use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
-use lectrice_link::server::ClipEngine;
+use lectrice_link::server::{ClipEngine, SessionEnd};
 use lectrice_link::testing::RawPhone;
 use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, PairingFailure, ServerMessage, StaticKeys};
 use tempfile::TempDir;
@@ -87,8 +87,12 @@ fn assert_logs_are_clean(code: Option<&str>) {
     }
 }
 
-fn wait_until(mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + WAIT;
+fn wait_until(condition: impl FnMut() -> bool) -> bool {
+    wait_until_within(WAIT, condition)
+}
+
+fn wait_until_within(limit: Duration, mut condition: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
         if condition() {
             return true;
@@ -258,8 +262,8 @@ impl StatusSink for Sink {
     }
 }
 
-struct Desk {
-    helper: Arc<PhoneHelper>,
+pub(crate) struct Desk {
+    pub(crate) helper: Arc<PhoneHelper>,
     _root: TempDir,
     made: MadeLog,
     unloads: Arc<AtomicUsize>,
@@ -273,15 +277,21 @@ struct Desk {
 
 impl Desk {
     fn start(item_delay: Duration) -> Self {
+        let made: MadeLog = Arc::default();
+        let unloads = Arc::new(AtomicUsize::new(0));
+        let engine = Arc::new(FakeClipEngine { delay: item_delay, made: made.clone() });
+        let engines = Arc::new(FakeEngines { engine, unloads: unloads.clone() });
+        Self { made, unloads, ..Self::with_engines(engines, Arc::new(CpuGate::new())) }
+    }
+
+    /// Whose clips aren't in `made`.
+    pub(crate) fn with_engines(engines: Arc<dyn PhoneEngines>, gate: Arc<CpuGate>) -> Self {
         captured_logs();
         let root = tempfile::tempdir().unwrap();
         let link_dir = root.path().join("link");
         let settings = HelperSettingsStore::open(&link_dir);
         // Any free port, so the tests can run side by side.
         settings.update(|settings| settings.port = 0).unwrap();
-        let made: MadeLog = Arc::default();
-        let unloads = Arc::new(AtomicUsize::new(0));
-        let gate = Arc::new(CpuGate::new());
         let network = Arc::new(FakeNetwork(Mutex::new(FakeNetwork::on(HOME))));
         let sleep = Arc::new(FakeSleep::default());
         let advertiser = Arc::new(FakeAdvertiser::default());
@@ -291,7 +301,7 @@ impl Desk {
             settings,
             peers: Arc::new(FsPeerStore::open(&link_dir, Arc::new(SystemClock))),
             identity: FsIdentityStore::new(&link_dir),
-            engines: Arc::new(FakeEngines { engine: Arc::new(FakeClipEngine { delay: item_delay, made: made.clone() }), unloads: unloads.clone() }),
+            engines,
             gate: gate.clone(),
             platform: HelperPlatform { network: network.clone(), firewall: Arc::new(OpenFirewall), sleep: sleep.clone(), advertiser: advertiser.clone() },
             manifest: Manifest::builtin().unwrap(),
@@ -308,11 +318,11 @@ impl Desk {
             allow_loopback: true,
         })
         .unwrap();
-        Self { helper, _root: root, made, unloads, gate, network, sleep, advertiser, downloads, sink }
+        Self { helper, _root: root, made: Arc::default(), unloads: Arc::default(), gate, network, sleep, advertiser, downloads, sink }
     }
 
     /// Turns the helper on and returns where it listens.
-    fn enable(&self) -> SocketAddr {
+    pub(crate) fn enable(&self) -> SocketAddr {
         self.helper.set_enabled(true).unwrap();
         assert!(wait_until(|| self.helper.status().listening == Listening::Ready));
         self.helper.status().addresses[0].parse().unwrap()
@@ -324,6 +334,15 @@ impl Desk {
         assert!(wait_until(|| self.helper.ticks.load(Ordering::SeqCst) >= target), "the housekeeping loop stopped");
     }
 
+    /// Whether a sentence is being made for a phone now.
+    pub(crate) fn is_making(&self) -> bool {
+        lock(&self.helper.running).as_ref().is_some_and(|running| running.server.sessions().iter().any(|session| session.making))
+    }
+
+    fn phone_state(&self) -> PhoneState {
+        self.helper.status().phones[0].state
+    }
+
     fn code(&self) -> String {
         self.helper.pair_start().unwrap();
         match self.helper.status().pairing {
@@ -333,14 +352,14 @@ impl Desk {
     }
 }
 
-struct Phone {
+pub(crate) struct Phone {
     keys: StaticKeys,
     config: ClientConfig,
     computer_key: [u8; 32],
 }
 
 impl Phone {
-    fn pair(desk: &Desk, address: SocketAddr, app_version: &str) -> (Self, String) {
+    pub(crate) fn pair(desk: &Desk, address: SocketAddr, app_version: &str) -> (Self, String) {
         let keys = StaticKeys::generate().unwrap();
         let config = ClientConfig { device_name: PHONE_NAME.into(), app_version: app_version.into(), timing: link_timing(), allow_loopback: true };
         let code = desk.code();
@@ -352,7 +371,7 @@ impl Phone {
         Session::connect(address, &self.keys, &self.computer_key, &self.config).unwrap()
     }
 
-    fn open_session(&self, address: SocketAddr) -> Session {
+    pub(crate) fn open_session(&self, address: SocketAddr) -> Session {
         let session = self.connect(address);
         session.open(open_request(ENGINE_ID, REVISION), WAIT).unwrap();
         session
@@ -369,10 +388,18 @@ fn make(session: &Session, batch_id: u32, item_ids: impl IntoIterator<Item = u32
 }
 
 fn closed_reason(session: &Session) -> ClosedReason {
+    last_events(session).1
+}
+
+/// What the phone still heard, and how the session ended.
+pub(crate) fn last_events(session: &Session) -> (Vec<ClientEvent>, ClosedReason) {
     let deadline = Instant::now() + WAIT;
+    let mut heard = Vec::new();
     while Instant::now() < deadline {
-        if let Some(ClientEvent::Closed(reason)) = session.next_event(deadline.saturating_duration_since(Instant::now())) {
-            return reason;
+        match session.next_event(deadline.saturating_duration_since(Instant::now())) {
+            Some(ClientEvent::Closed(reason)) => return (heard, reason),
+            Some(ClientEvent::Load(_)) | None => {}
+            Some(event) => heard.push(event),
         }
     }
     panic!("the session didn't close");
@@ -582,6 +609,64 @@ fn turning_the_helper_off_says_bye_and_stops_advertising() {
     desk.helper.quit();
 }
 
+/// How long the voice needs for a sentence, and how long a person waits for a switch.
+const LONG_SENTENCE: Duration = Duration::from_secs(4);
+const PROMPTLY: Duration = Duration::from_secs(2);
+
+#[test]
+fn turning_the_helper_off_doesnt_wait_for_a_phones_sentence_and_its_port_is_free_for_the_next_time() {
+    let desk = Desk::start(LONG_SENTENCE);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    desk.helper.set_port(address.port()).unwrap();
+    assert_eq!(desk.helper.status().notice, None, "its own old port is no port of somebody else");
+    let session = phone.open_session(address);
+    make(&session, 1, [1]);
+    assert!(wait_until(|| desk.is_making()));
+
+    let started = Instant::now();
+    desk.helper.set_enabled(false).unwrap();
+
+    assert!(started.elapsed() < PROMPTLY, "{:?}", started.elapsed());
+    assert_eq!(last_events(&session), (Vec::new(), ClosedReason::Bye(ByeReason::HelperOff)));
+    assert_eq!((desk.helper.status().listening, desk.phone_state()), (Listening::Off, PhoneState::Offline));
+
+    desk.helper.set_enabled(true).unwrap();
+    assert_eq!((desk.helper.status().listening, desk.helper.status().notice), (Listening::Ready, None));
+    let session = phone.open_session(address);
+    make(&session, 1, [2]);
+    let clip = (0..10).find_map(|_| match session.next_event(WAIT) {
+        Some(ClientEvent::Clip { item_id, .. }) => Some(item_id),
+        _ => None,
+    });
+    assert_eq!(clip, Some(2), "one after the other: the sentence nobody wants any more is over");
+    assert!(desk.helper.has_active_session());
+    desk.helper.quit();
+    assert!(desk.helper.wait_ended(WAIT));
+}
+
+/// A server that was told to stop goes on for a moment, and its phones can be with the next one by then.
+#[test]
+fn an_older_server_says_nothing_about_the_phones_of_the_next_one() {
+    let desk = Desk::start(Duration::ZERO);
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let older = lock(&desk.helper.state).server;
+    desk.helper.set_enabled(false).unwrap();
+    let address = desk.enable();
+    let _session = phone.open_session(address);
+    assert!(wait_until(|| desk.phone_state() == PhoneState::Connected));
+    let peer_id = PeerId::of(phone.keys.public());
+
+    desk.helper.on_event(older, ServerEvent::Activity { peer_id: peer_id.clone(), queued: 3, making: true });
+    assert_eq!(desk.phone_state(), PhoneState::Connected);
+    desk.helper.on_event(older, ServerEvent::SessionEnded { peer_id, end: SessionEnd::Silent });
+
+    assert_eq!(desk.phone_state(), PhoneState::Connected);
+    assert!(desk.helper.has_active_session());
+    desk.helper.quit();
+}
+
 #[test]
 fn another_network_stops_the_helper_until_the_user_allows_it() {
     let desk = Desk::start(Duration::ZERO);
@@ -767,6 +852,7 @@ fn a_paired_phone_that_floods_and_never_reads_costs_nobody_else_anything() {
     assert!(desk.helper.status().phones.iter().all(|phone| phone.state == PhoneState::Connected));
     let _raw = flood.join().unwrap();
     desk.helper.quit();
+    assert!(desk.helper.wait_ended(WAIT));
 }
 
 #[test]
@@ -814,20 +900,17 @@ fn a_phones_model_name_never_becomes_a_download_or_a_request() {
         assert!(refused.is_err(), "{engine_id:?}");
     }
     // Even if an engine provider named a bundle that isn't in the manifest, nothing is downloaded or shown.
-    let peer_id = PeerId::of(phone.keys.public());
+    let server = lock(&desk.helper.state).server;
+    let refused = |bundle_id: &str| ServerEvent::Refused {
+        peer_id: PeerId::of(phone.keys.public()),
+        phone_app_version: "0.4.0".into(),
+        refusal: Refusal::ModelMissing { bundle_id: bundle_id.into() },
+    };
     for bundle_id in ["https://evil.example/model.tar.bz2", "../outside", "no-such-bundle"] {
-        desk.helper.on_event(ServerEvent::Refused {
-            peer_id: peer_id.clone(),
-            phone_app_version: "0.4.0".into(),
-            refusal: Refusal::ModelMissing { bundle_id: bundle_id.into() },
-        });
+        desk.helper.on_event(server, refused(bundle_id));
     }
     desk.helper.set_download_voices(false).unwrap();
-    desk.helper.on_event(ServerEvent::Refused {
-        peer_id,
-        phone_app_version: "0.4.0".into(),
-        refusal: Refusal::ModelMissing { bundle_id: "https://evil.example/model.tar.bz2".into() },
-    });
+    desk.helper.on_event(server, refused("https://evil.example/model.tar.bz2"));
 
     assert!(desk.downloads.0.lock().unwrap().is_empty(), "nothing outside the manifest is downloaded");
     assert_eq!(desk.helper.status().model_request, None);

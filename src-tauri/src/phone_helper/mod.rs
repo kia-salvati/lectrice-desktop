@@ -15,7 +15,7 @@ use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use lectrice_desktop_infra::link::{Advertisement, Advertiser, Advertising, FsIdentityStore, FsPeerStore, HelperSettings, HelperSettingsStore};
@@ -43,6 +43,9 @@ const SLEEP_RELEASE: Duration = Duration::from_secs(2 * 60);
 const MIN_PUBLISH_GAP: Duration = Duration::from_millis(500);
 /// How often the status thread checks that the helper still exists.
 const PUMP_CHECK: Duration = Duration::from_secs(1);
+/// A server that was told to stop lets go of its port within a fraction of a second.
+const PORT_RELEASE: Duration = Duration::from_secs(3);
+const STOP_POLL: Duration = Duration::from_millis(10);
 
 /// Where the status goes whenever it changes (the window, as the `phone-helper` event).
 pub trait StatusSink: Send + Sync {
@@ -142,6 +145,8 @@ struct HelperState {
     starting: bool,
     failed: Option<StartKey>,
     firewall: Option<FirewallNotice>,
+    /// Counts the servers: this is the one that `sessions` is about.
+    server: u64,
     /// Phones with a session now.
     sessions: HashMap<PeerId, Activity>,
     model_request: Option<ModelRequest>,
@@ -187,6 +192,8 @@ pub struct PhoneHelper {
     /// One start or stop at a time.
     lifecycle: Mutex<()>,
     running: Mutex<Option<Running>>,
+    /// Servers that were told to stop and wait for the sentence that is being made for a phone. Nobody gets it any more.
+    ending: Mutex<Vec<JoinHandle<()>>>,
     state: Mutex<HelperState>,
     pump: Arc<Pump>,
     quitting: AtomicBool,
@@ -231,6 +238,7 @@ impl PhoneHelper {
             me: me.clone(),
             lifecycle: Mutex::new(()),
             running: Mutex::new(None),
+            ending: Mutex::default(),
             state: Mutex::new(HelperState::default()),
             pump: Arc::new(Pump::default()),
             quitting: AtomicBool::new(false),
@@ -426,13 +434,20 @@ impl PhoneHelper {
         !lock(&self.state).sessions.is_empty()
     }
 
-    /// Before the app exits: `Bye(quit)` to every phone, then nothing starts again. Blocks up to a few seconds.
+    /// Before the app exits: `Bye(quit)` to every phone, then nothing starts again. Doesn't wait for a phone's sentence, see [`Self::wait_ended`].
     pub fn quit(&self) {
         self.quitting.store(true, Ordering::SeqCst);
         let _one_at_a_time = lock(&self.lifecycle);
         if let Some(running) = lock(&self.running).take() {
             self.stop_running(running, ByeReason::Quit);
         }
+    }
+
+    /// Waits until the stopped servers have ended: at once when no sentence is being made, so end the voice first. False when one still
+    /// runs after `limit`.
+    pub fn wait_ended(&self, limit: Duration) -> bool {
+        let ending = std::mem::take(&mut *lock(&self.ending));
+        wait_for(limit, || ending.iter().all(JoinHandle::is_finished))
     }
 
     /// Starts, keeps or stops the server for the current setting and network. Blocks while it starts or stops.
@@ -506,7 +521,7 @@ impl PhoneHelper {
         let (listeners, port_moved) = bind(&network.addresses, settings.port)
             .map_err(|error| AppError::new(ErrorName::Internal).with_detail("cannot listen for phones").with_source(error))?;
         let computer_name = self.computer_name(settings);
-        let observer: Arc<dyn ServerObserver> = Arc::new(Observer(self.me.clone()));
+        let observer: Arc<dyn ServerObserver> = Arc::new(Observer { helper: self.me.clone(), server: lock(&self.state).server });
         let engines: Arc<dyn EngineProvider> = self.engines.clone();
         let deps = ServerDeps { keys, peers: self.peers.clone(), engines, gate: self.gate.clone(), observer };
         let config = ServerConfig {
@@ -530,39 +545,68 @@ impl PhoneHelper {
         self.platform.advertiser.start(&advertisement).inspect_err(|error| warn!(service = SERVICE, error = %error, "Cannot advertise to phones")).ok()
     }
 
+    /// Says goodbye to the phones and frees the port. The server itself ends on a thread of its own: it waits for the sentence that is
+    /// being made, which can take most of a minute.
     fn stop_running(&self, running: Running, reason: ByeReason) {
-        let Running { server, advertising, .. } = running;
+        let Running { server, advertising, addresses, .. } = running;
         if let Some(advertising) = advertising {
             advertising.stop();
         }
-        server.shutdown(reason);
-        let mut state = lock(&self.state);
-        state.sessions.clear();
-        state.firewall = None;
-        state.busy = false;
-        state.sleep = None;
-        state.idle_since = None;
-        drop(state);
-        info!(service = SERVICE, reason = ?reason, "Phone helper stopped");
+        {
+            let mut state = lock(&self.state);
+            state.server += 1;
+            state.sessions.clear();
+            state.firewall = None;
+            state.busy = false;
+            state.sleep = None;
+            state.idle_since = None;
+        }
+        let stop = move || {
+            server.shutdown(reason);
+            info!(service = SERVICE, reason = ?reason, "Phone helper stopped");
+        };
+        match thread::Builder::new().name("phone-helper-stop".into()).spawn(stop) {
+            Ok(thread) => {
+                let mut ending = lock(&self.ending);
+                ending.retain(|thread| !thread.is_finished());
+                ending.push(thread);
+            }
+            // The server went with the closure, so it has ended.
+            Err(error) => warn!(service = SERVICE, error = %error, "No thread to stop the phone helper on"),
+        }
+        if !wait_for(PORT_RELEASE, || !addresses.iter().any(is_in_use)) {
+            warn!(service = SERVICE, "The phone helper's port isn't free yet");
+        }
     }
 
     fn computer_name(&self, settings: &HelperSettings) -> String {
         settings.computer_name.clone().unwrap_or_else(|| self.default_computer_name.clone())
     }
 
-    fn on_event(self: &Arc<Self>, event: ServerEvent) {
+    /// The state while it is about this server. One that was told to stop goes on for a moment, and its phones can be with the next one by then.
+    fn state_of(&self, server: u64) -> Option<MutexGuard<'_, HelperState>> {
+        Some(lock(&self.state)).filter(|state| state.server == server)
+    }
+
+    fn on_event(self: &Arc<Self>, server: u64, event: ServerEvent) {
         match event {
             ServerEvent::Pairing(_) => {}
             ServerEvent::SessionStarted { peer, .. } => {
                 self.touch(&peer.peer_id);
-                lock(&self.state).sessions.insert(peer.peer_id, Activity::default());
+                if let Some(mut state) = self.state_of(server) {
+                    state.sessions.insert(peer.peer_id, Activity::default());
+                }
             }
             ServerEvent::SessionEnded { peer_id, .. } => {
                 self.touch(&peer_id);
-                lock(&self.state).sessions.remove(&peer_id);
+                if let Some(mut state) = self.state_of(server) {
+                    state.sessions.remove(&peer_id);
+                }
             }
             ServerEvent::Activity { peer_id, queued, making } => {
-                if let Some(activity) = lock(&self.state).sessions.get_mut(&peer_id) {
+                if let Some(mut state) = self.state_of(server)
+                    && let Some(activity) = state.sessions.get_mut(&peer_id)
+                {
                     *activity = Activity { queued, making };
                 }
             }
@@ -664,12 +708,15 @@ impl EngineSwitchObserver for PhoneHelper {
     }
 }
 
-struct Observer(Weak<PhoneHelper>);
+struct Observer {
+    helper: Weak<PhoneHelper>,
+    server: u64,
+}
 
 impl ServerObserver for Observer {
     fn changed(&self, event: ServerEvent) {
-        if let Some(helper) = self.0.upgrade() {
-            helper.on_event(event);
+        if let Some(helper) = self.helper.upgrade() {
+            helper.on_event(self.server, event);
         }
     }
 }
@@ -708,6 +755,22 @@ fn link_error(error: LinkError) -> AppError {
         other => ErrorName::from_name(other.name().as_str()).unwrap_or(ErrorName::Internal),
     };
     AppError::new(name).with_detail("the helper link failed").with_source(error)
+}
+
+fn is_in_use(address: &SocketAddr) -> bool {
+    TcpListener::bind(address).is_err_and(|error| error.kind() == io::ErrorKind::AddrInUse)
+}
+
+/// False when it isn't so after `limit`.
+fn wait_for(limit: Duration, is_so: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + limit;
+    while !is_so() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(STOP_POLL);
+    }
+    true
 }
 
 fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> AppResult<()> {
