@@ -4,7 +4,9 @@ What changed in Lectrice for desktop, in plain words. Versions follow [Semantic 
 minor version can change saved data. The cleaning of PDFs and most of the page are made in the shared core: its
 [changelog](https://github.com/kia-salvati/lectrice/blob/main/CHANGELOG.md) has the details.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-29
+
+Uses the core and page 0.6.0.
 
 ### Changed
 - **The voice has a program of its own.** When a voice file is damaged, memory runs out or the speech library breaks, Lectrice stays open and your place is kept. The voice is started again and reads the
@@ -101,6 +103,7 @@ Uses the core and page 0.4.0.
 
 The first release, for Linux and Windows, with the core and page 0.3.0.
 
+[0.4.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kia-salvati/lectrice-desktop/compare/v0.1.0...v0.2.0
