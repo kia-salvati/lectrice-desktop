@@ -12,7 +12,7 @@ use lectrice_domain::{Audio, SpeechEngine, SpeechRequest, Voice, VoiceId};
 use lectrice_infra::SystemClock;
 use lectrice_link::client::{ClientConfig, ClientEvent, ClosedReason, Session, pair};
 use lectrice_link::server::{ClipEngine, SessionEnd};
-use lectrice_link::testing::RawPhone;
+use lectrice_link::testing::{Faults, FaultyLink, RawPhone};
 use lectrice_link::{ClientMessage, EngineOffer, Item, ItemError, LinkError, Make, Open, PairingCode, PairingFailure, ServerMessage, StaticKeys};
 use tempfile::TempDir;
 
@@ -664,6 +664,34 @@ fn an_older_server_says_nothing_about_the_phones_of_the_next_one() {
 
     assert_eq!(desk.phone_state(), PhoneState::Connected);
     assert!(desk.helper.has_active_session());
+    desk.helper.quit();
+}
+
+/// The Wi-Fi of a phone drops and comes back: it connects anew before the computer has noticed the end of the old connection.
+#[test]
+fn a_phone_that_comes_back_is_shown_kept_awake_for_and_asked_about_until_it_leaves() {
+    let desk = Desk::start(Duration::from_millis(700));
+    let address = desk.enable();
+    let (phone, _) = Phone::pair(&desk, address, "0.4.0");
+    let line = FaultyLink::start(address).unwrap();
+    let old = phone.open_session(line.address());
+    make(&old, 1, [1]);
+    assert!(wait_until(|| desk.is_making()));
+    line.set(Faults { stall: true, ..Faults::default() });
+
+    let session = phone.open_session(address);
+    make(&session, 1, [2, 3]);
+
+    assert!(wait_until(|| desk.made.lock().unwrap().contains(&sentence(2))));
+    assert_eq!((desk.phone_state(), desk.helper.has_active_session()), (PhoneState::Making, true));
+    assert_eq!(desk.sleep.held(), 1);
+    assert!(wait_until(|| desk.phone_state() == PhoneState::Connected), "all three are made");
+    // Longer than the old connection can stay unnoticed.
+    assert!(!wait_until_within(link_timing().dead_after, || !desk.helper.has_active_session()), "it is connected and taken for gone");
+    assert!(wait_until(|| !desk.helper.holds_sleep()), "it is connected and asks for nothing");
+
+    session.close(ByeReason::Idle);
+    assert!(wait_until(|| desk.phone_state() == PhoneState::Offline && !desk.helper.has_active_session()));
     desk.helper.quit();
 }
 
